@@ -899,7 +899,38 @@ fun DispatchScreen(
                 } else {
                     // 列表小标题 + 搜索框：总开关已经单独一栏在顶部，
                     // 这两项只属于下面的规则列表，不参与「总开关」的语义
-                    item { SmallTitle("直达规则") }
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SmallTitle("直达规则")
+                            Spacer(Modifier.weight(1f))
+                            // 全选贴着这个小标题放：不新增一行、不占高度，
+                            // 只在选择模式下出现，只作用于当前搜索条件下可见的条目。
+                            if (selecting) {
+                                val keys = visibleKeys()
+                                val allSelected = keys.isNotEmpty() && selected.containsAll(keys)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable {
+                                            selected = if (allSelected) selected - keys else selected + keys
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    AppText(
+                                        text = if (allSelected) "取消全选" else "全选 ${keys.size}",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MiuixTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     item {
                         Column(Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) {
@@ -914,43 +945,11 @@ fun DispatchScreen(
                     }
 
                     // 列表越靠前越先命中，长按才是多选入口。
-                    // 这一格在选择模式下换成「全选」操作条：只作用于当前可见的条目，
-                    // 顶栏因此只剩锁/整理/删除三颗，紧凑标题才有足够宽度显示「已选 N」。
-                    // 选择模式下必须保留这个 item：整个删掉会让 LazyColumn 少一项，
+                    // 选择模式下保留这个 item、只把文字收掉：整个删掉会让 LazyColumn 少一项，
                     // 滚动位置按 index 复原时就会错位（实测长按底部那行会直接弹回顶部）。
-                    if (selecting || (search.isBlank() && rules.size > 1)) {
+                    if (search.isBlank() && rules.size > 1) {
                         item(key = "hint") {
-                            if (selecting) {
-                                val keys = visibleKeys()
-                                val allSelected = keys.isNotEmpty() && selected.containsAll(keys)
-                                GroupCard {
-                                    BasicComponent(
-                                        title = "全选",
-                                        summary = if (search.isBlank()) {
-                                            "当前共 ${keys.size} 条规则"
-                                        } else {
-                                            "只作用于搜索到的 ${keys.size} 条"
-                                        },
-                                        // 右侧放真正的复选框：光靠一行字看不出能点，
-                                        // 带方框勾选状态才一眼是「可选中的开关」。
-                                        endActions = {
-                                            Checkbox(
-                                                state = if (allSelected) {
-                                                    ToggleableState.On
-                                                } else {
-                                                    ToggleableState.Off
-                                                },
-                                                onClick = {
-                                                    selected = if (allSelected) selected - keys else selected + keys
-                                                },
-                                            )
-                                        },
-                                        onClick = {
-                                            selected = if (allSelected) selected - keys else selected + keys
-                                        },
-                                    )
-                                }
-                            } else {
+                            if (!selecting) {
                                 AppText(
                                     "长按规则可多选、整理或删除；越靠前越先命中",
                                     fontSize = 12.sp,
