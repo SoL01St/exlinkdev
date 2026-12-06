@@ -328,7 +328,7 @@ internal fun DispatchExportScreen(
         },
         actions = {
             AppText(
-                if (allOn) "全不选" else "全选",
+                if (allOn) "取消全选" else "全选",
                 fontSize = 15.sp,
                 color = MiuixTheme.colorScheme.primary,
                 fontWeight = FontWeight.Medium,

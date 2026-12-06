@@ -268,7 +268,7 @@ fun CopyBlockPickerScreen(store: RuleStore, onBack: () -> Unit) {
             val allPicked = keys.isNotEmpty() && picked.containsAll(keys)
             // 两个都用文字：这里出现的图标都得靠猜
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BarChip(if (allPicked) "全不选" else "全选") {
+                BarChip(if (allPicked) "取消全选" else "全选") {
                     picked = if (allPicked) picked - keys else picked + keys
                 }
                 BarChip("拉黑", primary = true) { confirm() }
