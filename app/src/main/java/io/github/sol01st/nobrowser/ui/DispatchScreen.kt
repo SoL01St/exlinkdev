@@ -769,28 +769,9 @@ fun DispatchScreen(
         // Tab 用 Crossfade 切换时两边同时存在，各画一颗会叠出"闪一下"。
         actions = {
             if (selecting) {
-                // 全选 / 全不选用文字：顶栏一颗 ✓ 太像「保存」，用户会以为点它才是提交。
-                // 只作用于当前搜索条件下看得见的那些。
-                val keys = visibleKeys()
-                val allSelected = keys.isNotEmpty() && selected.containsAll(keys)
-                Box(
-                    modifier = Modifier
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(MiuixTheme.colorScheme.surface)
-                        .clickable {
-                            selected = if (allSelected) selected - keys else selected + keys
-                        }
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AppText(
-                        text = if (allSelected) "全不选" else "全选",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                }
+                // 全选不放在顶栏：顶栏 4 个控件吃掉 197dp，紧凑标题只剩 78dp，
+                // 「已选 2」这种两三位数的标题直接被省略成「已…」。
+                // 全选挪到列表首行（见下面的 hint 位），语义上也更贴合「只作用于当前可见条目」。
                 // 锁定 / 解锁选中：锁住的规则占住当前这一格，整理、导入这类自动排序都不再挪它。
                 // 选了多条时，只要还有没锁的就先全部锁上，再点一次才是全解锁。
                 val anyUnlocked = selected.any { key -> rules.any { ruleKey(it) == key && !it.pinned } }
@@ -933,11 +914,38 @@ fun DispatchScreen(
                     }
 
                     // 列表越靠前越先命中，长按才是多选入口。
-                    // 选择模式下保留这个 item、只把文字收掉：整个删掉会让 LazyColumn 少一项，
+                    // 这一格在选择模式下换成「全选」操作条：只作用于当前可见的条目，
+                    // 顶栏因此只剩锁/整理/删除三颗，紧凑标题才有足够宽度显示「已选 N」。
+                    // 选择模式下必须保留这个 item：整个删掉会让 LazyColumn 少一项，
                     // 滚动位置按 index 复原时就会错位（实测长按底部那行会直接弹回顶部）。
-                    if (search.isBlank() && rules.size > 1) {
+                    if (selecting || (search.isBlank() && rules.size > 1)) {
                         item(key = "hint") {
-                            if (!selecting) {
+                            if (selecting) {
+                                val keys = visibleKeys()
+                                val allSelected = keys.isNotEmpty() && selected.containsAll(keys)
+                                GroupCard {
+                                    BasicComponent(
+                                        title = if (allSelected) "取消全选" else "全选",
+                                        summary = if (search.isBlank()) {
+                                            "当前共 ${keys.size} 条规则"
+                                        } else {
+                                            "只作用于搜索到的 ${keys.size} 条"
+                                        },
+                                        endActions = {
+                                            if (allSelected) {
+                                                Icon(
+                                                    Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = MiuixTheme.colorScheme.primary,
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            selected = if (allSelected) selected - keys else selected + keys
+                                        },
+                                    )
+                                }
+                            } else {
                                 AppText(
                                     "长按规则可多选、整理或删除；越靠前越先命中",
                                     fontSize = 12.sp,
