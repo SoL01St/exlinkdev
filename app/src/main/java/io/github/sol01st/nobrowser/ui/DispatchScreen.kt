@@ -925,20 +925,25 @@ fun DispatchScreen(
                                 val allSelected = keys.isNotEmpty() && selected.containsAll(keys)
                                 GroupCard {
                                     BasicComponent(
-                                        title = if (allSelected) "取消全选" else "全选",
+                                        title = "全选",
                                         summary = if (search.isBlank()) {
                                             "当前共 ${keys.size} 条规则"
                                         } else {
                                             "只作用于搜索到的 ${keys.size} 条"
                                         },
+                                        // 右侧放真正的复选框：光靠一行字看不出能点，
+                                        // 带方框勾选状态才一眼是「可选中的开关」。
                                         endActions = {
-                                            if (allSelected) {
-                                                Icon(
-                                                    Icons.Default.Check,
-                                                    contentDescription = null,
-                                                    tint = MiuixTheme.colorScheme.primary,
-                                                )
-                                            }
+                                            Checkbox(
+                                                state = if (allSelected) {
+                                                    ToggleableState.On
+                                                } else {
+                                                    ToggleableState.Off
+                                                },
+                                                onClick = {
+                                                    selected = if (allSelected) selected - keys else selected + keys
+                                                },
+                                            )
                                         },
                                         onClick = {
                                             selected = if (allSelected) selected - keys else selected + keys
