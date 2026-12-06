@@ -916,10 +916,13 @@ fun DispatchScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
+                                        // 极浅的胶囊底：小标题行底色和页面接近，纯蓝字像行内链接，
+                                        // 加一层 surface 才像一颗能按的按钮，又不会抢小标题。
+                                        .background(MiuixTheme.colorScheme.surface)
                                         .clickable {
                                             selected = if (allSelected) selected - keys else selected + keys
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        .padding(horizontal = 14.dp, vertical = 7.dp),
                                 ) {
                                     AppText(
                                         text = if (allSelected) "取消全选" else "全选 ${keys.size}",
