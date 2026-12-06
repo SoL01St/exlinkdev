@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -732,7 +733,16 @@ fun NxbPageScaffold(
     title: String,
     scrollBehavior: ScrollBehavior,
     largeTitle: String = title,
+    /** 副标题：交给 GlassTopAppBar，折叠态会和紧凑标题组成两行一起显示（首页、设置页用这个）。 */
     subtitle: String = "",
+    /**
+     * 只在展开态出现的副标题：不交给 [GlassTopAppBar]，由本组件画在展开层。
+     *
+     * 组件里只要 subtitle 非空就会同时画一份小副标题（TopAppBarLayout 的 `smallSubtitle`），
+     * 折叠态必然和紧凑标题挤在 52dp 里。要「折叠态只有页面名」就用这个参数：副标题跟着
+     * 大标题一起上移、在同一时刻淡出，折叠后什么都不剩。
+     */
+    floatingSubtitle: String = "",
     fallbackBarHeight: Dp = 186.dp,
     /** 页面里有输入框就传 true：给键盘让出底部空间，聚焦的输入框才滚得进可见区 */
     imeAware: Boolean = false,
@@ -747,6 +757,14 @@ fun NxbPageScaffold(
     var barHeightPx by remember { mutableIntStateOf(0) }
     val measured = with(LocalDensity.current) { barHeightPx.toDp() }
     val barHeight = if (barHeightPx > 0) measured else fallbackBarHeight
+    // 自绘副标题的高度：实测优先，首帧还没量到时用估算值，避免内容留白跳一下
+    var floatingSubtitlePx by remember { mutableIntStateOf(0) }
+    val floatingSubtitleHeight = if (floatingSubtitlePx > 0) {
+        with(LocalDensity.current) { floatingSubtitlePx.toDp() }
+    } else {
+        24.dp
+    }
+    val contentTop = if (floatingSubtitle.isEmpty()) barHeight else barHeight + floatingSubtitleHeight
 
     Scaffold(
         containerColor = MiuixTheme.colorScheme.background,
@@ -766,7 +784,31 @@ fun NxbPageScaffold(
                         .fillMaxSize()
                         .then(if (imeAware) Modifier.imePadding() else Modifier),
                 ) {
-                    content(barHeight)
+                    content(contentTop)
+                }
+            }
+            // 展开态副标题：放在采样层外面（避免把自己录进模糊背景）、顶栏下面，
+            // 用 heightOffset 跟大标题同一层上移，折叠进度 1/3 处与大标题一起淡完。
+            if (floatingSubtitle.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(top = barHeight)
+                        .onSizeChanged { floatingSubtitlePx = it.height }
+                        .graphicsLayer {
+                            translationY = scrollBehavior.state.heightOffset
+                            alpha = (1f - scrollBehavior.state.collapsedFraction * 3f)
+                                .coerceIn(0f, 1f)
+                        }
+                        .padding(horizontal = 26.dp, vertical = 2.dp),
+                ) {
+                    AppText(
+                        text = floatingSubtitle,
+                        fontSize = MiuixTheme.textStyles.body2.fontSize,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                    )
                 }
             }
             // 这里不要垫实色底：GlassTopAppBar 的前景高度比内容留白小，多出来的那条会压在
@@ -775,7 +817,9 @@ fun NxbPageScaffold(
             GlassTopAppBar(
                 title = title,
                 largeTitle = largeTitle,
-                subtitle = subtitle,
+                // 自绘模式把副标题从组件里摘掉：组件只要收到非空 subtitle，
+                // 折叠态就会画一份 smallSubtitle 挤在紧凑标题下面。
+                subtitle = if (floatingSubtitle.isEmpty()) subtitle else "",
                 backdrop = backdrop,
                 progressiveBlur = true,
                 scrollBehavior = scrollBehavior,

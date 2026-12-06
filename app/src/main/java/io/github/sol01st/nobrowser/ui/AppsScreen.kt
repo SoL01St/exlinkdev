@@ -221,9 +221,10 @@ fun AppsScreen(
     var menuBounds by remember { mutableStateOf(Rect.Zero) }
     val scrollBehavior = MiuixScrollBehavior(state = barState)
     NxbPageScaffold(
-        title = ScreenTitle,
+        title = "应用",
         largeTitle = ScreenTitle,
-        subtitle = if (sortMode) "拖动调整顺序，完成后点右上角" else "点击链接时选择用浏览器或应用打开",
+        // 副标题只在展开态显示：折叠态只留「应用」两个字
+        floatingSubtitle = if (sortMode) "拖动调整顺序，完成后点右上角" else "点击链接时选择用浏览器或应用打开",
         fallbackBarHeight = 196.dp,
         scrollBehavior = scrollBehavior,
         actions = {

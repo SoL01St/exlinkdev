@@ -755,11 +755,11 @@ fun DispatchScreen(
     }
 
     NxbPageScaffold(
-        title = if (selecting) "已选 ${selected.size}" else "点击和复制应用直达",
+        title = if (selecting) "已选 ${selected.size}" else "规则",
         largeTitle = if (selecting) "已选 ${selected.size}" else "点击和复制应用直达",
         scrollBehavior = scrollBehavior,
-        // 副标题只留一行：两行时折叠后小标题和两行说明会挤在一起，观感很乱
-        subtitle = if (selecting) {
+        // 副标题只在展开态显示：折叠态只留「规则」，不再和紧凑标题挤成两行
+        floatingSubtitle = if (selecting) {
             "点按选择，拖右侧把手调整顺序"
         } else {
             "点击：被接管应用内触发；复制：任意应用触发"
