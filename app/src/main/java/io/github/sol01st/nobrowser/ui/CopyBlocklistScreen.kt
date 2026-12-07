@@ -310,36 +310,15 @@ fun CopyBlockPickerScreen(store: RuleStore, onBack: () -> Unit) {
             }
 
             item {
-                // 全部 / 用户 / 系统：与「选择目标应用」弹窗里的分档一致
-                Row(
+                // 全部 / 用户 / 系统：与「选择目标应用」弹窗共用 NxbFilterChips
+                NxbFilterChips(
+                    labels = listOf("全部应用", "用户", "系统"),
+                    selected = category,
+                    onSelect = { category = it },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf("全部应用", "用户", "系统").forEachIndexed { index, label ->
-                        val on = category == index
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    if (on) {
-                                        MiuixTheme.colorScheme.primary
-                                    } else {
-                                        MiuixTheme.colorScheme.surfaceContainer
-                                    },
-                                )
-                                .clickable { category = index }
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                        ) {
-                            AppText(
-                                label,
-                                fontSize = 13.sp,
-                                color = if (on) Color.White else MiuixTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
+                )
             }
 
             item {
@@ -450,22 +429,12 @@ private fun BlockedRow(
             }
         }
         Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .height(32.dp)
-                .clip(RoundedCornerShape(50))
-                .background(MiuixTheme.colorScheme.surface)
-                .clickable(onClick = onUnblock)
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            AppText(
-                "移出",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.primary,
-            )
-        }
+        NxbButton(
+            text = "移出",
+            onClick = onUnblock,
+            variant = NxbButtonVariant.Ghost,
+            size = NxbButtonSize.S,
+        )
     }
 }
 
@@ -496,31 +465,19 @@ private fun AddFab(modifier: Modifier = Modifier, onClick: () -> Unit) {
     }
 }
 
-/** 顶栏里的文字操作胶囊：出现多个动作时统一这个形状，避免图标要靠猜。 */
+/** 顶栏里的文字操作胶囊：统一走 NxbButton，和页面内动作同一套尺寸。 */
 @Composable
 private fun BarChip(
     text: String,
     primary: Boolean = false,
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(50))
-            .background(
-                if (primary) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surface,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        AppText(
-            text = text,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (primary) Color.White else MiuixTheme.colorScheme.onSurface,
-        )
-    }
+    NxbButton(
+        text = text,
+        onClick = onClick,
+        variant = if (primary) NxbButtonVariant.Primary else NxbButtonVariant.Secondary,
+        size = NxbButtonSize.M,
+    )
 }
 
 /** 选择模式的勾选圈：20dp 圆、1.5dp 描边、选中后反白对勾。 */

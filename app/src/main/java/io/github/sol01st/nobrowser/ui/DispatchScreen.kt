@@ -1667,27 +1667,11 @@ private fun AppPickerDialog(
     AppDialog(onDismiss) {
         AppText("选择目标应用", fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("全部应用", "用户", "系统").forEachIndexed { index, label ->
-                val on = category == index
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            if (on) MiuixTheme.colorScheme.primary
-                            else MiuixTheme.colorScheme.surfaceContainer,
-                        )
-                        .clickable { category = index }
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    AppText(
-                        label,
-                        fontSize = 13.sp,
-                        color = if (on) Color.White else MiuixTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
+        NxbFilterChips(
+            labels = listOf("全部应用", "用户", "系统"),
+            selected = category,
+            onSelect = { category = it },
+        )
         Spacer(Modifier.height(8.dp))
         // 统一搜索框：胶囊底 + 放大镜 + 输入后自带的清除钮
         AppSearchBar(
@@ -1944,35 +1928,14 @@ internal fun PrimaryButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val tap = rememberTapHaptics()
-    Box(
-        modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (enabled) {
-                    MiuixTheme.colorScheme.primary
-                } else {
-                    MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                },
-            )
-            .clickable(enabled = enabled) {
-                tap()
-                onClick()
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        AppText(
-            text,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (enabled) {
-                Color.White
-            } else {
-                MiuixTheme.colorScheme.onSurfaceVariantSummary
-            },
-        )
-    }
+    NxbButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        variant = NxbButtonVariant.Primary,
+        size = NxbButtonSize.L,
+        enabled = enabled,
+    )
 }
 
 /** 紧凑规则行：图标 28dp + 两行文字 + 开关，一行约 56dp，规则多时也能一屏看十来条。 */

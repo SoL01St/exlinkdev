@@ -534,48 +534,19 @@ fun BackupRecordsScreen(
     }
 }
 
-/** 本地 / 云端切换：胶囊轨道 + 选中块，和对话框里的分段控件同一套观感。 */
+/** 本地 / 云端切换：统一走 NxbSegmented，和对话框里的分段控件同一套观感。 */
 @Composable
 private fun SegmentedSwitch(
     options: List<String>,
     selected: Int,
     onSelect: (Int) -> Unit,
 ) {
-    val dark = LocalDarkTheme.current
-    val track = if (dark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f)
-    val thumb = if (dark) Color(0xFF3C3C3C) else Color.White
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(50))
-            .background(track)
-            .padding(3.dp),
-    ) {
-        options.forEachIndexed { index, label ->
-            val on = index == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (on) thumb else Color.Transparent)
-                    .clickable { onSelect(index) }
-                    .padding(vertical = 7.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                AppText(
-                    label,
-                    fontSize = 13.sp,
-                    fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                    color = if (on) {
-                        MiuixTheme.colorScheme.onSurface
-                    } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    },
-                )
-            }
-        }
-    }
+    NxbSegmented(
+        options = options,
+        selected = selected,
+        onSelect = onSelect,
+        modifier = Modifier.padding(horizontal = 16.dp),
+    )
 }
 
 private fun recordTime(name: String, fallback: Long): String {

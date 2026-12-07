@@ -478,40 +478,18 @@ fun DialogAction(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val tap = rememberTapHaptics()
-    // 对话框按钮用 Miuix 原生 Button（HyperOS 风格）：默认态浅灰底黑字，primary 蓝底白字。
-    // 弹窗本身是浅色玻璃，secondaryVariant 的灰和它几乎同色，取消会「融进背景」；
-    // 所以默认态按主题叠一层反差色（与 FieldBox / ScopeSelector 同一套灰），保证能看出按钮块。
-    val normalFill = if (LocalDarkTheme.current) {
-        Color.White.copy(alpha = 0.08f)
-    } else {
-        Color.Black.copy(alpha = 0.06f)
-    }
-    val dangerFill = if (LocalDarkTheme.current) Color(0xFFC0392B) else Color(0xFFD93A32)
-    // vertical 收到 6dp，让按钮压回 40dp 高，与系统对话框一致（默认 13dp 会顶到 47dp）。
-    Button(
-        onClick = {
-            tap()
-            onClick()
-        },
+    // 对话框按钮统一走 NxbButton（40dp 高、左右 14dp），与页面内其他动作同一套尺寸和按压动效。
+    NxbButton(
+        text = text,
+        onClick = onClick,
         modifier = modifier,
-        minWidth = 58.dp,
-        minHeight = 40.dp,
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-        colors = when {
-            destructive -> ButtonDefaults.buttonColors(
-                color = dangerFill,
-                contentColor = Color.White,
-            )
-            primary -> ButtonDefaults.buttonColorsPrimary()
-            else -> ButtonDefaults.buttonColors(
-                color = normalFill,
-                contentColor = MiuixTheme.colorScheme.onSurface,
-            )
+        variant = when {
+            destructive -> NxbButtonVariant.Danger
+            primary -> NxbButtonVariant.Primary
+            else -> NxbButtonVariant.Secondary
         },
-    ) {
-        AppText(text, fontSize = 15.sp, color = LocalContentColor.current)
-    }
+        size = NxbButtonSize.M,
+    )
 }
 
 /**
