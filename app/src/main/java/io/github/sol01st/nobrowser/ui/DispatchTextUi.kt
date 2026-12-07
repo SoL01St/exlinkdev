@@ -164,9 +164,11 @@ internal fun DispatchPasteDialog(
                 label = "163cn.tv,music.163.com | 网易云音乐 | orpheus://song/{1} | extract=[?&]id=(\\d+) | 302",
                 useLabelAsPlaceholder = true,
                 singleLine = false,
+                // 必须给上限：以前只有 min，粘一段长 JSON 会把输入框一路撑高，
+                // 把下面的「取消 / 解析」挤出弹窗。封顶后超长内容在框内自己滚。
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 112.dp),
+                    .heightIn(min = 112.dp, max = 220.dp),
             )
             Spacer(Modifier.height(10.dp))
             DialogActions {
