@@ -219,7 +219,7 @@ private fun actionDescription(action: String): String = when (action) {
 private fun matchDescription(mode: String): String = when (mode) {
     DispatchRule.MATCH_EXACT -> "整条链接完全一致才命中"
     DispatchRule.MATCH_REGEX -> "按正则表达式匹配完整链接"
-    DispatchRule.MATCH_TEXT -> "对整段复制内容做正则；内容里没有链接时才生效，适合地址这类纯文本"
+    DispatchRule.MATCH_TEXT -> "对整段复制内容做正则；内容里没有网页链接时才生效，适合地址、ed2k 这类纯文本"
     else -> "按域名匹配，子域名一并命中；多个用空格分隔"
 }
 

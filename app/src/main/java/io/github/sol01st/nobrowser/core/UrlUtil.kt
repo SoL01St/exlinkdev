@@ -17,7 +17,7 @@ object UrlUtil {
         "(?i)(?:https?://[\\w\\-._~:/?#\\[\\]@!$&'()*+,;=%]+" +
             "|magnet:\\?[^\\s\\u4e00-\\u9fa5]+" +
             "|thunder://[^\\s\\u4e00-\\u9fa5]+" +
-            "|ed2k://[^\\s\\u4e00-\\u9fa5]+" +
+            "|ed2k://\\|file\\|[^|\\r\\n]*\\|[^|\\r\\n]*\\|[^|\\r\\n]*\\|(?:h=[^|\\r\\n]*\\|)?/" +
             "|(?:androidamap|amapuri|iosamap)://[^\\s\\u4e00-\\u9fa5]+)",
     )
 
@@ -101,7 +101,19 @@ object UrlUtil {
         return findUrl(s)
     }
 
-    fun hostOf(url: String): String? = runCatching { Uri.parse(url).host }.getOrNull()?.lowercase()
+    /**
+     * 只认「真的像主机名」的 authority。
+     *
+     * `ed2k://|file|名字|大小|HASH|/` 的整段会被 Uri 当成 authority，取出来的 host 是
+     * `|file|名字|大小|hash|` 这种垃圾；不校验就会一直认为「有 host」，永远走不到
+     * matchesOne 里 schemeAsHost 的回退分支，于是「匹配写 ed2k」永远命不中。
+     */
+    private val HOST_RE = Regex("[a-z0-9.\\-_]+")
+
+    fun hostOf(url: String): String? {
+        val h = runCatching { Uri.parse(url).host }.getOrNull()?.lowercase() ?: return null
+        return h.takeIf { HOST_RE.matches(it) }
+    }
 
     /**
      * 白名单匹配。
@@ -113,7 +125,8 @@ object UrlUtil {
      * （如 `wx.mail.qq.com/xmspamcheck/xmsafejump?url=…`），用后缀匹配的白名单等于给所有外链放行。
      */
     fun matchWhite(url: String, whiteList: Collection<String>): Boolean {
-        val host = hostOf(url) ?: return false
+        // 磁力、ed2k 这类没有 host 的协议，退化成用 scheme 当主机名，白名单里写 `magnet` 才有效
+        val host = hostOf(url) ?: schemeAsHost(url) ?: return false
         for (w in whiteList) {
             val rule = w.trim().lowercase()
             if (rule.isEmpty()) continue
@@ -314,10 +327,14 @@ object UrlUtil {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
         if (patterns.isEmpty()) return false
-        // 文本规则只在「这段内容里认不出链接」时生效。
+        // 文本规则只在「这段内容里认不出网页链接」时生效。
         // 否则「标题 + 短链」的口令里随便一个「号」字都会把地址规则顶到前面，
         // 明明是得物口令却跑去高德搜了一圈。
-        if (rule.matchMode == DispatchRule.MATCH_TEXT && findUri(text) != null) return false
+        // 只对 http(s) 短路：ed2k / magnet 串没有「标题 + 短链」那种误判风险，
+        // 一律短路会让「匹配内容」写 ed2k 的文本规则永远失效。
+        if (rule.matchMode == DispatchRule.MATCH_TEXT && findUri(text)?.let { isHttpUrl(it) } == true) {
+            return false
+        }
         // 文本匹配看原文（地址、口令），其余模式看抽出来的链接
         val subject = if (rule.matchMode == DispatchRule.MATCH_TEXT) text else uri
         return patterns.any { matchesOne(subject, rule.matchMode, it) }
@@ -408,7 +425,10 @@ object UrlUtil {
                 return if (match.groupValues.size > 1) match.groupValues[1] else match.value
             }
         }
-        return url
+        // 没有任何改写规则时，交给目标应用的应该是「干净的链接」，不是整段原文。
+        // 从聊天里复制来的常常是「收藏一下 ed2k://…|/ 回头再下」这种混合文本，
+        // 原样抛出去目标应用根本解析不了；url 本身已是链接时 findUri 原样返回，不受影响。
+        return findUri(url) ?: url
     }
 
     private val GROUP_RE = Regex("\\{[1-9]\\}")
