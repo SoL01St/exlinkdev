@@ -2257,11 +2257,9 @@ private fun TestDialog(
                 )
             }
             if (webOk.isFailure) {
-                android.widget.Toast.makeText(
-                    context,
-                    "启动失败 " + it.javaClass.simpleName,
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
+                // 走应用内统一提示条：系统 Toast 在 targetSdk 34 上不允许自定义视图，
+                // 留着它就是三套观感里最突兀的那一套
+                HintState.show("启动失败 " + it.javaClass.simpleName, HintKind.Warn)
             }
         }
     }
