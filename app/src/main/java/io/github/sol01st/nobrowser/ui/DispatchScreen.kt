@@ -559,13 +559,6 @@ fun DispatchScreen(
                 isNew = index < 0,
                 installed = installed,
                 onCancel = { editing = null },
-                onDelete = {
-                    val list = rules.toMutableList()
-                    if (index in list.indices) list.removeAt(index)
-                    commit(list)
-                    editing = null
-                    HintState.show("已删除")
-                },
                 onSave = { raw ->
                     val list = rules.toMutableList()
                     // 手输的正则 / 模板一律去掉首尾空白：多带一个空格，正则会静默匹配不上，
@@ -1199,8 +1192,9 @@ fun DispatchScreen(
                                                             dragOffset = 0f
                                                             dragOrder = null
                                                             if (moved != null && changed) {
+                                                                // 不弹「顺序已更新」：拖完新顺序就在眼前，
+                                                                // 每次松手都来一条提示只会挡视线
                                                                 commit(moved.toMutableList())
-                                                                HintState.show("顺序已更新")
                                                             }
                                                         }
                                                     }
@@ -1250,13 +1244,11 @@ private fun DispatchEditScreen(
     isNew: Boolean,
     installed: List<InstalledApps.Item>,
     onCancel: () -> Unit,
-    onDelete: () -> Unit,
     onSave: (DispatchRule) -> Unit,
 ) {
     var rule by remember { mutableStateOf(initial) }
     var pickerOpen by remember { mutableStateOf(false) }
     var entryOpen by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
     val context = LocalContext.current
     // 自检用的示例链接：留空由用户自己粘。
     // 以前默认拿剪贴板里那条，结果打开任何一个规则的编辑页都会「自动输入链接」，
@@ -1592,40 +1584,7 @@ private fun DispatchEditScreen(
                 }
             }
 
-            if (!isNew) {
-                GroupCard(Modifier.padding(top = 10.dp)) {
-                    BasicComponent(
-                        title = "删除这条规则",
-                        summary = "删除后立即生效，规则不可恢复",
-                        onClick = { confirmDelete = true },
-                    )
-                }
-            }
-
             Spacer(Modifier.height(32.dp))
-        }
-    }
-
-    if (confirmDelete) {
-        AppDialog({ confirmDelete = false }) {
-            AppText("删除规则", fontSize = 18.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(8.dp))
-            AppText(
-                "「" + (rule.name.ifBlank { rule.target }) + "」会被删除。",
-                fontSize = 14.sp,
-            )
-            Spacer(Modifier.height(12.dp))
-            DialogActions {
-                DialogAction("取消", onClick = { confirmDelete = false })
-                DialogAction(
-                    "删除",
-                    primary = true,
-                    onClick = {
-                        confirmDelete = false
-                        onDelete()
-                    },
-                )
-            }
         }
     }
 
@@ -2257,9 +2216,11 @@ private fun TestDialog(
                 )
             }
             if (webOk.isFailure) {
-                // 走应用内统一提示条：系统 Toast 在 targetSdk 34 上不允许自定义视图，
-                // 留着它就是三套观感里最突兀的那一套
-                HintState.show("启动失败 " + it.javaClass.simpleName, HintKind.Warn)
+                android.widget.Toast.makeText(
+                    context,
+                    "启动失败 " + it.javaClass.simpleName,
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
             }
         }
     }

@@ -79,6 +79,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
@@ -769,27 +770,23 @@ fun AppRoot() {
                 }
             }
 
-            // 提示条：自绘胶囊（Hint.kt），样式 / 时长 / 顶掉旧消息的逻辑都在 HintState 里
+            // 提示条：队列 / 时长 / 滑动消失交给官方 SnackbarHost
             //
             // 键盘弹起时必须让位给 IME：Activity 开了 enableEdgeToEdge（adjustResize
-            // 只缩内容、不缩窗口），提示条贴在根 Box 底部，不补偿的话
+            // 只缩内容、不缩窗口），Snackbar 又贴在根 Box 底部，不补偿的话
             // 「已保存」这类提示会整条被键盘盖住，用户以为没保存成功。
             val imePad = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-            val navPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            HintBar(
+            SnackbarHost(
+                state = HintState.host,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .zIndex(2f)
                     .padding(
-                        start = 24.dp,
-                        end = 24.dp,
                         bottom = when {
                             imePad > 0.dp -> imePad + 8.dp
-                            // 首页底栏是浮层（胶囊 + 浮动留白），提示条紧贴它上沿：
-                            // 之前沿用 Snackbar 的 +76dp，自绘之后显得悬在半空、挡正文
-                            route is Route.Root -> bottomBarReservedHeight() + 12.dp
-                            // 二级页没有底栏，但必须让开手势/导航条：贴底边的一条会被它压掉一半
-                            else -> navPad + 12.dp
+                            // 首页底栏是浮层（胶囊 + 浮动留白约 120dp），提示条要整体落在它上方
+                            route is Route.Root -> bottomBarReservedHeight() + 76.dp
+                            else -> 0.dp
                         },
                     ),
             )
