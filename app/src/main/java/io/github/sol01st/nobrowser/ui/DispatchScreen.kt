@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -990,7 +991,9 @@ fun DispatchScreen(
                             val canDrag = selecting && search.isBlank() && visible.size > 1
                             val density = LocalDensity.current
                             val rowH = if (rowHeightPx > 0) rowHeightPx else with(density) { 58.dp.roundToPx() }
-                            GroupCard {
+                            // 搜索过滤时行数是跳变的，卡片自己补间高度，行收缩/卡片收高同时发生，
+                            // 不会出现「列表瞬间短一截、下面的东西往上蹦」
+                            GroupCard(modifier = Modifier.animateContentSize(Motion.expand())) {
                                 visible.forEachIndexed { i, entry ->
                                     if (i > 0) GroupDivider()
                                     val index = entry.index
@@ -1760,6 +1763,12 @@ private fun AppPickerDialog(
             LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
                 items(filtered, key = { it.pkg }) { item ->
                     BasicComponent(
+                        // 搜索 / 切分类时行是增删的：给每行自己做淡入淡出 + 位置补间，
+                        // 直接替换的话列表会「突然少一截」，视线要重新找位置
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = Motion.Fade,
+                            fadeOutSpec = Motion.Fade,
+                        ),
                         title = item.label,
                         summary = if (item.pkg == selected) "当前选择" else item.pkg,
                         startAction = { AppIcon(item.pkg, size = 32.dp) },
