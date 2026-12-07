@@ -78,7 +78,7 @@ fun AddAppScreen(
                     Uri.parse("package:" + context.packageName),
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
-        }.onFailure { HintState.show("打不开系统设置，请手动到应用权限里开启「读取应用列表」") }
+        }.onFailure { HintState.show("无法打开系统设置，请手动授予「读取应用列表」") }
     }
 
     // 从系统设置返回后立刻重新读一次，用户不用再手动点
@@ -201,7 +201,7 @@ fun AddAppScreen(
                 DialogAction("重新检测", onClick = {
                     showAppListTip = false
                     onReload()
-                    HintState.show("正在重新读取应用列表…")
+                    HintState.show("正在重新读取应用列表")
                 })
                 DialogAction("去授权", primary = true, onClick = {
                     showAppListTip = false

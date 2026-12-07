@@ -99,7 +99,7 @@ fun RestoreDialog(
                 onClick = {
                     val selected = checked.filterValues { it }.keys.toSet()
                     if (selected.isEmpty()) {
-                        HintState.show("至少勾选一项")
+                        HintState.show("请至少选择一项")
                     } else {
                         onConfirm(selected)
                     }

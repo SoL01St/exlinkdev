@@ -277,7 +277,7 @@ fun AppRoot() {
             val json = store.exportJson(list)
             val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
             if (!ok) {
-                HintState.show("配置下发失败：LSPosed 未连接，且没有 root 权限")
+                HintState.show("规则未下发：LSPosed 未连接，本机无 root")
             }
         }
     }
@@ -314,7 +314,7 @@ fun AppRoot() {
         if (pkg !in notified) {
             notified.add(pkg)
             prefs.edit().putStringSet("pkg", notified).apply()
-            HintState.show("已加入 LSPosed 作用域，重启该应用后接管才会生效")
+            HintState.show("已加入作用域，重启应用后生效")
         }
     }
 
@@ -332,7 +332,7 @@ fun AppRoot() {
                 val installedPkgs = installed.map { it.pkg }.toHashSet()
                 when {
                     remote == null -> if (!silent) {
-                        HintState.show("读取 LSPosed 作用域失败：未连接到框架，请先在 LSPosed 里启用本模块")
+                        HintState.show("读取作用域失败：LSPosed 未连接或未启用模块")
                     }
                     remote.isEmpty() -> {
                         val pkgs = apps.filter { it.enabled && it.packageName in installedPkgs }
@@ -343,7 +343,7 @@ fun AppRoot() {
                         }
                         if (!silent) {
                             HintState.show(
-                                if (ok) "已把当前接管的应用写入 LSPosed" else "写入 LSPosed 作用域失败",
+                                if (ok) "已写入作用域" else "写入作用域失败",
                             )
                         }
                     }
@@ -356,7 +356,7 @@ fun AppRoot() {
                             }
                         }
                         persist(updated)
-                        if (!silent) HintState.show("已同步 LSPosed 作用域（${remote.size} 个应用）")
+                        if (!silent) HintState.show("已同步作用域：${remote.size} 个应用")
                     }
                 }
                 val info = withContext(Dispatchers.IO) { ModuleState.query() }
@@ -411,7 +411,7 @@ fun AppRoot() {
             val ok = withContext(Dispatchers.IO) { ScopeManager.setScope(pkg, enabled) }
             // 成功不提示：开关与应用页行的状态本身就是反馈，只在下发失败时说话
             if (silent || ok) return@launch
-            HintState.show("作用域同步失败：请先在 LSPosed 里启用本模块")
+            HintState.show("作用域同步失败：LSPosed 未启用模块")
         }
     }
 
@@ -559,7 +559,7 @@ fun AppRoot() {
                                 onOpen = { route = Route.Edit(it) },
                                 onRemoveApp = { pkg -> removeApp(pkg) },
                                 onBuiltInLongPress = {
-                                    HintState.show("内置应用不能删除，用开关关闭接管即可")
+                                    HintState.show("内置应用不可删除，可关闭接管开关")
                                 },
                                 onAdd = {
                                     tap()

@@ -34,7 +34,7 @@ object UpdateChecker {
 
         return try {
             val code = conn.responseCode
-            if (code == 404) return Result.Failed("仓库还没有发布版本")
+            if (code == 404) return Result.Failed("仓库暂无发布版本")
             if (code != 200) return Result.Failed("HTTP $code")
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val obj = JSONObject(body)
@@ -42,7 +42,7 @@ object UpdateChecker {
             // Xposed 模块仓库要求 tag 为 "versionCode-versionName"，
             // 这里只取最后一段版本号，兼容 v5.0.0 和 32-5.0.0 两种写法
             val tag = if (rawTag.contains('-')) rawTag.substringAfterLast('-') else rawTag
-            if (tag.isEmpty()) return Result.Failed("响应缺少版本号")
+            if (tag.isEmpty()) return Result.Failed("响应中缺少版本号")
             val url = obj.optString("html_url").ifBlank { RELEASES_PAGE }
             if (isNewer(tag, BuildConfig.VERSION_NAME)) Result.Newer(tag, url) else Result.Latest
         } catch (e: Exception) {

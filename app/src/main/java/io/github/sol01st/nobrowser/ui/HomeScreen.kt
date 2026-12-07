@@ -159,7 +159,7 @@ fun HomeScreen(
     NxbPageScaffold(
         title = "首页",
         largeTitle = "不用内置浏览器打开",
-        subtitle = "点链接、复制链接，都按你的规则走",
+        subtitle = "点链接、复制链接，按规则分发",
         fallbackBarHeight = 196.dp,
         scrollBehavior = scrollBehavior,
     ) { barHeight ->
@@ -201,9 +201,9 @@ fun HomeScreen(
                         BasicComponent(
                             title = "忽略电池优化",
                             summary = if (ignoringBattery) {
-                                "系统省电策略不会再限制本应用的复制气泡"
+                                "省电策略不再限制复制气泡"
                             } else {
-                                "点这一行去系统设置里选「无限制」"
+                                "点此行在系统设置中选择「无限制」"
                             },
                             onClick = {
                                 context.startActivity(KeepAlive.batteryOptimizationIntent(context))
@@ -217,9 +217,9 @@ fun HomeScreen(
                         BasicComponent(
                             title = "允许自启动",
                             summary = if (autoStart) {
-                                "主进程被清理后能自动拉回，气泡与位置记忆不会中断"
+                                "进程被清理后自动恢复，气泡与位置记忆保留"
                             } else {
-                                "主进程被清理后复制气泡不再弹出，胶囊位置也会各记各的"
+                                "进程被清理后气泡不再弹出，胶囊位置也不再保留"
                             },
                             onClick = {
                                 context.startActivity(KeepAlive.appDetailsIntent(context))
@@ -233,9 +233,9 @@ fun HomeScreen(
                         BasicComponent(
                             title = "显示在其他应用上层",
                             summary = if (overlayAllowed) {
-                                "复制后的气泡能浮在其他应用上"
+                                "复制气泡可浮在其他应用上"
                             } else {
-                                "点这一行去授权，否则复制后不弹气泡"
+                                "点此行授权，否则复制后不弹气泡"
                             },
                             onClick = {
                                 context.startActivity(KeepAlive.overlayPermissionIntent(context))
@@ -253,22 +253,22 @@ fun HomeScreen(
                 GroupCard {
                     BasicComponent(
                         title = "未命中的链接不受影响",
-                        summary = "规则没命中的链接，还按原来的方式打开（一般是系统浏览器）",
+                        summary = "按原方式打开，通常是系统浏览器",
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "直达规则与拦截规则相互独立",
-                        summary = "「应用」页决定哪些跳转被拦截，「规则」页决定拦截后的去向",
+                        title = "规则与接管相互独立",
+                        summary = "「应用」页管拦截，「规则」页管去向",
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "两条链路各管各的",
-                        summary = "接管应用决定点链接时弹不弹胶囊，复制直达黑名单决定复制后弹不弹气泡，相互独立。",
+                        title = "点击与复制相互独立",
+                        summary = "接管决定点击时是否弹胶囊，复制黑名单决定复制后是否弹气泡，两者独立。",
                     )
                     GroupDivider()
                     BasicComponent(
                         title = "点击胶囊的动作",
-                        summary = "开启「询问」时，点击链接唤起胶囊：左侧图标单击用内置浏览器，长按拖动；右侧图标单击跳转规则目标应用，长按使用系统浏览器。",
+                        summary = "开启「询问」后点击链接弹出胶囊：左侧单击用内置浏览器，长按拖动；右侧单击跳转规则目标，长按用系统浏览器。",
                     )
                 }
             }

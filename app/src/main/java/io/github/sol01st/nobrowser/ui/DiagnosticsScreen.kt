@@ -170,7 +170,7 @@ fun DiagnosticsScreen(
     fun clearLog() {
         val ok = runCatching { hookLogFile(context).delete() }.getOrDefault(false)
         issues = emptyList()
-        HintState.show(if (ok) "日志已清空" else "没有可清空的日志")
+        HintState.show(if (ok) "日志已清空" else "没有日志可清空")
     }
 
     val scrollBehavior = MiuixScrollBehavior(state = barState)

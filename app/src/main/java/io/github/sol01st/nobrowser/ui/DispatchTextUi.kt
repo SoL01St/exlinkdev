@@ -303,7 +303,7 @@ internal fun DispatchExportScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         val body = preview
         if (body == null) {
-            HintState.show("没有内容可保存")
+            HintState.show("没有可保存内容")
             return@rememberLauncherForActivityResult
         }
         runCatching {
@@ -321,7 +321,7 @@ internal fun DispatchExportScreen(
     NxbPageScaffold(
         title = "导出为文本",
         largeTitle = "导出为文本",
-        subtitle = "勾选要导出的规则，预览后再复制或存文件",
+        subtitle = "勾选规则，预览后复制或存文件",
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
@@ -471,7 +471,7 @@ internal fun DispatchExportScreen(
                     primary = true,
                     onClick = {
                         copyText(context, body)
-                        HintState.show("已复制 ${picked.size} 条规则")
+                        HintState.show("已复制 ${picked.size} 条")
                         preview = null
                     },
                 )

@@ -372,7 +372,7 @@ fun DispatchScreen(
         scope.launch {
             val json = store.exportJson(store.load())
             val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
-            if (!ok) HintState.show("配置下发失败：LSPosed 未连接，且没有 root 权限")
+            if (!ok) HintState.show("规则未下发：LSPosed 未连接，本机无 root")
         }
     }
 
@@ -491,17 +491,6 @@ fun DispatchScreen(
             out.add(if (at < 0) out.size else at, rule)
         }
         return out
-    }
-
-    /** 提示条里说明这次按什么排的。 */
-    fun sortLabel(): String {
-        val prefs = if (sortPrefs.empty) sortPrefs.copy(name = true) else sortPrefs
-        val parts = buildList {
-            if (prefs.precision) add("匹配精度")
-            if (prefs.enabled) add("启用状态")
-            if (prefs.name) add("名称")
-        }
-        return parts.joinToString("、")
     }
 
     // 选择模式下侧滑/返回键先退选择，不直接退出应用
@@ -643,7 +632,7 @@ fun DispatchScreen(
                     primary = true,
                     onClick = {
                         if (!sortPrefs.precision && !sortPrefs.enabled && !sortPrefs.name) {
-                            HintState.show("先勾一个排序方式")
+                            HintState.show("请选择排序方式")
                         } else {
                             applySort()
                         }
@@ -710,8 +699,8 @@ fun DispatchScreen(
                 commit(importOrdered(uniqueImportNames(rules, result.list, names)))
                 cloudOpen = false
                 val off = adjusted.count { !it.enabled }
-                val tail = if (off > 0) "，$off 条目标应用未安装已关闭" else ""
-                HintState.show("新增 ${result.added} 条，跳过 ${result.skipped} 条已存在$tail，新增的按${sortLabel()}插入")
+                val tail = if (off > 0) "，$off 条目标应用未安装，已关闭" else ""
+                HintState.show("新增 ${result.added} 条，跳过 ${result.skipped} 条已存在$tail")
             },
         )
     }
@@ -725,7 +714,7 @@ fun DispatchScreen(
             onApply = { list, added, skipped ->
                 commit(importOrdered(list))
                 pasteOpen = false
-                HintState.show("新增 $added 条，跳过 $skipped 条已存在，新增的按${sortLabel()}插入")
+                HintState.show("新增 $added 条，跳过 $skipped 条已存在")
             },
         )
     }
@@ -745,13 +734,13 @@ fun DispatchScreen(
 
     NxbPageScaffold(
         title = if (selecting) "已选 ${selected.size}" else "规则",
-        largeTitle = if (selecting) "已选 ${selected.size}" else "点击和复制应用直达",
+        largeTitle = if (selecting) "已选 ${selected.size}" else "链接直达应用",
         scrollBehavior = scrollBehavior,
         // 副标题只在展开态显示：折叠态只留「规则」，不再和紧凑标题挤成两行
         floatingSubtitle = if (selecting) {
             "点按选择，拖右侧把手调整顺序"
         } else {
-            "点击：被接管应用内触发；复制：任意应用触发"
+            "点击：接管应用内触发；复制：任意应用触发"
         },
         navigationIcon = selectClose,
         // 新增规则的加号不在这里画：提到 AppRoot 层与应用页共用同一颗，
@@ -767,7 +756,7 @@ fun DispatchScreen(
                 GlassIconButton(onClick = {
                     val ids = selected
                     if (ids.isEmpty()) {
-                        HintState.show("先选中要锁定的规则")
+                        HintState.show("请先选择规则")
                     } else {
                         val lock = anyUnlocked
                         commit(
@@ -786,7 +775,7 @@ fun DispatchScreen(
                 GlassIconButton(onClick = {
                     // 允许「已选 0」停在选择模式里，这时删除不该弹一个「0 条会被删除」的框
                     if (selected.isEmpty()) {
-                        HintState.show("还没有选中规则")
+                        HintState.show("没有选中规则")
                     } else {
                         deleteOpen = true
                     }
@@ -843,7 +832,7 @@ fun DispatchScreen(
                         BasicComponent(
                             title = "规则总开关",
                             summary = if (rulesEnabled) {
-                                "关闭后直达规则全部暂停"
+                                "关闭后规则全部暂停"
                             } else {
                                 "已暂停，链接交给浏览器"
                             },
@@ -876,7 +865,7 @@ fun DispatchScreen(
                             // 空状态就是最好的引导位：把云仓库入口放在这里，
                             // 比让新用户去右上角 ⋮ 里翻「规则管理」可发现得多。
                             BasicComponent(
-                                title = "尚未配置直达规则",
+                                title = "尚未配置规则",
                                 summary = "当前所有链接仍交由系统浏览器打开。\n" +
                                     "点这里从官方仓库导入 40 条常用规则",
                                 endActions = { NxbArrow() },
@@ -894,7 +883,7 @@ fun DispatchScreen(
                                 .padding(end = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            SmallTitle("直达规则")
+                            SmallTitle("规则")
                             Spacer(Modifier.weight(1f))
                             // 全选贴着这个小标题放：不新增一行、不占高度，
                             // 只在选择模式下出现，只作用于当前搜索条件下可见的条目。
@@ -930,7 +919,7 @@ fun DispatchScreen(
                             AppSearchBar(
                                 query = search,
                                 onQueryChange = { search = it },
-                                placeholder = "搜索名称或域名",
+                                placeholder = "名称或域名",
                             )
                         }
                     }
@@ -1289,7 +1278,7 @@ private fun DispatchEditScreen(
     fun submit() {
         val check = matchCheck(rule.match, rule.matchMode)
         when {
-            rule.target.isBlank() -> HintState.show("请先选择目标应用")
+            rule.target.isBlank() -> HintState.show("请选择目标应用")
             rule.match.isBlank() -> HintState.show("请填写匹配内容")
             !check.ok -> HintState.show(check.message)
             else -> onSave(rule)
@@ -1342,14 +1331,14 @@ private fun DispatchEditScreen(
                     TextField(
                         value = rule.name,
                         onValueChange = { rule = rule.copy(name = it) },
-                        label = "留空则显示目标应用名",
+                        label = "留空显示应用名",
                         useLabelAsPlaceholder = true,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(6.dp))
                     AppText(
-                        "规则列表里显示的名字，方便区分同一个应用的多条规则",
+                        "列表中的显示名，用于区分同一应用的多条规则",
                         fontSize = 12.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -1371,10 +1360,10 @@ private fun DispatchEditScreen(
                         value = rule.match,
                         onValueChange = { rule = rule.copy(match = it) },
                         label = when (rule.matchMode) {
-                            DispatchRule.MATCH_REGEX -> "输入正则表达式"
-                            DispatchRule.MATCH_TEXT -> "输入文本正则，例如 省|市|区|路|号"
-                            DispatchRule.MATCH_EXACT -> "输入完整链接，多个用空格分隔"
-                            else -> "输入域名或关键词，多个用空格分隔"
+                            DispatchRule.MATCH_REGEX -> "正则表达式"
+                            DispatchRule.MATCH_TEXT -> "文本正则，例如：省|市|区"
+                            DispatchRule.MATCH_EXACT -> "完整链接，多个用空格分隔"
+                            else -> "域名或关键词，多个用空格分隔"
                         },
                         useLabelAsPlaceholder = true,
                         singleLine = rule.matchMode != DispatchRule.MATCH_REGEX &&
@@ -1551,7 +1540,7 @@ private fun DispatchEditScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     val targetLabel = if (rule.target.isBlank()) {
-                        "（还没选目标应用）"
+                        "（未选目标应用）"
                     } else {
                         remember(rule.target) {
                             runCatching {
@@ -1605,8 +1594,8 @@ private fun DispatchEditScreen(
                 if (entries.isEmpty()) {
                     item {
                         BasicComponent(
-                            title = "该应用没有可探测的入口",
-                            summary = "未声明 VIEW 或 SEND 时保持留空即可",
+                            title = "无可探测入口",
+                            summary = "未声明 VIEW 或 SEND 时可留空",
                         )
                     }
                 } else {
@@ -1938,7 +1927,7 @@ private fun CloudImportDialog(
                     when {
                         busy -> Unit
                         fetched.isEmpty() -> load()
-                        picked.isEmpty() -> HintState.show("先勾选要导入的规则")
+                        picked.isEmpty() -> HintState.show("请勾选要导入的规则")
                         else -> onImport(picked)
                     }
                 },
@@ -2210,7 +2199,7 @@ private fun TestDialog(
             }
             if (webOk.isFailure) {
                 // 应用内提示统一走官方 Snackbar，不再混用系统 Toast
-                HintState.show("启动失败 " + it.javaClass.simpleName)
+                HintState.show("启动失败：" + it.javaClass.simpleName)
             }
         }
     }
@@ -2349,17 +2338,17 @@ private data class SelfCheck(val ok: Boolean, val title: String, val detail: Str
 private fun selfCheck(sample: String, rule: DispatchRule, targetLabel: String): SelfCheck {
     val text = sample.trim()
     if (text.isEmpty()) {
-        return SelfCheck(false, "还没有示例链接", "复制一条准备测试的链接，粘到上面，这里会告诉你它会不会命中")
+        return SelfCheck(false, "未填示例链接", "粘贴一条链接，检查是否命中")
     }
     if (rule.target.isBlank()) {
-        return SelfCheck(false, "还没选目标应用", "先在上面选一个目标应用，自检才有意义")
+        return SelfCheck(false, "未选目标应用", "请先选择目标应用")
     }
     val from = if (rule.source == DispatchRule.FROM_CLICK) DispatchRule.FROM_CLICK else DispatchRule.FROM_COPY
     val hit = UrlUtil.matchDispatch(text, listOf(rule.copy(enabled = true)), from)
     if (hit == null) {
         return SelfCheck(
             false,
-            "这条规则接不住它",
+            "该规则不匹配此链接",
             when (rule.matchMode) {
                 DispatchRule.MATCH_HOST -> "域名匹配只比主机名，链接里的路径和参数不参与"
                 DispatchRule.MATCH_EXACT -> "精确匹配要求整条链接完全一致"

@@ -108,7 +108,7 @@ fun NoticeScreen(onBack: () -> Unit) {
                 Manifest.permission.POST_NOTIFICATIONS,
             ) == true
             if (canAskAgain) {
-                toast("未授予通知权限，保持「无」")
+                toast("没有通知权限，保持关闭")
             } else {
                 runCatching {
                     context.startActivity(
@@ -116,7 +116,7 @@ fun NoticeScreen(onBack: () -> Unit) {
                             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
                     )
                 }
-                toast("去通知设置里打开 ExLink 的通知，再回来选一次")
+                toast("请先在通知设置中开启本应用通知")
             }
         }
     }
@@ -188,7 +188,7 @@ fun NoticeScreen(onBack: () -> Unit) {
                         GroupDivider()
                         BasicComponent(
                             title = "需要移除焦点通知白名单",
-                            summary = "系统只放行自家应用。需在 HyperCeiler 开启「移除焦点通知白名单」后生效；" +
+                            summary = "系统只放行自家应用，需在 HyperCeiler 开启「移除焦点通知白名单」。" +
                                 (
                                     if (hyperCeilerInstalled) {
                                         "已检测到 HyperCeiler"
@@ -215,7 +215,7 @@ fun NoticeScreen(onBack: () -> Unit) {
                     GroupDivider()
                     BasicComponent(
                         title = "常驻通知",
-                        summary = "复制气泡靠前台服务运行，系统要求必须留一条通知；点这里可以去关掉它，关掉后复制气泡照常工作",
+                        summary = "复制气泡依赖前台服务，系统要求保留一条通知。点此行可关闭，关闭后气泡照常工作",
                         endActions = { NxbArrow() },
                         onClick = {
                             runCatching {
@@ -225,24 +225,24 @@ fun NoticeScreen(onBack: () -> Unit) {
                                         .putExtra(Settings.EXTRA_CHANNEL_ID, "bubble_overlay")
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                                 )
-                            }.onFailure { toast("打不开系统通知设置，请手动到应用通知里关") }
+                            }.onFailure { toast("无法打开通知设置，请手动关闭") }
                         },
                     )
                     GroupDivider()
                     BasicComponent(
                         title = "发送测试通知",
                         summary = if (noticeStyle == NoticeStyle.NONE) {
-                            "先选一个通知样式"
+                            "请选择通知样式"
                         } else {
                             "用一条示例链接验证通知能否显示"
                         },
                         onClick = {
                             when {
-                                noticeStyle == NoticeStyle.NONE -> toast("先选一个通知样式")
-                                !hasNoticePermission() -> toast("还没有通知权限")
+                                noticeStyle == NoticeStyle.NONE -> toast("请选择通知样式")
+                                !hasNoticePermission() -> toast("没有通知权限")
                                 else -> {
                                     NoticePresenter.push(context, "", "https://example.com/test")
-                                    toast("已发送，下拉通知栏看看")
+                                    toast("已发送，请查看通知栏")
                                 }
                             }
                         },

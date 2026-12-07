@@ -77,7 +77,7 @@ fun ExportRulesScreen(
             context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
                 ?: error("no stream")
         }.onSuccess {
-            HintState.show("已导出 ${pickedApps.size} 个应用、${pickedRules.size} 条直达规则")
+            HintState.show("已导出 ${pickedApps.size} 个应用、${pickedRules.size} 条规则")
         }.onFailure {
             HintState.show("导出失败：${it.message ?: it.javaClass.simpleName}")
         }
@@ -88,7 +88,7 @@ fun ExportRulesScreen(
     NxbPageScaffold(
         title = "导出规则",
         largeTitle = "导出规则",
-        subtitle = "勾选要导出的内容，导出成一份 JSON",
+        subtitle = "勾选内容，导出为 JSON",
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
@@ -127,7 +127,7 @@ fun ExportRulesScreen(
                 item {
                     GroupCard {
                         if (apps.isEmpty()) {
-                            BasicComponent(title = "还没有接管任何应用", summary = "去「应用」页加几个")
+                            BasicComponent(title = "还没有接管任何应用", summary = "在「应用」页添加")
                         }
                         apps.forEachIndexed { i, app ->
                             if (i > 0) GroupDivider()
@@ -153,7 +153,7 @@ fun ExportRulesScreen(
                 item {
                     GroupCard {
                         if (dispatch.isEmpty()) {
-                            BasicComponent(title = "还没有直达规则", summary = "去「规则」页加一条")
+                            BasicComponent(title = "还没有规则", summary = "在「规则」页添加")
                         }
                         dispatch.forEachIndexed { i, rule ->
                             if (i > 0) GroupDivider()
@@ -196,7 +196,7 @@ fun ExportRulesScreen(
                         .padding(bottom = listBottomPadding(14.dp)),
                 ) {
                     PrimaryButton(
-                        "导出 ${pickedApps.size} 个应用 · ${pickedRules.size} 条直达规则",
+                        "导出 ${pickedApps.size} 个应用 · ${pickedRules.size} 条规则",
                     ) {
                         saveLauncher.launch("exlink-rules.json")
                     }

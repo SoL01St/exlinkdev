@@ -239,7 +239,7 @@ fun CopyBlockPickerScreen(store: RuleStore, onBack: () -> Unit) {
 
     fun confirm() {
         if (picked.isEmpty()) {
-            HintState.show("先勾选要拉黑的应用")
+            HintState.show("请勾选要拉黑的应用")
             return
         }
         val next = store.loadCopyBlocklist().associateBy { it.pkg }.toMutableMap()
@@ -253,7 +253,7 @@ fun CopyBlockPickerScreen(store: RuleStore, onBack: () -> Unit) {
     NxbPageScaffold(
         title = "选择应用",
         largeTitle = "选择应用",
-        subtitle = "勾选后点右上角「拉黑」",
+        subtitle = "勾选后点右上角拉黑",
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {

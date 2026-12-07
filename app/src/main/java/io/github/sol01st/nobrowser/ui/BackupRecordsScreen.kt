@@ -183,7 +183,7 @@ fun BackupRecordsScreen(
             groups.joinToString("、") { it.label }
         }
         lastResult = "已恢复：$what"
-        toast("已恢复，部分界面设置重开本应用后生效")
+        toast("已恢复，界面设置重开应用后生效")
     }
 
     fun shareFile(file: File, displayName: String) {
@@ -196,7 +196,7 @@ fun BackupRecordsScreen(
                 addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(android.content.Intent.createChooser(send, "分享备份"))
-        }.onFailure { toast("分享失败：${it.message ?: "没有可用应用"}") }
+        }.onFailure { toast("分享失败：${it.message ?: "无可用应用"}") }
     }
 
     fun shareCloud(item: DavFile) {
@@ -214,7 +214,7 @@ fun BackupRecordsScreen(
                     shareFile(file, item.name)
                 } else {
                     lastResult = "写入临时文件失败"
-                    toast("分享失败：写入临时文件失败")
+                    toast("分享失败：无法写入临时文件")
                 }
             }.onFailure {
                 val msg = it.message?.takeIf { m -> m.isNotBlank() } ?: it.javaClass.simpleName
@@ -239,7 +239,7 @@ fun BackupRecordsScreen(
                 onClick = {
                     if (tab == 0) {
                         refresh()
-                        toast("已刷新本地列表")
+                        toast("已刷新")
                     } else {
                         loadCloud()
                     }

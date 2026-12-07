@@ -147,7 +147,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
 
     fun copyAll() {
         if (shown.isEmpty()) {
-            HintState.show("没有可复制的内容")
+            HintState.show("没有可复制内容")
             return
         }
         copyText(ModuleLog.toText(shown.map { it.entry }))
@@ -162,7 +162,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                 it.write(ModuleLog.toText(shown.map { row -> row.entry }).toByteArray())
             } ?: error("no stream")
         }.isSuccess
-        HintState.show(if (ok) "已导出 ${shown.size} 条日志" else "导出失败")
+        HintState.show(if (ok) "已导出 ${shown.size} 条" else "导出失败")
     }
 
     fun refresh() {
@@ -246,7 +246,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                         summary = "当前 ${shown.size} 条",
                         onClick = {
                             if (shown.isEmpty()) {
-                                HintState.show("没有可导出的内容")
+                                HintState.show("没有可导出内容")
                             } else {
                                 exportLauncher.launch(ModuleLog.defaultFileName())
                             }

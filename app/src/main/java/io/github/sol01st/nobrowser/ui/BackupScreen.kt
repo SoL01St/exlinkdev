@@ -138,7 +138,7 @@ fun BackupScreen(
             return
         }
         if (RulesCodec.schemaVersionOf(text) > RulesCodec.SCHEMA_VERSION) {
-            toast("该文件来自更新的版本，部分字段可能被忽略")
+            toast("备份来自更高版本，部分字段会被忽略")
         }
         pendingApps = parsed
         pendingDispatch = dispatch
@@ -161,7 +161,7 @@ fun BackupScreen(
         toast("已创建 ${file.name}")
         if (!autoUpload) return
         if (!dav.ready) {
-            toast("已创建；云端未配置，跳过上传")
+            toast("已创建，云端未配置")
             return
         }
         busy = "正在上传…"
@@ -175,7 +175,7 @@ fun BackupScreen(
                 BackupStatus.recordCloud(context, System.currentTimeMillis())
                 cloudState = BackupStatus.cloud(context)
                 lastResult = "已创建并上传：${file.name}"
-                toast("已上传到云端")
+                toast("已上传")
             }.onFailure {
                 val msg = it.message?.takeIf { m -> m.isNotBlank() } ?: it.javaClass.simpleName
                 BackupStatus.recordCloud(context, System.currentTimeMillis(), msg)
@@ -189,7 +189,7 @@ fun BackupScreen(
     fun testConnection() {
         if (busy.isNotEmpty()) return
         if (!dav.ready) {
-            toast("先填写服务器、账号和密码")
+            toast("请填写服务器、账号和密码")
             dialogOpen = true
             return
         }
@@ -236,7 +236,7 @@ fun BackupScreen(
     NxbPageScaffold(
         title = "备份与恢复",
         largeTitle = "备份与恢复",
-        subtitle = "本地备份与 WebDAV 云端",
+        subtitle = "本地与 WebDAV 云端",
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
@@ -337,7 +337,7 @@ fun BackupScreen(
                                 onCheckedChange = { on ->
                                     autoUpload = on
                                     CloudBackupPrefs.setAutoUpload(context, on)
-                                    if (on && !dav.ready) toast("云端还没配置，记得先填连接")
+                                    if (on && !dav.ready) toast("云端未配置")
                                 },
                             )
                         },
@@ -433,7 +433,7 @@ fun BackupScreen(
                 GroupCard {
                     BasicComponent(
                         title = "导出规则",
-                        summary = "勾选单条或多条，接管规则与直达规则分开选",
+                        summary = "勾选单条或多条，接管应用与规则分开选",
                         onClick = onOpenExportRules,
                     )
                     GroupDivider()
@@ -467,7 +467,7 @@ fun BackupScreen(
                 CloudBackupPrefs.save(context, cfg)
                 dav = cfg
                 testResult = ""
-                toast("已保存连接设置")
+                toast("连接设置已保存")
             },
         )
     }
@@ -495,7 +495,7 @@ fun BackupScreen(
                             groups.joinToString("、") { it.label }
                         }
                     }"
-                    toast("已恢复，部分界面设置重开本应用后生效")
+                    toast("已恢复，界面设置重开应用后生效")
                 }
             },
         )
@@ -524,8 +524,8 @@ fun BackupScreen(
     pendingApps?.let { parsed ->
         SimpleDialog(
             title = "导入规则",
-            text = "文件里有 ${parsed.size} 个应用规则、${pendingDispatch.size} 条直达规则；" +
-                "应用规则按包名合并；直达规则只新增不覆盖，重名的自动补 ①②③。",
+            text = "文件里有 ${parsed.size} 个应用规则、${pendingDispatch.size} 条规则；" +
+                "应用规则按包名合并；规则只新增不覆盖，重名自动补 ①②③。",
             confirmText = "导入",
             onDismiss = {
                 pendingApps = null

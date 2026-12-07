@@ -380,7 +380,7 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                 showResetConfirm = false
                 val tpl = store.templateFor(app.packageName)
                 if (tpl == null) {
-                    HintState.show("没有这个应用的内置模板")
+                    HintState.show("该应用没有内置模板")
                 } else {
                     commit(
                         rulesNew = tpl.rules.toList(),
@@ -395,21 +395,21 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
         SimpleDialog(
             title = "规则说明",
             text = "匹配对象\n" +
-                "· 入口（发起方）：只有这些页面里点出去的链接才进入判定，推荐。没登记的入口" +
-                "（扫一扫、钱包账单、服务栏、小程序）一律放行。\n" +
-                "· 目标（网页容器）：按 Intent 指向的 Activity 匹配。应用配了入口规则时，" +
-                "目标规则只作为附加限制，必须同时命中。\n" +
+                "· 入口：只有这些页面发起的链接参与判定。未登记的入口" +
+                "（扫码、钱包、服务栏、小程序）一律放行。\n" +
+                "· 目标：按 Intent 指向的 Activity 匹配。有入口规则时，" +
+                "目标规则作为附加限制，需同时命中。\n" +
                 "支持 * 和 ? 通配，不区分大小写。\n\n" +
                 "取值方式\n" +
                 "· ExDat：只读取 Intent.data\n" +
                 "· ExAuto：优先 Intent.data；取不到时在网页容器里嗅探\n" +
                 "· 其它：按对应 key 读取 extras 或 Bundle，取不到再退回 Intent.data\n\n" +
                 "白名单\n" +
-                "· 写 qq.com：相等或子域都放行（wx.qq.com 也算命中）\n" +
+                "· 写 qq.com：自身与子域都放行（wx.qq.com 也算命中）\n" +
                 "· 写 =mail.qq.com：只放行这个域名本身，不含子域\n" +
-                "· 钉钉、贴吧、QQ 邮箱会把外链包在自家域名下中转，这类域名不要用后缀匹配\n\n" +
+                "· 钉钉、贴吧、QQ 邮箱会把外链包在自家域名下，此类域名勿用后缀匹配\n\n" +
                 "单条开关\n" +
-                "每条规则和白名单右侧都有独立开关，关掉的条目立即不参与匹配。",
+                "规则与白名单右侧均有独立开关，关闭后立即不参与匹配。",
             onDismiss = { showTip = false },
         )
     }

@@ -161,7 +161,7 @@ fun listBottomPadding(extra: Dp = 12.dp): Dp =
 fun AppSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
-    placeholder: String = "搜索应用名或包名",
+    placeholder: String = "应用名或包名",
     modifier: Modifier = Modifier,
 ) {
     Box(modifier) {

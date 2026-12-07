@@ -13,7 +13,7 @@ enum class RestoreGroup(val label: String, val hint: String) {
     APPS("应用规则", "接管的应用与各自的规则"),
 
     /** 复制 / 点击命中的直达规则。 */
-    DISPATCH("直达规则", "链接打开哪个应用"),
+    DISPATCH("规则", "链接打开哪个应用"),
 
     /** 点击时询问、规则总开关、气泡、root 加速、浏览器修正。 */
     SWITCHES("行为开关", "询问、总开关、气泡、加速"),

@@ -107,7 +107,7 @@ fun SettingsScreen(
                 GroupCard {
                     BasicComponent(
                         title = "通知",
-                        summary = "复制直达通知样式",
+                        summary = "复制气泡的通知样式",
                         endActions = { NxbArrow() },
                         onClick = onOpenNotice,
                     )
@@ -167,7 +167,7 @@ fun SettingsScreen(
                                     val ok = LauncherIconManager.setVisible(context, !hide)
                                     launcherVisible = LauncherIconManager.isVisible(context)
                                     // 成功不打扰，只在切换失败时提示
-                                    if (!ok) toast("切换失败，请重试")
+                                    if (!ok) toast("切换失败")
                                 },
                             )
                         },

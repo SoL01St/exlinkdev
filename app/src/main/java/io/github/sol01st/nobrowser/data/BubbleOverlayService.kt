@@ -999,7 +999,7 @@ class BubbleOverlayService : Service() {
         if (handler == null) {
             record("fallback", "browser", targetPkg = null)
             dbg("unresolved -> browser ${intent.dataString}")
-            toast("目标不收这条链接，改用浏览器")
+            toast("目标应用不接受此链接，改用浏览器")
             openBrowser(openUrl, boost)
             return
         }
@@ -1009,7 +1009,7 @@ class BubbleOverlayService : Service() {
             record("failed", "start")
             dbg("startActivity failed ${it.javaClass.simpleName}")
             if (boost && startViaRoot(intent)) return
-            toast("启动失败 " + it.javaClass.simpleName)
+            toast("启动失败：" + it.javaClass.simpleName)
             openBrowser(openUrl, boost)
         }
     }
