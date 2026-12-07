@@ -60,6 +60,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -730,10 +731,17 @@ fun AppRoot() {
                     Tab.Rules -> rulesListState.isScrollInProgress
                     else -> false
                 }
+                // 半透明时同时缩到 0.85、并且不吃点击：原来只降透明度，点击域还是完整 52dp，
+                // 滑到底部时手指一蹭就会直接跳进「新增」，看着像误触。
                 val fabAlpha by animateFloatAsState(
                     targetValue = if (scrolling) 0.4f else 1f,
-                    animationSpec = tween(220),
+                    animationSpec = Motion.Fade,
                     label = "addFabAlpha",
+                )
+                val fabScale by animateFloatAsState(
+                    targetValue = if (scrolling) 0.85f else 1f,
+                    animationSpec = Motion.Press,
+                    label = "addFabScale",
                 )
                 AnimatedVisibility(
                     visible = fabTab == Tab.Apps || fabTab == Tab.Rules,
@@ -746,7 +754,14 @@ fun AppRoot() {
                 ) {
                     AddAppFab(
                         contentDescription = if (fabTab == Tab.Rules) "新增规则" else "添加应用",
-                        modifier = Modifier.alpha(fabAlpha),
+                        modifier = Modifier
+                            .alpha(fabAlpha)
+                            .graphicsLayer {
+                                scaleX = fabScale
+                                scaleY = fabScale
+                            },
+                        // 滚动中不接受点击：透明度已经降到 0.4，再能点就是纯粹误触源
+                        enabled = !scrolling,
                         onClick = {
                             tap()
                             if (fabTab == Tab.Rules) ruleAddTick++ else route = Route.Add
@@ -855,6 +870,7 @@ private fun bottomBarReservedHeight(): Dp {
 private fun AddAppFab(
     contentDescription: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     // 自绘圆钮：官方 FloatingActionButton 是 Surface，外面加 border 会被它的背景盖住，
@@ -865,7 +881,7 @@ private fun AddAppFab(
             .shadow(4.dp, CircleShape, clip = false)
             .clip(CircleShape)
             .background(MiuixTheme.colorScheme.primary)
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

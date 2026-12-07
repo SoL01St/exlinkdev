@@ -321,6 +321,8 @@ fun AppsScreen(
                     Box(
                         Modifier
                             .then(if (sortMode) Modifier.zIndex(if (dragging) 1f else 0f) else Modifier.animateItem())
+                            // 普通态补一个按下回缩；排序模式已经有拖动位移，别再叠一层缩放
+                            .then(if (sortMode) Modifier else Modifier.pressScale())
                             .graphicsLayer { translationY = if (dragging) dragOffset else 0f }
                             .onGloballyPositioned { co ->
                                 coords[0] = co

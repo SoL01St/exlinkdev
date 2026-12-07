@@ -1008,6 +1008,9 @@ fun DispatchScreen(
                                         Box(
                                             modifier = Modifier
                                                 .zIndex(if (dragging) 1f else 0f)
+                                                // 浏览态补一个按压回缩；选择模式本来就是长按 + 拖动，
+                                                // 再叠缩放会和拖动手势抢注意力
+                                                .then(if (selecting) Modifier else Modifier.pressScale())
                                                 // 只做绘制位移：不改变布局，所以指针的相对坐标不会被自己带偏，
                                                 // 也不会让 41 行跟着重组（上一版每帧重组就是「一直闪」的来源）。
                                                 .graphicsLayer { translationY = if (dragging) dragOffset else 0f }
@@ -2156,6 +2159,9 @@ private fun SortOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            // 整行可点、但刻意去掉了水波（弹窗里那圈扩散很抢眼）；
+            // 用轻微按压回缩代替，否则点一下完全没有反馈
+            .pressScale(0.98f)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

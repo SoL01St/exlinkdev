@@ -1,5 +1,6 @@
 package io.github.sol01st.nobrowser.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import androidx.compose.foundation.Image
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -44,6 +45,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -69,7 +73,6 @@ import top.yukonga.miuix.kmp.basic.SearchBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -340,19 +343,74 @@ fun SectionHeader(
     ) {
         SmallTitle(title, modifier = Modifier.weight(1f))
         if (onToggle != null) {
+            // 折叠箭头只留一个图标：收起 0°，展开转到 180°。
+            // 原来是在 KeyboardArrowUp / Down 之间直接换 imageVector，换的那一帧没有中间态，
+            // 紧接着列表高度又是一次跳变，合起来就是「箭头闪一下、列表抖一下」。
+            val arrowAngle by animateFloatAsState(
+                targetValue = if (expanded) 180f else 0f,
+                animationSpec = Motion.Expand,
+                label = "sectionArrow",
+            )
             IconButton(onClick = onToggle) {
                 Icon(
-                    imageVector = if (expanded) {
-                        Icons.Filled.KeyboardArrowUp
-                    } else {
-                        Icons.Filled.KeyboardArrowDown
-                    },
+                    imageVector = Icons.Filled.KeyboardArrowDown,
                     contentDescription = if (expanded) "折叠" else "展开",
                     tint = MiuixTheme.colorScheme.onBackgroundVariant,
+                    modifier = Modifier.graphicsLayer { rotationZ = arrowAngle },
                 )
             }
         }
     }
+}
+
+/**
+ * 列表行的按压反馈：按下轻微缩到 [scaleDown]，抬手弹回原位。
+ *
+ * 只「看」指针、不消费事件（走 [PointerEventPass.Initial]），所以行本身的
+ * clickable / combinedClickable / 长按拖动都还照常工作；手指位移超过 6dp 就当作
+ * 在滚列表，立刻复位，避免一边滑一边整行缩着。
+ *
+ * 只在成行的卡片上用：缩放走 graphicsLayer，不改变布局，所以行高、点击区域都不动。
+ */
+@Composable
+fun Modifier.pressScale(scaleDown: Float = 0.97f): Modifier {
+    var pressed by remember { mutableStateOf(false) }
+    var dragged by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !dragged) scaleDown else 1f,
+        animationSpec = Motion.Press,
+        label = "rowPressScale",
+    )
+    val slop = with(LocalDensity.current) { 6.dp.toPx() }
+    return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .pointerInput(slop) {
+            var travelled = 0f
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.isEmpty()) continue
+                    if (event.changes.none { it.pressed }) {
+                        pressed = false
+                        dragged = false
+                        travelled = 0f
+                        continue
+                    }
+                    if (!pressed && !dragged) {
+                        pressed = true
+                        travelled = 0f
+                    }
+                    event.changes.forEach { travelled += it.positionChange().getDistance() }
+                    if (pressed && travelled > slop) {
+                        pressed = false
+                        dragged = true
+                    }
+                }
+            }
+        }
 }
 
 @Composable

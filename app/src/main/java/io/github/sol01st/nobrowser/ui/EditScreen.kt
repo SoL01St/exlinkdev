@@ -158,7 +158,8 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
             }
             if (rulesExpanded) {
                 item {
-                    GroupCard {
+                    // 折叠 / 展开时让整块卡片自己做淡入淡出 + 位置补间，别再硬切
+                    GroupCard(modifier = Modifier.animateItem()) {
                         if (rules.isEmpty()) {
                             AppText(
                                 "还没有规则。点下面的「添加规则」，填入该应用的网页 Activity 即可。",
@@ -223,7 +224,8 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
             }
             if (whiteExpanded) {
                 item {
-                    GroupCard {
+                    // 折叠 / 展开时让整块卡片自己做淡入淡出 + 位置补间，别再硬切
+                    GroupCard(modifier = Modifier.animateItem()) {
                         if (white.isEmpty()) {
                             AppText(
                                 "还没有白名单。白名单里的域名会保持在应用内打开；写成 =mail.qq.com 表示只精确匹配这个域名（不含子域）。",
