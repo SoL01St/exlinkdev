@@ -1,5 +1,7 @@
 package io.github.sol01st.nobrowser.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Handler
@@ -290,7 +292,12 @@ private fun StatusHeroCard(
         else -> ToneBad
     }
     // 用卡片底色的亮度判断深浅，而不是跟随系统深色开关：cardface 也是这么判的
-    val cardColor = if (LocalDarkTheme.current) tone.bgDark else tone.bgLight
+    // 模块状态切换（激活 / 未生效 / 未激活）时卡片底色渐变过去，别整张卡「跳」一下换色
+    val cardColor by animateColorAsState(
+        targetValue = if (LocalDarkTheme.current) tone.bgDark else tone.bgLight,
+        animationSpec = Motion.color(),
+        label = "homeCardColor",
+    )
     val title = when (state) {
         true -> "模块已激活"
         false -> "已连接 · 未生效"
@@ -334,8 +341,21 @@ private fun StatusHeroCard(
                     AppText(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = onSurface)
                     // 点击接管和复制直达的作用范围完全不同：前者只在这几个应用里生效，
                     // 后者对所有应用都生效。合成一行用户会误以为只有这 7 个应用能用。
-                    AppText(clickLine, fontSize = 13.sp, color = summaryColor)
-                    AppText(copyLine, fontSize = 13.sp, color = summaryColor)
+                    // 应用数 / 规则数变化时文案淡换，而不是瞬间改写：数字一动视线会跟着跳
+                    Crossfade(
+                        targetState = clickLine,
+                        animationSpec = Motion.Fade,
+                        label = "clickLine",
+                    ) { line ->
+                        AppText(line, fontSize = 13.sp, color = summaryColor)
+                    }
+                    Crossfade(
+                        targetState = copyLine,
+                        animationSpec = Motion.Fade,
+                        label = "copyLine",
+                    ) { line ->
+                        AppText(line, fontSize = 13.sp, color = summaryColor)
+                    }
                     AppText(
                         frameworkLine ?: "等待框架信息",
                         fontSize = 13.sp,
