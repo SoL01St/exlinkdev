@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -977,7 +978,8 @@ fun DispatchScreen(
 
                     if (visible.isEmpty()) {
                         item {
-                            GroupCard {
+                            // 过滤到 0 条时这张空态卡片淡进来，而不是替换掉整个列表
+                            GroupCard(modifier = Modifier.animateItem()) {
                                 BasicComponent(
                                     title = "没有匹配的规则",
                                     summary = "换个名称、域名或应用名试试",
@@ -2053,18 +2055,33 @@ private fun CompactRuleRow(
     /** 已锁定位置：整理、导入这类自动排序不会动它。 */
     pinned: Boolean = false,
 ) {
+    // 总开关一关整列压暗：补间一下，几十行不会同时「闪」成灰色
+    val rowAlpha by animateFloatAsState(
+        targetValue = if (dimmed && !selecting) 0.4f else 1f,
+        animationSpec = Motion.Fade,
+        label = "compactRuleRowAlpha",
+    )
+    val switchAlpha by animateFloatAsState(
+        targetValue = if (dimmed) 0.6f else 1f,
+        animationSpec = Motion.Fade,
+        label = "compactRuleSwitchAlpha",
+    )
+    // 选中底：从透明补到主色 10%，勾选时不会「啪」地冒出一块蓝
+    val selectedBg by animateColorAsState(
+        targetValue = if (selecting && selected) {
+            MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = Motion.color(),
+        label = "ruleSelectedBg",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             // 选择模式下不压暗：否则勾选圈和图标一起变得看不清
-            .alpha(if (dimmed && !selecting) 0.4f else 1f)
-            .background(
-                if (selecting && selected) {
-                    MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
-                } else {
-                    Color.Transparent
-                },
-            )
+            .alpha(rowAlpha)
+            .background(selectedBg)
             .combinedClickable(
                 // 总开关关闭时也允许选择：暂停期间照样能清理不要的规则
                 onClick = { if (!dimmed || selecting) onClick() },
@@ -2133,7 +2150,7 @@ private fun CompactRuleRow(
                 onCheckedChange = if (dimmed) null else onToggle,
                 enabled = !dimmed,
                 // 总开关关闭时开关本身也再淡一档，否则那抹蓝色比灰掉的文字还抢眼
-                modifier = Modifier.alpha(if (dimmed) 0.6f else 1f),
+                modifier = Modifier.alpha(switchAlpha),
             )
         }
         if (handleModifier != null) {

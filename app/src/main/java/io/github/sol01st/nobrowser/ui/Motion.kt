@@ -33,6 +33,12 @@ object Motion {
     val Fade: FiniteAnimationSpec<Float> = tween(durationMillis = 160)
 
     /**
+     * 颜色补间：颜色不能走弹簧（中途会经过不该出现的灰），
+     * 时长与 [Fade] 对齐。
+     */
+    fun <T> color(): FiniteAnimationSpec<T> = tween(durationMillis = 160)
+
+    /**
      * 泛型版展开规格：`animateContentSize` / `animateDpAsState` 这类非 Float 属性用，
      * 参数与 [Expand] 保持一致。
      */

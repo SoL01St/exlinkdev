@@ -1,6 +1,7 @@
 package io.github.sol01st.nobrowser.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -176,8 +177,14 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                         }
                         rules.forEachIndexed { index, rule ->
                             if (index > 0) GroupDivider()
+                            // 拨开关时整行从 100% 淡到 45%：补间一下，别让它「闪」地变灰
+                            val ruleAlpha by animateFloatAsState(
+                                targetValue = if (rule.enabled) 1f else 0.45f,
+                                animationSpec = Motion.Fade,
+                                label = "ruleEnabledAlpha",
+                            )
                             BasicComponent(
-                                modifier = Modifier.alpha(if (rule.enabled) 1f else 0.45f),
+                                modifier = Modifier.alpha(ruleAlpha),
                                 title = rule.activityName,
                                 summary = (if (rule.isCaller()) "入口 · " else "目标 · ") +
                                     "取值方式：" + describeKey(rule.extrasKey),
@@ -243,8 +250,13 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                         white.forEachIndexed { index, host ->
                             if (index > 0) GroupDivider()
                             val whiteOn = host !in whiteDisabled
+                            val hostAlpha by animateFloatAsState(
+                                targetValue = if (whiteOn) 1f else 0.45f,
+                                animationSpec = Motion.Fade,
+                                label = "whiteHostAlpha",
+                            )
                             BasicComponent(
-                                modifier = Modifier.alpha(if (whiteOn) 1f else 0.45f),
+                                modifier = Modifier.alpha(hostAlpha),
                                 title = host,
                                 endActions = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
