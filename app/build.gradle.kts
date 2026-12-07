@@ -104,13 +104,13 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation("androidx.activity:activity-compose:1.12.4")
     implementation("androidx.core:core-ktx:1.16.0")
-    // A 步：升到 0.9.5-beta01，顶栏改用官方 GlassTopAppBar + progressiveBlur（miuix-glass / miuix-blur）
-    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-beta01")
-    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.5-beta01")
-    implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.5-beta01")
-    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-beta01")
-    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-beta01")
-    implementation("top.yukonga.miuix.kmp:miuix-material:0.9.5-beta01")
+    // 0.9.5-rc02：icons 与其他模块同版本的最后一套；rc03 起图标体系改为 miuix-icons-symbol
+    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc02")
+    implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.5-rc02")
+    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.5-rc02")
+    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc02")
+    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc02")
+    implementation("top.yukonga.miuix.kmp:miuix-material:0.9.5-rc02")
     // 真毛玻璃：提示条采样自己下层的内容再模糊（Android 12+ 走 RenderEffect，低版本自动回退成半透明底）
     implementation("dev.chrisbanes.haze:haze:1.6.10")
 
