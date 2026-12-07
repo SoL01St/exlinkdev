@@ -98,7 +98,6 @@ fun CopyBlocklistScreen(store: RuleStore, onAddApps: () -> Unit, onBack: () -> U
 
     fun unblock(pkg: String) {
         persist(blocked - pkg)
-        HintState.show("已移出黑名单")
     }
 
     val listState = rememberLazyListState()
@@ -247,9 +246,7 @@ fun CopyBlockPickerScreen(store: RuleStore, onBack: () -> Unit) {
         picked.forEach { pkg ->
             if (pkg !in next) next[pkg] = CopyBlockEntry(pkg, liveLabels[pkg] ?: "")
         }
-        val count = picked.size
         store.saveCopyBlocklist(next.values.toList())
-        HintState.show("已拉黑 $count 个应用")
         onBack()
     }
 

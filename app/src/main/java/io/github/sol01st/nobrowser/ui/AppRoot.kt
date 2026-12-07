@@ -409,14 +409,9 @@ fun AppRoot() {
     fun syncScope(pkg: String, enabled: Boolean, silent: Boolean = false) {
         scope.launch {
             val ok = withContext(Dispatchers.IO) { ScopeManager.setScope(pkg, enabled) }
-            if (silent) return@launch
-            val msg = if (ok) {
-                // 作用域只对之后启动的进程生效，没有 root 就没法替用户杀掉目标应用
-                if (enabled) "已接管并加入 LSPosed 作用域，重启该应用后生效" else "已取消接管，作用域已移除"
-            } else {
-                "作用域同步失败：请先在 LSPosed 里启用本模块"
-            }
-            HintState.show(msg)
+            // 成功不提示：开关与应用页行的状态本身就是反馈，只在下发失败时说话
+            if (silent || ok) return@launch
+            HintState.show("作用域同步失败：请先在 LSPosed 里启用本模块")
         }
     }
 
@@ -432,9 +427,8 @@ fun AppRoot() {
         store.saveUserTemplate(target)                       // 规则保留
         persist(apps.filterNot { it.packageName == pkg })
         if (wasEnabled) {
-            // 已接管：一并取消作用域，并给一条明确的提示
+            // 已接管：一并取消作用域，应用回到「添加应用」列表本身就是反馈，不再提示
             syncScope(pkg, false, silent = true)
-            HintState.show("已移除并取消接管，规则已保留")
         }
         // 未接管：作用域在关闭开关时已清掉，这里不再同步、也不提示
     }

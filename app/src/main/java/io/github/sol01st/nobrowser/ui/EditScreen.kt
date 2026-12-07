@@ -387,7 +387,6 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                         whiteNew = tpl.whiteUrls.toList(),
                         whiteDisabledNew = emptySet(),
                     )
-                    HintState.show("已按模板重置")
                 }
             },
         )

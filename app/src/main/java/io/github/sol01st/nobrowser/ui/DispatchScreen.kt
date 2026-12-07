@@ -451,14 +451,11 @@ fun DispatchScreen(
         if (sorted.map { ruleKey(it) } == rules.map { ruleKey(it) }) {
             sortOpen = false
             exitSelect()
-            HintState.show("顺序没有变化")
             return
         }
         commit(sorted.toMutableList())
         sortOpen = false
         exitSelect()
-        val locked = rules.count { it.pinned }
-        HintState.show(if (locked > 0) "已整理，$locked 条锁定的规则没动" else "已整理，顺序即匹配优先级")
     }
 
     /**
@@ -581,7 +578,6 @@ fun DispatchScreen(
                     commit(list)
                     // 新增保存后转为编辑态：用户可能还要继续改，不退回列表
                     if (index < 0) editing = placedAt ?: 0
-                    HintState.show("已保存")
                 },
             )
         } else {
@@ -600,11 +596,9 @@ fun DispatchScreen(
                     primary = true,
                     onClick = {
                         val rest = rules.filterNot { ruleKey(it) in selected }
-                        val removed = rules.size - rest.size
                         commit(rest.toMutableList())
                         deleteOpen = false
                         exitSelect()
-                        HintState.show("已删除 $removed 条")
                     },
                 )
             }
@@ -781,7 +775,6 @@ fun DispatchScreen(
                                 if (ruleKey(it) in ids) it.copy(pinned = lock) else it
                             }.toMutableList(),
                         )
-                        HintState.show(if (lock) "已锁定 ${ids.size} 条的位置" else "已解锁 ${ids.size} 条")
                     }
                 }) {
                     Icon(Icons.Default.Lock, contentDescription = "锁定位次")
@@ -2216,11 +2209,8 @@ private fun TestDialog(
                 )
             }
             if (webOk.isFailure) {
-                android.widget.Toast.makeText(
-                    context,
-                    "启动失败 " + it.javaClass.simpleName,
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
+                // 应用内提示统一走官方 Snackbar，不再混用系统 Toast
+                HintState.show("启动失败 " + it.javaClass.simpleName)
             }
         }
     }
