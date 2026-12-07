@@ -134,6 +134,17 @@ internal fun actionLabel(action: String): String = when (action) {
     else -> "直接启动"
 }
 
+/**
+ * 列表行尾的触发来源徽标。
+ *
+ * 默认的「点击与复制」不占位：列表里绝大多数都是它，每行再标一遍只是噪音。
+ */
+internal fun sourceLabel(source: String): String = when (source) {
+    DispatchRule.FROM_CLICK -> "仅点击"
+    DispatchRule.FROM_COPY -> "仅复制"
+    else -> ""
+}
+
 /** 匹配模式的界面文案。 */
 internal fun matchLabel(mode: String): String = when (mode) {
     DispatchRule.MATCH_EXACT -> "精确匹配"
@@ -565,6 +576,8 @@ fun DispatchScreen(
                         list.add(at, saved)
                     }
                     commit(list)
+                    // 编辑页保存后不关闭页面，界面上没有任何变化，必须给一句确认
+                    HintState.show("已保存")
                     // 新增保存后转为编辑态：用户可能还要继续改，不退回列表
                     if (index < 0) editing = placedAt ?: 0
                 },
@@ -1021,7 +1034,9 @@ fun DispatchScreen(
                                                 title = rule.name.ifBlank { names[rule.target] ?: rule.target },
                                                 // 精度放在最前：整理按精度排序后，列表顺序才有解释力
                                                 summary = "${precisionLabel(rule)} " +
-                                                    "${matchSummary(rule.match)} · ${actionLabel(rule.action)}",
+                                                    matchSummary(rule.match),
+                                                // 触发来源只在「仅点击 / 仅复制」时出现在行尾
+                                                badge = sourceLabel(rule.source).ifBlank { null },
                                                 pkg = rule.target,
                                                 enabled = rule.enabled,
                                                 selecting = selecting,
@@ -1944,6 +1959,8 @@ internal fun PrimaryButton(
 private fun CompactRuleRow(
     title: String,
     summary: String,
+    /** 行尾的小徽标（如「仅复制」）；null 表示不需要。 */
+    badge: String? = null,
     pkg: String,
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
@@ -2047,6 +2064,24 @@ private fun CompactRuleRow(
                 maxLines = 1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
+        }
+        val tag = badge
+        if (tag != null) {
+            // 只做状态描述：点行仍然是选中/编辑，别把点击手势抢走
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.12f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                AppText(
+                    tag,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
         }
         if (!selecting) {
             Switch(
