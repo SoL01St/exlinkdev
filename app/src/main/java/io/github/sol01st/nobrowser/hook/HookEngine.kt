@@ -1848,6 +1848,13 @@ internal object HookEngine {
                 } else {
                     runCatching {
                         val again = Intent(origin).putExtra(Constants.EXTRA_GUARD, true)
+                        // 宿主给的常常是自家中转页（酷安 coolapk.com/link?url=…、贴吧 checkurl）：
+                        // 拦截时已经解包出真实地址，重放也得换成它，否则「应用内打开」交给浏览器
+                        // 只会停在提示页或跳转页上。地址本来就一致（没中转）时原样重放，不动它。
+                        val originData = origin.dataString
+                        if (!originData.isNullOrBlank() && originData != browserUrl) {
+                            runCatching { again.data = Uri.parse(browserUrl) }
+                        }
                         activity.startActivity(again)
                     }.onFailure { XLog.w("reopen inside failed", it) }
                 }
