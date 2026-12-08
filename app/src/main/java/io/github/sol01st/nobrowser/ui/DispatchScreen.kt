@@ -1921,18 +1921,23 @@ private fun CloudImportDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                AppText(
-                    when {
-                        typed.isEmpty() && loadedUrl.isEmpty() -> "当前就是官方仓库"
-                        typed == loadedUrl -> "已按这个地址获取"
-                        typed.isEmpty() -> "留空会回到官方仓库，点右侧「获取」"
-                        else -> "地址已改动，点右侧「获取」"
-                    },
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.weight(1f),
-                )
+                // 失败时上面已经有错误行，这里再说「地址已改动」会让人以为只是没点获取
+                if (fetched.isEmpty()) {
+                    Spacer(Modifier.weight(1f))
+                } else {
+                    AppText(
+                        when {
+                            typed.isEmpty() && loadedUrl.isEmpty() -> "当前就是官方仓库"
+                            typed == loadedUrl -> "已按这个地址获取"
+                            typed.isEmpty() -> "留空会回到官方仓库，点右侧「获取」"
+                            else -> "地址已改动，点右侧「获取」"
+                        },
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 AppText(
                     if (busy) "获取中…" else "获取",
                     fontSize = 12.sp,
