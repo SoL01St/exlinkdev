@@ -544,6 +544,22 @@ internal object HookEngine {
             releaseContainer(activity)
             return false
         }
+        // 胶囊里选过「应用内打开」的地址：宿主用自己的网页容器打开它，放行这次加载。
+        // 不加这层判断，容器会被再拦一次并隐藏，用户看到的就是黑屏 + 又弹一颗胶囊。
+        // 注意两侧地址可能不一样：宿主容器加载的往往是自家中转页（coolapk.com/link?url=…），
+        // 而我们登记的是解包后的真实地址，所以两个 key 都要试一次。
+        var allowedAt = synchronized(containerLock) { replayAllow.remove(normalized) }
+        if (allowedAt == null) {
+            val unwrapped = UrlUtil.unwrapRedirect(normalized)
+            if (unwrapped != normalized) {
+                allowedAt = synchronized(containerLock) { replayAllow.remove(unwrapped) }
+            }
+        }
+        if (allowedAt != null && SystemClock.elapsedRealtime() - allowedAt <= REPLAY_ALLOW_MS) {
+            d("webview-allow-replay pkg=${activity.packageName} url=$normalized")
+            releaseContainer(activity)
+            return false
+        }
         if (!normalized.startsWith("http")) {
             releaseContainer(activity)
             return false
@@ -738,6 +754,15 @@ internal object HookEngine {
     private val containersToClose = java.util.WeakHashMap<Activity, Boolean>()
 
     /**
+     * Activity 通道弹胶囊后，用户点了「应用内打开」的那条地址。
+     *
+     * 宿主可能把它交给自己的网页容器（酷安开「使用应用内浏览器」后就是 WebViewActivity），
+     * 容器随即发起的那次 loadUrl 如果不放行，会被 WebView 通道二次拦截并隐藏成黑屏。
+     * 按地址放行一次，8 秒后失效，不影响之后的正常点击。
+     */
+    private val replayAllow = java.util.HashMap<String, Long>()
+
+    /**
      * 关掉为这条链接临时开出来的网页容器。
      *
      * 胶囊是挂在容器 Activity 上的 Dialog，所以不能在拦截那一刻就关——必须等用户
@@ -820,6 +845,9 @@ internal object HookEngine {
 
     /** 同一条 Intent 的判定结果只保留这么久；超过就当没判过。 */
     private const val HANDLED_TTL_MS = 3000L
+
+    /** 胶囊里选「应用内打开」后，给宿主网页容器留的放行窗口。 */
+    private const val REPLAY_ALLOW_MS = 8000L
 
     /** 微信常驻主界面：四个 tab 都在它里面，不能当「内容场景」的发起方。 */
     private const val MAIN_SHELL = "com.tencent.mm.ui.LauncherUI"
@@ -1854,6 +1882,20 @@ internal object HookEngine {
                         val originData = origin.dataString
                         if (!originData.isNullOrBlank() && originData != browserUrl) {
                             runCatching { again.data = Uri.parse(browserUrl) }
+                        }
+                        // 宿主开着「应用内浏览器」时，重放会让它新建网页容器加载这条地址，
+                        // 那次加载要先放行一次，否则 WebView 通道会二次拦截（黑屏 + 再弹胶囊）。
+                        // 容器可能加载解包后的真实地址，也可能加载它自己那个中转页，两个都登记。
+                        val keys = LinkedHashSet<String>()
+                        UrlUtil.normalize(browserUrl)?.let { keys.add(it) }
+                        originData?.let { UrlUtil.normalize(it)?.let { k -> keys.add(k) } }
+                        if (keys.isNotEmpty()) {
+                            synchronized(containerLock) {
+                                val now = SystemClock.elapsedRealtime()
+                                replayAllow.entries.removeAll { now - it.value > REPLAY_ALLOW_MS }
+                                keys.forEach { replayAllow[it] = now }
+                            }
+                            d("replay-allow key=$keys")
                         }
                         activity.startActivity(again)
                     }.onFailure { XLog.w("reopen inside failed", it) }
