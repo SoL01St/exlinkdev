@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import androidx.compose.ui.platform.LocalContext
@@ -48,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sol01st.nobrowser.data.ModuleLog
 import io.github.sol01st.nobrowser.data.ModuleLogEntry
+import io.github.sol01st.nobrowser.data.RuleAudit
+import io.github.sol01st.nobrowser.data.RuleStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,6 +67,67 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 日志页每项最多显示多少条（新的在前）。 */
 private const val MAX_SHOWN = 50
+
+/** 单条日志的详情浮层：列表只放摘要，完整链接、通道、取值字段都在这里。 */
+@Composable
+private fun LogDetailContent(
+    entry: ModuleLogEntry,
+    label: String,
+    onCopy: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AppText(
+        label + (entry.time?.let { " · $it" } ?: ""),
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Medium,
+    )
+    Spacer(Modifier.height(4.dp))
+    AppText(
+        entry.reason,
+        fontSize = 12.sp,
+        color = if (entry.intercepted || entry.isDirectOk) {
+            MiuixTheme.colorScheme.primary
+        } else {
+            MiuixTheme.colorScheme.onSurfaceVariantSummary
+        },
+    )
+    Spacer(Modifier.height(12.dp))
+
+    entry.packageName?.let { DetailRow("应用", it) }
+    if (entry.isDirect) {
+        DetailRow("规则", entry.rule ?: "未命中规则")
+        if (entry.actionLabel.isNotBlank()) DetailRow("动作", entry.actionLabel)
+        entry.via?.let { DetailRow("通道", it) }
+        entry.result?.let { DetailRow("结果", it) }
+    } else {
+        entry.caller?.let { DetailRow("发起方", it) }
+        entry.target?.let { DetailRow("目标页", it) }
+    }
+    entry.keys?.let { DetailRow("取值字段", it) }
+    entry.url?.let { DetailRow("链接", it) }
+
+    Spacer(Modifier.height(16.dp))
+    DialogActions {
+        DialogAction("关闭", onClick = onDismiss)
+        DialogAction("复制这一条", primary = true, onClick = onCopy)
+    }
+}
+
+@Composable
+private fun DetailRow(title: String, value: String) {
+    Column(Modifier.padding(vertical = 5.dp)) {
+        AppText(
+            title,
+            fontSize = 11.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        AppText(
+            value,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+}
 
 /** 列表里的一行：同一次操作被应用重复触发时会合并成一条，[count] 是实际次数。 */
 private data class LogRow(val entry: ModuleLogEntry, val count: Int)
@@ -110,6 +175,29 @@ fun ModuleLogScreen(onBack: () -> Unit) {
     // 0 = 点击（被接管应用里的拦截/放行），1 = 复制（气泡直达）
     var tab by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
+
+    // ===== 自检：原来「运行诊断」整页，现在收进顶部一行状态条，展开才占地方 =====
+    val store = remember { RuleStore(context) }
+    var auditLoaded by remember { mutableStateOf(false) }
+    var audits by remember { mutableStateOf<List<RuleAudit.AuditApp>>(emptyList()) }
+    var issues by remember { mutableStateOf<List<String>>(emptyList()) }
+    var selfCheckOpen by remember { mutableStateOf(false) }
+    /** 点开的那一条日志；不为空时显示详情浮层。 */
+    var detail by remember { mutableStateOf<ModuleLogEntry?>(null) }
+
+    val selfCheck = remember(audits, issues) { SelfCheckSummary(audits, issues) }
+
+    fun reloadAudit() {
+        auditLoaded = false
+        scope.launch {
+            val (result, log) = withContext(Dispatchers.IO) {
+                RuleAudit.audit(context, store.load()) to readRecentIssues(context, 8)
+            }
+            audits = result
+            issues = log
+            auditLoaded = true
+        }
+    }
 
     // 包名 → 应用名缓存，避免每条记录都去问 PackageManager
     val appLabels = remember { mutableStateMapOf<String, String>() }
@@ -165,6 +253,25 @@ fun ModuleLogScreen(onBack: () -> Unit) {
         HintState.show(if (ok) "已导出 ${shown.size} 条" else "导出失败")
     }
 
+    /** 诊断报告：自检明细 + hook.log 尾部，和「日志 txt」不是一个东西。 */
+    val reportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val ok = runCatching {
+            context.contentResolver.openOutputStream(uri)?.use {
+                it.write(buildSelfCheckReport(context, audits).toByteArray())
+            } ?: error("no stream")
+        }.isSuccess
+        HintState.show(if (ok) "诊断报告已导出" else "导出失败")
+    }
+
+    fun clearLog() {
+        val ok = runCatching { hookLogFile(context).delete() }.getOrDefault(false)
+        issues = emptyList()
+        HintState.show(if (ok) "日志已清空" else "没有日志可清空")
+    }
+
     fun refresh() {
         if (loading) return
         loading = true
@@ -179,6 +286,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
 
     // 每 3 秒拉一次：点完链接切回这个页面就能直接看到新记录
     LaunchedEffect(Unit) {
+        reloadAudit()
         while (true) {
             refresh()
             kotlinx.coroutines.delay(3000)
@@ -197,10 +305,11 @@ fun ModuleLogScreen(onBack: () -> Unit) {
     // 和首页一致：大标题上滑折叠成中间小标题
     val scrollBehavior = MiuixScrollBehavior()
     NxbPageScaffold(
-        title = "模块日志",
-        largeTitle = "模块日志",
+        title = "运行",
+        largeTitle = "运行",
         subtitle = when {
-            !loaded -> ""
+            !loaded -> "正在读取…"
+            selfCheck.brokenTotal > 0 -> "${selfCheck.brokenTotal} 条规则失效"
             tab == 0 -> "最近 ${shown.size} 条 · 拦截 ${shown.count { it.entry.intercepted }} 条"
             else -> "最近 ${shown.size} 条 · 直达 ${shown.count { it.entry.result == "ok" }} 条"
         },
@@ -242,7 +351,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                         onClick = { copyAll() },
                     )
                     GlassPopupItem(
-                        text = "导出为 txt",
+                        text = "导出日志 txt",
                         summary = "当前 ${shown.size} 条",
                         onClick = {
                             if (shown.isEmpty()) {
@@ -251,6 +360,36 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                                 exportLauncher.launch(ModuleLog.defaultFileName())
                             }
                         },
+                    )
+                    GlassPopupItem(
+                        text = "导出诊断报告",
+                        summary = "自检明细 + 日志尾部",
+                        onClick = {
+                            menuShow = false
+                            reportLauncher.launch("exlink-diagnose-" + System.currentTimeMillis() + ".txt")
+                        },
+                    )
+                    GlassPopupItem(
+                        text = "清空日志",
+                        summary = "删除 hook.log，不影响规则",
+                        onClick = {
+                            menuShow = false
+                            clearLog()
+                        },
+                    )
+                }
+            }
+            detail?.let { entry ->
+                GlassDialog(
+                    onDismissRequest = { detail = null },
+                    show = true,
+                    backdrop = bd,
+                ) {
+                    LogDetailContent(
+                        entry = entry,
+                        label = labelOf(entry.packageName),
+                        onCopy = { copyText(entry.toLine()) },
+                        onDismiss = { detail = null },
                     )
                 }
             }
@@ -268,8 +407,21 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                 top = barHeight + 10.dp,
                 bottom = listBottomPadding(),
             ),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            // ===== 自检状态条：正常时只有一行，异常时整条变红并提示点开 =====
+            item {
+                SelfCheckBar(
+                    loaded = auditLoaded,
+                    summary = selfCheck,
+                    expanded = selfCheckOpen,
+                    onToggle = { selfCheckOpen = !selfCheckOpen },
+                )
+            }
+            if (selfCheckOpen) {
+                item { Column { SelfCheckDetails(selfCheck) } }
+            }
+
             item {
                 // 两项分段：点击（被接管应用里拦了什么）、复制（气泡直达成没成）。
                 // 放列表里跟着滚，不跟顶栏折叠抢位置。
@@ -313,7 +465,8 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp),
-                        cornerRadius = 18.dp,
+                        cornerRadius = 16.dp,
+                        onClick = { detail = entry },
                         onLongClick = { copyText(entry.toLine()) },
                     ) {
                         Column(
@@ -431,8 +584,8 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                         )
                         AppText(
                             "列表只显示最近 $MAX_SHOWN 条（新的在前），同一次操作被应用重复触发时会" +
-                                "合并成一条并标 ×N；文件本身保留更多，要留档请用右上角「导出为 txt」，" +
-                                "长按单条可复制。",
+                                "合并成一条并标 ×N。点一条看完整链接和通道，长按直接复制整天记录；" +
+                                "文件本身保留更多，要留档请用右上角「导出日志 txt」。",
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )

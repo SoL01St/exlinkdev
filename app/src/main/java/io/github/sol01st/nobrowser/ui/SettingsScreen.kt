@@ -46,7 +46,6 @@ fun SettingsScreen(
     onOpenBackup: () -> Unit,
     onOpenNotice: () -> Unit,
     onOpenCopyBlocklist: () -> Unit,
-    onOpenDiagnostics: () -> Unit,
 ) {
     val context = LocalContext.current
 
@@ -192,20 +191,13 @@ fun SettingsScreen(
                 }
             }
 
-            // ===== 日志 =====
-            item { SmallTitle("日志") }
+            // ===== 运行 =====
+            item { SmallTitle("运行") }
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "运行诊断",
-                        summary = "核对规则类名、查看异常、导出日志",
-                        endActions = { NxbArrow() },
-                        onClick = onOpenDiagnostics,
-                    )
-                    GroupDivider()
-                    BasicComponent(
-                        title = "模块日志",
-                        summary = "查看每次跳转的拦截 / 放行原因",
+                        title = "运行记录",
+                        summary = "规则自检 · 拦截 / 放行日志 · 导出与清理",
                         endActions = { NxbArrow() },
                         onClick = onOpenLogs,
                     )

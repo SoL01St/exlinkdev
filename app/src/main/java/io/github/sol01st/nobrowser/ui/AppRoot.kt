@@ -100,7 +100,6 @@ private fun Route.saveKey(): String = when (this) {
     Route.Add -> "add"
     Route.About -> "about"
     Route.Logs -> "logs"
-    Route.Diagnostics -> "diagnostics"
     Route.Backup -> "backup"
     Route.BackupRecords -> "backupRecords"
     Route.ExportRules -> "exportRules"
@@ -124,11 +123,8 @@ sealed interface Route {
     data object About : Route
     data class Edit(val pkg: String) : Route
 
-    /** 模块日志页：只读展示 HookEngine 的判定日志。 */
+    /** 运行页：规则自检 + HookEngine 判定日志，一个入口。 */
     data object Logs : Route
-
-    /** 运行诊断页：内置规则类名与本机应用清单的核对 + 导出诊断报告。 */
-    data object Diagnostics : Route
 
     /** 备份与恢复页：创建快照 / 打开记录 / 云端配置 / 导入导出。 */
     data object Backup : Route
@@ -196,8 +192,6 @@ fun AppRoot() {
     val appsListState = rememberLazyListState()
     val rulesListState = rememberLazyListState()
     val settingsListState = rememberLazyListState()
-    // 诊断页是二级页，但重新核对/展开会改变内容高度，滚动位置跟着它走
-    val diagnosticsListState = rememberLazyListState()
     // 备份页自己的列表位置：它下面还有「导出规则」「备份记录」两级子页，
     // 子页返回时如果 state 跟着页一起重建，列表就会弹回顶部。
     val backupListState = rememberLazyListState()
@@ -207,7 +201,6 @@ fun AppRoot() {
     val appsBarState = rememberTopAppBarState()
     val rulesBarState = rememberTopAppBarState()
     val settingsBarState = rememberTopAppBarState()
-    val diagnosticsBarState = rememberTopAppBarState()
     val backupBarState = rememberTopAppBarState()
 
     // 首页概览用：规则条数、各开关的当前值
@@ -585,7 +578,6 @@ fun AppRoot() {
                                 onOpenBackup = { route = Route.Backup },
                                 onOpenNotice = { route = Route.Notice },
                                 onOpenCopyBlocklist = { route = Route.CopyBlocklist },
-                                onOpenDiagnostics = { route = Route.Diagnostics },
                             )
                         }
                         }
@@ -622,12 +614,6 @@ fun AppRoot() {
                     }
 
                     is Route.Logs -> ModuleLogScreen(onBack = { route = Route.Root })
-
-                    is Route.Diagnostics -> DiagnosticsScreen(
-                        listState = diagnosticsListState,
-                        barState = diagnosticsBarState,
-                        onBack = { route = Route.Root },
-                    )
 
                     is Route.Notice -> NoticeScreen(onBack = { route = Route.Root })
 
