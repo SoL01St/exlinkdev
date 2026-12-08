@@ -196,7 +196,7 @@ fun SettingsScreen(
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "运行记录",
+                        title = "运行日志",
                         summary = "规则自检 · 拦截 / 放行日志",
                         endActions = { NxbArrow() },
                         onClick = onOpenLogs,

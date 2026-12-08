@@ -123,7 +123,7 @@ sealed interface Route {
     data object About : Route
     data class Edit(val pkg: String) : Route
 
-    /** 运行页：规则自检 + HookEngine 判定日志，一个入口。 */
+    /** 日志页：规则自检 + HookEngine 判定日志，一个入口。 */
     data object Logs : Route
 
     /** 备份与恢复页：创建快照 / 打开记录 / 云端配置 / 导入导出。 */

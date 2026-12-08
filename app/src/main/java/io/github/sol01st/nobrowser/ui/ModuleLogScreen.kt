@@ -311,8 +311,8 @@ fun ModuleLogScreen(onBack: () -> Unit) {
     // 和首页一致：大标题上滑折叠成中间小标题
     val scrollBehavior = MiuixScrollBehavior()
     NxbPageScaffold(
-        title = "运行",
-        largeTitle = "运行",
+        title = "日志",
+        largeTitle = "日志",
         subtitle = when {
             !loaded -> "正在读取…"
             selfCheck.brokenTotal > 0 -> "${selfCheck.brokenTotal} 条规则失效"
@@ -456,7 +456,6 @@ fun ModuleLogScreen(onBack: () -> Unit) {
             }
 
             if (shown.isNotEmpty()) {
-                item { SmallTitle("最近 ${shown.size} 条 · 长按单条可复制") }
                 items(shown) { row ->
                     val entry = row.entry
                     NxbCard(
@@ -465,7 +464,6 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                             .padding(horizontal = 12.dp),
                         cornerRadius = 16.dp,
                         onClick = { detail = entry },
-                        onLongClick = { copyText(entry.toLine()) },
                     ) {
                         Column(
                             Modifier
@@ -601,7 +599,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                         )
                         AppText(
                             "列表只显示最近 $MAX_SHOWN 条（新的在前），同一次操作被应用重复触发时会" +
-                                "合并成一条并标 ×N。点一条看完整链接和通道，长按直接复制整天记录；" +
+                                "合并成一条并标 ×N。点一条看完整链接、通道和原因；" +
                                 "文件本身保留更多，要留档请用右上角「导出日志 txt」。",
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
