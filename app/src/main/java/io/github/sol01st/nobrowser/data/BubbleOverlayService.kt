@@ -29,6 +29,7 @@ import io.github.sol01st.nobrowser.R
 import io.github.sol01st.nobrowser.core.BrowserResolver
 import io.github.sol01st.nobrowser.core.Constants
 import io.github.sol01st.nobrowser.core.DispatchRule
+import io.github.sol01st.nobrowser.core.SmallWindow
 import io.github.sol01st.nobrowser.core.UrlUtil
 
 /**
@@ -864,6 +865,8 @@ class BubbleOverlayService : Service() {
     /** 真正的起步；[openUrl] 可能是短链展开后的地址。 */
     private fun doLaunch(pkg: String, text: String, openUrl: String, rule: DispatchRule?) {
         val store = RuleStore(this)
+        // 小窗几何（设置页「使用小窗打开」关掉时为 null）：目标应用、跳板、浏览器兜底共用一份
+        val small = SmallWindow.bundle(this, store.loadSmallWindowMode().forCopy)
         val actionName = rule?.action ?: "browser"
         // 每个出口都留一条直达记录，日志页的「复制」那一栏才有内容
         fun record(result: String, via: String? = null, targetPkg: String? = rule?.target) {
@@ -876,7 +879,7 @@ class BubbleOverlayService : Service() {
         ) {
             record("fallback", "browser", targetPkg = null)
             dbg("target not installed -> browser")
-            openBrowser(openUrl, store.loadRootBoost())
+            openBrowser(openUrl, store.loadRootBoost(), small)
             return
         }
         val intent = if (rule != null) {
@@ -895,7 +898,7 @@ class BubbleOverlayService : Service() {
                     val launch = packageManager.getLaunchIntentForPackage(rule.target)
                     if (launch == null) {
                         record("fallback", "browser")
-                        openBrowser(openUrl, store.loadRootBoost())
+                        openBrowser(openUrl, store.loadRootBoost(), small)
                         return
                     }
                     launch
@@ -947,8 +950,10 @@ class BubbleOverlayService : Service() {
         // 默认不碰 root：有悬浮窗权限就已经是后台启动的合法豁免项，
         // 加上 system_server 侧 hook 会放行我们自己的后台启动，普通用户完全够用。
         // 只有显式打开「用 root 加速」才走 am start，那时 su 授权框才可能出现。
+        // 小窗开启时不走 root：am start 带不了 launchBounds，会退回系统默认的窄小窗（内容被放大）。
         val boost = store.loadRootBoost()
-        if (boost && startViaRoot(intent)) {
+        dbg("small=$small boost=$boost")
+        if (boost && small == null && startViaRoot(intent)) {
             record("ok", "root")
             return
         }
@@ -965,7 +970,7 @@ class BubbleOverlayService : Service() {
         // 后者在应用层无法察觉，只能靠一条可靠的通道。
         val hasRoot = RootShell.hasRoot()
         dbg("launch hasRoot=$hasRoot ${intent.dataString}")
-        if (hasRoot && startViaRoot(intent)) {
+        if (hasRoot && small == null && startViaRoot(intent)) {
             record("ok", "root")
             dbg("launch via root")
             return
@@ -981,6 +986,7 @@ class BubbleOverlayService : Service() {
             intent,
             openUrl,
             directHead(rule?.target, rule, actionName, openUrl),
+            small,
         )
         if (pendingStart(jump)) {
             // 这里只记「已发起」：真实结果由跳板在 startActivity 之后补一行。
@@ -1000,17 +1006,19 @@ class BubbleOverlayService : Service() {
             record("fallback", "browser", targetPkg = null)
             dbg("unresolved -> browser ${intent.dataString}")
             toast("目标应用不接受此链接，改用浏览器")
-            openBrowser(openUrl, boost)
+            openBrowser(openUrl, boost, small)
             return
         }
-        runCatching { startActivity(intent) }.onSuccess {
+        runCatching {
+            if (small != null) startActivity(intent, small) else startActivity(intent)
+        }.onSuccess {
             record("ok", "start")
         }.onFailure {
             record("failed", "start")
             dbg("startActivity failed ${it.javaClass.simpleName}")
-            if (boost && startViaRoot(intent)) return
+            if (small == null && boost && startViaRoot(intent)) return
             toast("启动失败：" + it.javaClass.simpleName)
-            openBrowser(openUrl, boost)
+            openBrowser(openUrl, boost, small)
         }
     }
 
@@ -1021,17 +1029,27 @@ class BubbleOverlayService : Service() {
      * starts from <uid>），用户看到的就是点了没反应。PendingIntent 默认按 ALLOW_IF_VISIBLE 判定：
      * 发起时本应用有可见窗口（我们的气泡正好可见）就放行，比走 root 或依赖系统 hook 都稳。
      */
-    private fun pendingStart(intent: Intent): Boolean = runCatching {
+    private fun pendingStart(intent: Intent, small: android.os.Bundle? = null): Boolean = runCatching {
         // requestCode 每次都不同：固定 0 会复用上一次的 PendingIntent token，
         // 第一次能起、第二次 send 到一个已结束的记录，表现成「时好时坏」。
         val requestCode = (android.os.SystemClock.uptimeMillis() % Int.MAX_VALUE).toInt()
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val pi = if (Build.VERSION.SDK_INT >= 34) {
-            val opts = ActivityOptions.makeBasic()
-            opts.setPendingIntentBackgroundActivityStartMode(
-                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
-            )
-            PendingIntent.getActivity(this, requestCode, intent, flags, opts.toBundle())
+        // 小窗几何和「后台启动豁免」都在同一个 options 里：SmallWindow 生成时已经带上
+        // setPendingIntentBackgroundActivityStartMode，这里直接复用，不再二次合并
+        // （ActivityOptions.fromBundle 是隐藏 API，进程里解不掉）。
+        val opts = small ?: runCatching {
+            if (Build.VERSION.SDK_INT >= 34) {
+                val o = ActivityOptions.makeBasic()
+                o.setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                )
+                o.toBundle()
+            } else {
+                null
+            }
+        }.getOrNull()
+        val pi = if (opts != null) {
+            PendingIntent.getActivity(this, requestCode, intent, flags, opts)
         } else {
             PendingIntent.getActivity(this, requestCode, intent, flags)
         }
@@ -1084,9 +1102,16 @@ class BubbleOverlayService : Service() {
     private fun quote(raw: String): String = "'" + raw.replace("'", "'\\''") + "'"
 
     /** 兜底：规则目标起不来时至少让用户看到浏览器打开了网页。 */
-    private fun openBrowser(url: String, boost: Boolean = false) {
+    private fun openBrowser(url: String, boost: Boolean = false, small: android.os.Bundle? = null) {
         val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // 小窗：root 的 am start 带不了 launchBounds，会退回系统默认的窄小窗（内容放大）；
+        // 走 PendingIntent（气泡可见时放行）才能把几何一起带过去。
+        if (small != null) {
+            if (pendingStart(intent, small)) return
+            runCatching { startActivity(intent, small) }
+            return
+        }
         if (boost && startViaRoot(intent)) return
         runCatching { startActivity(intent) }
     }

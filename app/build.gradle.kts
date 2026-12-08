@@ -122,4 +122,7 @@ dependencies {
     // LSPosed 的 service 通道：作用域读写 + 远程配置下发，全程不需要 root。
     // 自带 XposedProvider（authority 为 ${applicationId}.XposedService），由框架把 binder 送进来。
     implementation("io.github.libxposed:service:102.0.0")
+
+    // 小窗：解开 android.app.ActivityOptions 的隐藏 API 限制（宿主进程内生效，不需要 root）
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
 }

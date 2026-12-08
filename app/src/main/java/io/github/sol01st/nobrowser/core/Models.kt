@@ -297,6 +297,28 @@ data class CopyBlockEntry(val pkg: String, val label: String = "") {
     }
 }
 
+/**
+ * 「使用小窗打开」的范围。
+ *
+ * 用户可选四种：保持全屏、仅点击接管、仅复制气泡、两者都开。
+ */
+enum class SmallWindowMode(val value: String, val title: String) {
+    OFF("off", "保持全屏"),
+    CLICK("click", "仅点击"),
+    COPY("copy", "仅复制"),
+    BOTH("both", "点击与复制");
+
+    /** 点击接管（宿主内点链接跳外）用小窗。 */
+    val forClick: Boolean get() = this == CLICK || this == BOTH
+
+    /** 复制气泡（点气泡跳转）用小窗。 */
+    val forCopy: Boolean get() = this == COPY || this == BOTH
+
+    companion object {
+        fun from(value: String?): SmallWindowMode = entries.firstOrNull { it.value == value } ?: OFF
+    }
+}
+
 object RulesCodec {
 
     /** 规则文件格式版本，导入时用于兼容性判断。3 起链路规则带 scope。 */
@@ -320,6 +342,12 @@ object RulesCodec {
      */
     const val CONFIG_COPY_BLOCKLIST = "copyBlocklist"
 
+    /**
+     * 跳转一律用小窗。开启后点击接管、复制气泡、浏览器兜底都用 HyperOS 系统小窗；
+     * 关闭则跟以前一样全屏打外。缺省 true（老配置没这个字段时保持小窗体验）。
+     */
+    const val CONFIG_SMALL_WINDOW = "smallWindow"
+
     fun encode(
         apps: List<TargetApp>,
         logging: Boolean = true,
@@ -329,6 +357,7 @@ object RulesCodec {
         rulesEnabled: Boolean = true,
         rootBoost: Boolean = false,
         copyBlocklist: List<CopyBlockEntry> = emptyList(),
+        smallWindow: String = SmallWindowMode.OFF.value,
     ): String = JSONObject()
         .put("schemaVersion", SCHEMA_VERSION)
         .put("exportedAt", System.currentTimeMillis())
@@ -341,7 +370,30 @@ object RulesCodec {
         .put(CONFIG_RULES_ENABLED, rulesEnabled)
         .put(CONFIG_ROOT_BOOST, rootBoost)
         .put(CONFIG_COPY_BLOCKLIST, JSONArray().apply { copyBlocklist.forEach { put(it.toJson()) } })
+        .put(CONFIG_SMALL_WINDOW, smallWindow)
         .toString()
+
+    /** 小窗开关，缺省 true。 */
+    fun smallWindowOf(json: String?): Boolean = smallWindowModeOf(json) == SmallWindowMode.BOTH
+
+    /**
+     * 小窗打开的范围，缺省「点击与复制」。
+     *
+     * 兼容老配置：这个字段以前是布尔值（true = 全部小窗、false = 全屏），
+     * 读到布尔就按 BOTH / OFF 解释，读到字符串就按新枚举。
+     */
+    fun smallWindowModeOf(json: String?): SmallWindowMode {
+        if (json.isNullOrBlank()) return SmallWindowMode.OFF
+        return runCatching {
+            val root = JSONObject(json)
+            if (!root.has(CONFIG_SMALL_WINDOW)) return SmallWindowMode.OFF
+            when (val raw = root.opt(CONFIG_SMALL_WINDOW)) {
+                is Boolean -> if (raw) SmallWindowMode.BOTH else SmallWindowMode.OFF
+                is String -> SmallWindowMode.from(raw)
+                else -> SmallWindowMode.OFF
+            }
+        }.getOrDefault(SmallWindowMode.OFF)
+    }
 
     /** 复制直达黑名单，缺省空表（= 所有应用都触发）。兼容只存包名的旧格式。 */
     fun copyBlocklistOf(json: String?): List<CopyBlockEntry> {

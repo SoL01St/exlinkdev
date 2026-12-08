@@ -36,6 +36,8 @@ import io.github.sol01st.nobrowser.core.DispatchRule
 import io.github.sol01st.nobrowser.core.EmbedPage
 import io.github.sol01st.nobrowser.core.LinkRule
 import io.github.sol01st.nobrowser.core.RulesCodec
+import io.github.sol01st.nobrowser.core.SmallWindow
+import io.github.sol01st.nobrowser.core.SmallWindowMode
 import io.github.sol01st.nobrowser.core.TargetApp
 import io.github.sol01st.nobrowser.core.UrlUtil
 import io.github.libxposed.api.XposedInterface
@@ -127,6 +129,10 @@ internal object HookEngine {
     @Volatile
     private var rulesEnabled: Boolean = true
 
+    /** 跳转是否一律用小窗（设置页「使用小窗打开」）。 */
+    @Volatile
+    private var smallWindowMode: SmallWindowMode = SmallWindowMode.OFF
+
     /** 宿主侧缓存的远程配置对象，避免每次拦截都重新跨进程取一遍。 */
     private var remotePrefs: android.content.SharedPreferences? = null
 
@@ -154,6 +160,7 @@ internal object HookEngine {
         currentApp = app
         dispatchRules = RulesCodec.decodeDispatch(raw)
         rulesEnabled = RulesCodec.rulesEnabledOf(raw)
+        smallWindowMode = RulesCodec.smallWindowModeOf(raw)
         configSignature = signatureOf(raw)
         i("attached to $packageName, rules=${app.rules.size}, ask=${app.askEachTime}, dispatch=${dispatchRules.size}")
         install(module, loader)
@@ -177,6 +184,7 @@ internal object HookEngine {
         currentApp = decodeRules(raw).firstOrNull { it.packageName == packageName && it.enabled }
         dispatchRules = RulesCodec.decodeDispatch(raw)
         rulesEnabled = RulesCodec.rulesEnabledOf(raw)
+        smallWindowMode = RulesCodec.smallWindowModeOf(raw)
         i("config reloaded for $packageName, ask=${currentApp?.askEachTime}, dispatch=${dispatchRules.size}")
     }
 
@@ -1200,8 +1208,19 @@ internal object HookEngine {
                 return
             }
 
-            i("dispatch action=${rule.action} pkg=$pkg url=$url")
-            var started = startExternalDirect(activity, intent)
+            val small = SmallWindow.bundle(activity, smallWindowMode.forClick)
+            i("dispatch action=${rule.action} pkg=$pkg url=$url small=${small != null}")
+            // 先走 ATM 直调：QQ 把 Instrumentation 换成了自己的实现（execStartActivity 里做
+            // 「即将离开QQ」确认），只有绕开它才不会弹框。
+            var started = startExternalDirect(activity, intent, small)
+            if (!started && small != null) {
+                // ATM 不认时退回 Application context：小窗尺寸仍然对，但 QQ 会拦一道确认框
+                started = runCatching {
+                    activity.applicationContext.startActivity(intent, small)
+                    true
+                }.onFailure { XLog.w("small window via app ctx failed", it) }.getOrDefault(false)
+                i("small window via app ctx: $started")
+            }
             if (!started) {
                 // 直连失败时先走宿主自己的 startActivity（可能被 QQ 的确认框拦一下，但至少能起来）
                 started = runCatching { activity.startActivity(intent); true }.getOrDefault(false)
@@ -1433,9 +1452,10 @@ internal object HookEngine {
             }
             // Application context 不够：QQ 换过 Instrumentation，execStartActivity 里还会弹
             // 「即将离开QQ 打开其他应用」的确认框。这里直接走 Binder 调 ActivityTaskManager。
-            if (!startExternalDirect(activity, view)) {
-                val ctx = activity.applicationContext
-                if (ctx != null) ctx.startActivity(view) else activity.startActivity(view)
+            val small = SmallWindow.bundle(activity, smallWindowMode.forClick)
+            if (!startExternalDirect(activity, view, small)) {
+                val ctx: Context = activity.applicationContext ?: activity
+                if (small != null) ctx.startActivity(view, small) else ctx.startActivity(view)
             }
         }.onFailure { XLog.w("open external failed", it) }
         // 浏览器已经起来，宿主为这条链接临时开的空白网页容器可以收掉了
@@ -1467,7 +1487,7 @@ internal object HookEngine {
      * 所以 Activity / Application context 的 startActivity 都会被它拦一道；只有绕过
      * 应用层的 Instrumentation、直接走系统服务才能不弹框。
      */
-    private fun startExternalDirect(activity: Activity, intent: Intent): Boolean {
+    private fun startExternalDirect(activity: Activity, intent: Intent, options: Bundle? = null): Boolean {
         if (android.os.Build.VERSION.SDK_INT < 29) return false
         return runCatching {
             // 宿主进程里非 SDK 接口默认受 hidden API 限制，先尝试解除
@@ -1504,11 +1524,13 @@ internal object HookEngine {
                     t == Int::class.javaPrimitiveType -> if (intSeen++ == 1) intent.flags else 0
                     t == Long::class.javaPrimitiveType -> 0L
                     t == Boolean::class.javaPrimitiveType -> false
+                    // ActivityOptions 的 bundle：小窗几何靠它带进去
+                    t == Bundle::class.java -> options
                     else -> null
                 }
             }.toTypedArray()
             method.invoke(service, *args)
-            XLog.i("start external via ATM: ${intent.data}")
+            XLog.i("start external via ATM: ${intent.data} window=${options != null}")
             true
         }.onFailure { XLog.w("ATM start failed, fallback to context", it) }.getOrDefault(false)
     }

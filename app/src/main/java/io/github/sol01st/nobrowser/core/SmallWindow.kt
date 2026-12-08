@@ -1,0 +1,112 @@
+package io.github.sol01st.nobrowser.core
+
+import android.content.Context
+import android.app.ActivityOptions
+import android.graphics.Point
+import android.graphics.Rect
+import android.os.Bundle
+import io.github.sol01st.nobrowser.hook.XLog
+
+/**
+ * 「以小窗打开」的出口。
+ *
+ * 几何直接照 HyperOS 4 系统小窗，不是估的：
+ *
+ * - freeform 任务先按 launchBounds 分配 configuration，再把整个任务按 mFreeformScale=0.7
+ *   缩放显示。所以「窗口看起来多大」由 bounds × 0.7 决定，而「内容排版多大」只由 bounds 决定。
+ * - 实测 bounds 宽 564（48.8% 屏宽）时 App 收到 sw188dp，界面按半屏重排，H5 整页放大；
+ *   bounds 宽 1156（整屏宽，右侧溢出屏幕）时 App 收到 sw385dp，与全屏完全一致。
+ * - 系统自己给微信 / Via 的小窗就是 Rect(285,617)-(1441,2467)：宽 100%、高 73.7%，
+ *   缩放 0.7 后视觉 809 × 1295 —— 和微信小窗截图按像素量出来的 809 × 1297 对得上。
+ *
+ * 结论：宽度必须给满屏宽并溢出屏幕，缩放交给系统，内容才不会放大。
+ */
+object SmallWindow {
+
+    /** 总开关（代码级）。用户开关走配置项 `smallWindow`，见 [bundle] 的 enabled 参数。 */
+    const val ENABLED = true
+
+    /** freeform。小米把它显示成系统小窗。 */
+    private const val WINDOWING_MODE_FREEFORM = 5
+
+    private const val PORTRAIT_WIDTH = 1.0f
+    private const val PORTRAIT_HEIGHT = 0.737f
+    private const val PORTRAIT_X = 0.247f
+    private const val PORTRAIT_Y = 0.246f
+
+    private const val LANDSCAPE_WIDTH = 1.0f
+    private const val LANDSCAPE_HEIGHT = 0.737f
+    private const val LANDSCAPE_X = 0.247f
+    private const val LANDSCAPE_Y = 0.246f
+
+    @Volatile
+    private var bypassed = false
+
+    /** 进程内解除隐藏 API 限制；成功过一次就不再重复。 */
+    private fun bypassHiddenApi() {
+        if (bypassed) return
+        bypassed = runCatching {
+            org.lsposed.hiddenapibypass.HiddenApiBypass.addHiddenApiExemptions(
+                "Landroid/app/ActivityOptions",
+            )
+            true
+        }.onFailure { XLog.w("small window: hidden api bypass failed", it) }.getOrDefault(false)
+    }
+
+    /**
+     * 构造小窗启动参数；关掉或任何一步失败都返回 null，调用方按原来的全屏方式启动。
+     *
+     * 返回 Bundle 而不是 ActivityOptions：它要同时能进 ATM 直调的 opAttrs 参数、
+     * Context.startActivity 的 options、以及 PendingIntent 的 options。
+     *
+     * [context] 可以是 Activity，也可以是 Service 的 context —— 尺寸走 DisplayManager，
+     * 不依赖 UI context。
+     */
+    fun bundle(context: Context, enabled: Boolean = ENABLED): Bundle? {
+        if (!ENABLED || !enabled) return null
+        bypassHiddenApi()
+        return runCatching {
+            val opts = ActivityOptions.makeBasic()
+            val method = ActivityOptions::class.java
+                .getDeclaredMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+            method.isAccessible = true
+            method.invoke(opts, WINDOWING_MODE_FREEFORM)
+            rect(context)?.let { opts.setLaunchBounds(it) }
+            // PendingIntent 路径要用同一个包：「气泡可见时放行」这一条必须一起带上，
+            // 否则后台服务发起的启动会被系统直接吞掉。普通 startActivity 带它也无害。
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                opts.setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                )
+            }
+            opts.toBundle()
+        }.onFailure { XLog.w("small window: build options failed", it) }.getOrNull()
+    }
+
+    /** 按屏幕比例算小窗矩形；拿不到屏幕尺寸就不设 bounds（交给系统定尺寸）。 */
+    private fun rect(context: Context): Rect? = runCatching {
+        val size = Point()
+        val dm = context.getSystemService(android.hardware.display.DisplayManager::class.java)
+        val display = dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        if (display != null) {
+            @Suppress("DEPRECATION")
+            display.getRealSize(size)
+        } else {
+            size.x = context.resources.displayMetrics.widthPixels
+            size.y = context.resources.displayMetrics.heightPixels
+        }
+        val w = size.x
+        val h = size.y
+        if (w <= 0 || h <= 0) return@runCatching null
+        val portrait = h >= w
+        val widthRatio = if (portrait) PORTRAIT_WIDTH else LANDSCAPE_WIDTH
+        val heightRatio = if (portrait) PORTRAIT_HEIGHT else LANDSCAPE_HEIGHT
+        val xRatio = if (portrait) PORTRAIT_X else LANDSCAPE_X
+        val yRatio = if (portrait) PORTRAIT_Y else LANDSCAPE_Y
+        val left = (w * xRatio).toInt()
+        val top = (h * yRatio).toInt()
+        val pw = (w * widthRatio).toInt().coerceAtLeast(100)
+        val ph = (h * heightRatio).toInt().coerceAtLeast(100)
+        Rect(left, top, left + pw, top + ph)
+    }.getOrNull()
+}

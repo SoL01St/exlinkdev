@@ -6,6 +6,7 @@ import io.github.sol01st.nobrowser.core.CopyBlockEntry
 import io.github.sol01st.nobrowser.core.DefaultRules
 import io.github.sol01st.nobrowser.core.DispatchRule
 import io.github.sol01st.nobrowser.core.RulesCodec
+import io.github.sol01st.nobrowser.core.SmallWindowMode
 import io.github.sol01st.nobrowser.core.TargetApp
 import java.io.File
 import java.text.SimpleDateFormat
@@ -132,6 +133,7 @@ class RuleStore(context: Context) {
             RulesCodec.rulesEnabledOf(saved),
             RulesCodec.rootBoostOf(saved),
             RulesCodec.copyBlocklistOf(saved),
+            RulesCodec.smallWindowModeOf(saved).value,
         )
     }
 
@@ -157,6 +159,7 @@ class RuleStore(context: Context) {
                 RulesCodec.rulesEnabledOf(saved),
                 RulesCodec.rootBoostOf(saved),
                 RulesCodec.copyBlocklistOf(saved),
+                RulesCodec.smallWindowModeOf(saved).value,
             ),
         ).commit()
     }
@@ -164,6 +167,29 @@ class RuleStore(context: Context) {
     /** 用 root 的 am start 加速启动，默认关闭。 */
     fun loadRootBoost(): Boolean =
         RulesCodec.rootBoostOf(sp.getString(Constants.PREFS_KEY_RULES, null))
+
+    /** 小窗打开的范围，默认「点击与复制」。 */
+    fun loadSmallWindowMode(): SmallWindowMode =
+        RulesCodec.smallWindowModeOf(sp.getString(Constants.PREFS_KEY_RULES, null))
+
+    fun saveSmallWindowMode(mode: SmallWindowMode) {
+        val apps = load()
+        val saved = sp.getString(Constants.PREFS_KEY_RULES, null)
+        sp.edit().putString(
+            Constants.PREFS_KEY_RULES,
+            RulesCodec.encode(
+                apps,
+                UiPrefs.logging(app),
+                loadDispatch(),
+                RulesCodec.fixBrowserOf(saved),
+                RulesCodec.browserPkgOf(saved),
+                RulesCodec.rulesEnabledOf(saved),
+                RulesCodec.rootBoostOf(saved),
+                RulesCodec.copyBlocklistOf(saved),
+                mode.value,
+            ),
+        ).commit()
+    }
 
     fun saveRootBoost(enabled: Boolean) {
         val apps = load()
@@ -179,6 +205,7 @@ class RuleStore(context: Context) {
                 RulesCodec.rulesEnabledOf(saved),
                 enabled,
                 RulesCodec.copyBlocklistOf(saved),
+                RulesCodec.smallWindowModeOf(saved).value,
             ),
         ).commit()
     }
@@ -201,6 +228,7 @@ class RuleStore(context: Context) {
                 enabled,
                 RulesCodec.rootBoostOf(saved),
                 RulesCodec.copyBlocklistOf(saved),
+                RulesCodec.smallWindowModeOf(saved).value,
             ),
         ).commit()
     }
@@ -229,6 +257,7 @@ class RuleStore(context: Context) {
                 RulesCodec.rootBoostOf(saved),
                 // 同一个包只留一条（label 以最后一次写入的为准），顺序只求稳定
                 entries.distinctBy { it.pkg }.sortedBy { it.pkg },
+                RulesCodec.smallWindowModeOf(saved).value,
             ),
         ).commit()
     }

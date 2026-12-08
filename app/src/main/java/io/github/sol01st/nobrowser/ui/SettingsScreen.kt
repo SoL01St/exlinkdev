@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -19,8 +20,13 @@ import androidx.compose.ui.unit.dp
 import io.github.sol01st.nobrowser.BuildConfig
 import io.github.sol01st.nobrowser.data.LauncherIconManager
 import io.github.sol01st.nobrowser.data.RuleStore
+import io.github.sol01st.nobrowser.data.ScopeManager
 import io.github.sol01st.nobrowser.data.ThemePrefs
 import io.github.sol01st.nobrowser.data.UiPrefs
+import io.github.sol01st.nobrowser.core.SmallWindowMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.TopAppBarState
@@ -58,6 +64,19 @@ fun SettingsScreen(
     val backupCount = store.backups().size
     // 从黑名单页返回时摘要要立刻跟着变，这里不做 remember（读一次 prefs 很便宜）
     val copyBlocklistCount = store.loadCopyBlocklist().size
+    val coroutineScope = rememberCoroutineScope()
+    var smallWindowMode by remember { mutableStateOf(store.loadSmallWindowMode()) }
+
+    /** 小窗范围：落盘 + 下发。宿主进程读的是远程配置，只写 prefs 不会生效。 */
+    fun commitSmallWindowMode(mode: SmallWindowMode) {
+        smallWindowMode = mode
+        store.saveSmallWindowMode(mode)
+        coroutineScope.launch {
+            val json = store.exportJson(store.load())
+            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
+            if (!ok) HintState.show("未下发：LSPosed 未连接，本机无 root")
+        }
+    }
 
     // 和首页一致：官方 TopAppBar + MiuixScrollBehavior，大标题上滑折叠成中间小标题
     // state 由 AppRoot 持有，进出二级页返回时折叠比例跟着列表位置一起恢复
@@ -128,6 +147,16 @@ fun SettingsScreen(
             item { SmallTitle("应用") }
             item {
                 GroupCard {
+                    GlassDropdownPreference(
+                        title = "使用小窗打开",
+                        items = SmallWindowMode.entries.map { it.title },
+                        selectedIndex = SmallWindowMode.entries.indexOf(smallWindowMode),
+                        backdrop = LocalGlassBackdrop.current,
+                        onSelectedIndexChange = { index ->
+                            commitSmallWindowMode(SmallWindowMode.entries[index])
+                        },
+                    )
+                    GroupDivider()
                     BasicComponent(
                         title = "隐藏后台卡片",
                         summary = if (hideRecents) {
