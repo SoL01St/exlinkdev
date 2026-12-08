@@ -91,6 +91,14 @@ private fun LogDetailContent(
             MiuixTheme.colorScheme.onSurfaceVariantSummary
         },
     )
+    if (entry.detailHint.isNotBlank()) {
+        Spacer(Modifier.height(6.dp))
+        AppText(
+            entry.detailHint,
+            fontSize = 11.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+    }
     Spacer(Modifier.height(12.dp))
 
     entry.packageName?.let { DetailRow("应用", it) }
@@ -99,6 +107,9 @@ private fun LogDetailContent(
         if (entry.actionLabel.isNotBlank()) DetailRow("动作", entry.actionLabel)
         entry.via?.let { DetailRow("通道", it) }
         entry.result?.let { DetailRow("结果", it) }
+    } else if (entry.isDispatch) {
+        DetailRow("交给", label)
+        if (entry.actionLabel.isNotBlank()) DetailRow("动作", entry.actionLabel)
     } else {
         entry.caller?.let { DetailRow("发起方", it) }
         entry.target?.let { DetailRow("目标页", it) }
@@ -109,7 +120,7 @@ private fun LogDetailContent(
     Spacer(Modifier.height(16.dp))
     DialogActions {
         DialogAction("关闭", onClick = onDismiss)
-        DialogAction("复制这一条", primary = true, onClick = onCopy)
+        DialogAction("复制", primary = true, onClick = onCopy)
     }
 }
 
@@ -171,7 +182,6 @@ fun ModuleLogScreen(onBack: () -> Unit) {
     var loading by remember { mutableStateOf(false) }
     var rootOk by remember { mutableStateOf(true) }
     var entries by remember { mutableStateOf<List<ModuleLogEntry>>(emptyList()) }
-    var interceptedOnly by remember { mutableStateOf(false) }
     // 0 = 点击（被接管应用里的拦截/放行），1 = 复制（气泡直达）
     var tab by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
@@ -224,12 +234,8 @@ fun ModuleLogScreen(onBack: () -> Unit) {
 
     // 只显示最近 50 条：日志页是「刚才那条为什么没跳」的现场，不是归档；
     // 上百条一路滑不到底反而找不到重点，要留档走「导出为 txt」。
-    val shown = remember(clickLogs, directLogs, interceptedOnly, tab) {
-        val list = if (tab == 0) {
-            if (interceptedOnly) clickLogs.filter { it.intercepted } else clickLogs
-        } else {
-            directLogs
-        }
+    val shown = remember(clickLogs, directLogs, tab) {
+        val list = if (tab == 0) clickLogs else directLogs
         foldSame(list).take(MAX_SHOWN)
     }
 
@@ -337,14 +343,6 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                     anchorBounds = menuBounds,
                     backdrop = bd,
                 ) {
-                    if (tab == 0) {
-                        GlassPopupItem(
-                            text = "只看拦截",
-                            summary = if (interceptedOnly) "已开启" else "已关闭",
-                            selected = interceptedOnly,
-                            onClick = { interceptedOnly = !interceptedOnly },
-                        )
-                    }
                     GlassPopupItem(
                         text = "复制到剪贴板",
                         summary = "当前 ${shown.size} 条",
@@ -448,7 +446,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                                 "还没有判定记录。\n\n到任一被接管的应用里点一次链接，再回到这一页会自动出现。"
 
                             else ->
-                                "已隐藏全部放行记录，右上角菜单里关掉「只看拦截」即可查看。"
+                                "暂时没有可显示的记录。"
                         },
                         fontSize = 13.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -517,30 +515,49 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                                     )
                                 }
                             }
-                            if (entry.isDirect) {
-                                AppText(
+                            when {
+                                entry.isDirect -> AppText(
                                     (entry.rule ?: "未命中规则") +
                                         if (entry.actionLabel.isNotBlank()) " · ${entry.actionLabel}" else "",
                                     fontSize = 13.sp,
                                     maxLines = 1,
                                 )
-                            } else if (entry.caller != null) {
-                                AppText(
-                                    "${entry.shortCaller} → ${entry.shortTarget}",
+
+                                entry.isDispatch -> AppText(
+                                    "交给 ${labelOf(entry.packageName)}" +
+                                        if (entry.actionLabel.isNotBlank()) " · ${entry.actionLabel}" else "",
                                     fontSize = 13.sp,
                                     maxLines = 1,
                                 )
-                                AppText(
-                                    buildString {
-                                        append(entry.caller)
-                                        entry.target?.let { append("  →  ").append(it) }
-                                    },
-                                    fontSize = 10.sp,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    maxLines = 3,
-                                )
+
+                                entry.samePage -> {
+                                    AppText("${entry.shortCaller}（页面内跳转）", fontSize = 13.sp, maxLines = 1)
+                                    AppText(
+                                        entry.caller ?: "",
+                                        fontSize = 10.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        maxLines = 2,
+                                    )
+                                }
+
+                                entry.caller != null -> {
+                                    AppText(
+                                        "${entry.shortCaller} → ${entry.shortTarget}",
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                    )
+                                    AppText(
+                                        buildString {
+                                            append(entry.caller)
+                                            entry.target?.let { append("  →  ").append(it) }
+                                        },
+                                        fontSize = 10.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        maxLines = 3,
+                                    )
+                                }
                             }
-                            entry.host?.let {
+                            entry.shortUrl?.let {
                                 AppText(it, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                             }
                             entry.keys?.let {
@@ -566,18 +583,18 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                     ) {
                         AppText(
                             if (tab == 0) {
-                                "· 拦截 = 命中了规则，改交给规则里指定的应用；没命中就交给浏览器\n" +
-                                    "· 入口未登记 = 这个发起方不在「应用」页的接管列表里\n" +
-                                    "· 目标不匹配 = 入口对了，但打开的不是网页容器（比如直接进原生页）\n" +
-                                    "· 取不到链接 = 入口和目标都对，但那个字段里没有链接\n" +
-                                    "· 扫码识别 = 长按识别二维码，故意放行\n" +
-                                    "· 命中白名单 = 域名在白名单里，故意放行"
+                                "· 已拦截 = 命中了规则，改交给规则里指定的应用\n" +
+                                    "· 已分发 = 拦截后真正把链接交出去了，显示交给谁、怎么打开\n" +
+                                    "· 页面未登记 = 这个发起页面不在任何规则里，照原样打开\n" +
+                                    "· 目标页不匹配 = 发起页面登记了，但打开的目标页不在登记范围\n" +
+                                    "· 没取到链接 = 两端都对上了，只是那个字段里没有链接\n" +
+                                    "· 扫码 / 白名单 = 故意放行，不参与拦截"
                             } else {
-                                "· 已直达 = 点了气泡，目标应用被正常拉起\n" +
-                                    "· 回退浏览器 = 目标不收这条链接，改用浏览器打开\n" +
-                                    "· 启动失败 = 系统拒绝了这次启动\n" +
-                                    "· 通道 = 实际走的启动方式（root / 前台跳板 / PendingIntent / 直接启动）\n" +
-                                    "· 没点气泡就消失的复制不会记录，这里只有经手过的那些"
+                                "· 已打开 = 点了气泡，目标应用被正常拉起\n" +
+                                    "· 正在打开 = 已发起，结果等系统回调\n" +
+                                    "· 退回浏览器 = 目标不收这条链接，改用浏览器打开\n" +
+                                    "· 打开失败 = 系统拒绝了这次启动\n" +
+                                    "· 通道 = 实际走的启动方式（root / 前台跳板 / PendingIntent / 直接启动）"
                             },
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,

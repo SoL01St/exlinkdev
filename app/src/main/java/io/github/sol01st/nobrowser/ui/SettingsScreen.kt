@@ -191,13 +191,13 @@ fun SettingsScreen(
                 }
             }
 
-            // ===== 运行 =====
-            item { SmallTitle("运行") }
+            // ===== 诊断 =====
+            item { SmallTitle("诊断") }
             item {
                 GroupCard {
                     BasicComponent(
                         title = "运行记录",
-                        summary = "规则自检 · 拦截 / 放行日志 · 导出与清理",
+                        summary = "规则自检 · 拦截 / 放行日志",
                         endActions = { NxbArrow() },
                         onClick = onOpenLogs,
                     )

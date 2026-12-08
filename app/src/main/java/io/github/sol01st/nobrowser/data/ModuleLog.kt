@@ -53,24 +53,65 @@ data class ModuleLogEntry(
 
     val host: String? get() = url?.let { ModuleLog.hostOf(it) }
 
+    /** 是不是「拦截之后实际交给了谁」那条记录。 */
+    val isDispatch: Boolean get() = kind == "dispatch"
+
+    /**
+     * 列表里用的可识别片段：域名 + 路径，去掉 query。
+     *
+     * 只显示域名时，同一个站的不同链接长得一模一样；把路径带上来才能一眼分清是哪个页面。
+     */
+    val shortUrl: String?
+        get() {
+            val u = url?.takeIf { it.isNotBlank() } ?: return null
+            val head = u.substringBefore('?').substringBefore('#')
+            return if (head.length <= 48) head else head.take(45) + "…"
+        }
+
+    /** 发起页和目标页是同一个时，列表里没必要画「X → X」。 */
+    val samePage: Boolean get() = caller != null && caller == target
+
     val reason: String
         get() = when (kind) {
-            "intercept" -> "拦截"
-            "whitelisted" -> "放行 · 命中白名单"
-            "no-entry" -> "放行 · 入口未登记"
-            "no-target" -> "放行 · 目标为空"
-            "target-mismatch" -> "放行 · 目标不匹配"
-            "no-url" -> "放行 · 取不到链接"
-            "scan" -> "放行 · 扫码识别"
+            "intercept" -> "已拦截"
+            "dispatch" -> "已分发"
+            "whitelisted" -> "放行 · 白名单"
+            "no-entry" -> "放行 · 页面未登记"
+            "no-target" -> "放行 · 未配置目标"
+            "target-mismatch" -> "放行 · 目标页不匹配"
+            "no-url" -> "放行 · 没取到链接"
+            "scan" -> "放行 · 扫码"
             "direct" -> when (result) {
-                "ok" -> "已直达"
-                "queued" -> "已发起"
-                "fallback" -> "回退浏览器"
-                "failed" -> "启动失败"
+                "ok" -> "已打开"
+                "queued" -> "正在打开"
+                "fallback" -> "退回浏览器"
+                "failed" -> "打开失败"
                 else -> "直达"
             }
 
             else -> "放行 · $kind"
+        }
+
+    /** 详情里的一句话解释：把「页面未登记」这类术语翻成人话。 */
+    val detailHint: String
+        get() = when (kind) {
+            "intercept" -> "这次跳转被拦下了，按规则交给目标应用。"
+            "dispatch" -> "拦截之后真的把链接交出去了：下面是交给哪个应用、用什么方式打开、交的是哪条链接。"
+            "whitelisted" -> "链接的域名在这个应用的放行白名单里，故意不拦。"
+            "no-entry" -> "发起这次跳转的页面不在任何规则里，所以照原样打开；想拦它就到「应用」页给这个应用加规则。"
+            "no-target" -> "规则命中了，但目标应用是空的，只能照原样打开。"
+            "target-mismatch" -> "发起页面登记了，但这次打开的目标页不在登记范围里，按原样放行。"
+            "no-url" -> "拦截的两端都对上了，只是那个字段里没有链接（比如纯文本消息），没有可分发的内容。"
+            "scan" -> "长按识别二维码的跳转，故意放行。"
+            "direct" -> when (result) {
+                "ok" -> "点了气泡，目标应用已经正常打开。"
+                "queued" -> "已经发起启动，结果要等系统回调。"
+                "fallback" -> "目标应用不收这条内容，改用浏览器打开。"
+                "failed" -> "系统拒绝了这次启动，通常是后台启动限制或目标页不对外。"
+                else -> ""
+            }
+
+            else -> ""
         }
 
     /** 复制直达的动作名，列表里当副标题用。 */
@@ -92,6 +133,8 @@ data class ModuleLogEntry(
         if (isDirect) {
             rule?.let { append("\t规则=").append(it) }
             via?.let { append("\t通道=").append(it) }
+        } else if (isDispatch) {
+            action?.let { append("\t动作=").append(it) }
         } else {
             caller?.let { append('\t').append(it) }
             target?.let { append(" → ").append(it) }
@@ -112,6 +155,9 @@ object ModuleLog {
         """direct pkg=(\S+) rule=(.+?) action=(\S+) url=(\S+) result=(\S+?)(?: via=(\S+))?$""",
     )
     private val INTERCEPT_RE = Regex("""intercept(?: pkg=(\S+))? caller=(\S+) target=(\S+) url=(\S+)""")
+
+    /** 拦截之后真正分发给目标应用的那一行：dispatch action=scheme pkg=… url=… */
+    private val DISPATCH_RE = Regex("""dispatch action=(\S+) pkg=(\S+) url=(\S.*)$""")
     private val SKIP_RE = Regex("""skip\(([\w-]+)\)(?: pkg=(\S+))? caller=(\S+)(?: target=(\S+))?(?: keys=(\S+))?""")
     private val WHITE_NEW_RE = Regex("""whitelisted pkg=(\S+) url=(\S+)""")
     private val WHITE_OLD_RE = Regex("""whitelisted: (\S+)""")
@@ -193,6 +239,23 @@ object ModuleLog {
                         target = hit.groupValues[3],
                         url = hit.groupValues[4],
                         keys = null,
+                    ),
+                )
+                continue
+            }
+
+            val dispatched = DISPATCH_RE.find(line)
+            if (dispatched != null) {
+                out.add(
+                    ModuleLogEntry(
+                        packageName = dispatched.groupValues[2].takeIf { it.isNotBlank() && it != "-" },
+                        time = time,
+                        kind = "dispatch",
+                        caller = null,
+                        target = null,
+                        url = dispatched.groupValues[3].takeIf { it.isNotBlank() },
+                        keys = null,
+                        action = dispatched.groupValues[1].takeIf { it.isNotBlank() },
                     ),
                 )
                 continue
