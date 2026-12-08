@@ -170,7 +170,21 @@ object UrlUtil {
             ?: unwrapTiebaRedirect(url)?.takeIf { it != url }
             ?: unwrapQqMailRedirect(url)?.takeIf { it != url }
             ?: unwrapDingTalkRedirect(url)?.takeIf { it != url }
+            ?: unwrapCoolapkRedirect(url)?.takeIf { it != url }
             ?: url
+    }
+
+    /**
+     * 酷安的外链中转：https://www.coolapk.com/link?url=<真实链接>
+     * coolapk.com 本身就在酷安白名单里，不解包的话站外链接会被整条放行。
+     */
+    private fun unwrapCoolapkRedirect(url: String): String? {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        if (host != "coolapk.com" && !host.endsWith(".coolapk.com")) return null
+        val path = (uri.path ?: "").lowercase()
+        if (path != "/link" && !path.startsWith("/link/")) return null
+        return decodeHttp(queryParam(uri, "url"))
     }
 
     /**

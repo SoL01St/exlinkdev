@@ -1,7 +1,7 @@
 package io.github.sol01st.nobrowser.core
 
 /**
- * 内置规则：首页默认接管的 8 个应用。
+ * 内置规则：首页默认接管的 9 个应用。
  *
  * 判定思路是「默认放行，只拦登记过的入口」：
  * - scope=caller（入口白名单）：只有这些**发起方**页面里跳出去的链接才进入判定。
@@ -142,6 +142,16 @@ object DefaultRules {
         { "activityName": "com.taobao.idlefish.goosefish.GooseFishWebActivity", "extrasKey": "ExDat", "scope": "target" }
       ],
       "whiteUrl": [ "goofish.com", "2.taobao.com", "h5.m.goofish.com", "m.tb.cn" ]
+    },
+    {
+      "appName": "酷安",
+      "packageName": "com.coolapk.market",
+      "isUse": true, "isTest": false, "isUserBuild": false, "frequent": true,
+      "askEachTime": true,
+      "rules": [
+        { "activityName": "*", "extrasKey": "ExAuto", "scope": "caller" }
+      ],
+      "whiteUrl": [ "coolapk.com" ]
     }
   ]
 }
