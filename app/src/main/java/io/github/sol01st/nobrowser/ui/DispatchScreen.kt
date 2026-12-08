@@ -1745,6 +1745,8 @@ private fun CloudImportDialog(
     var loadingText by remember { mutableStateOf("正在获取官方仓库…") }
     var message by remember { mutableStateOf<String?>(null) }
     var source by remember { mutableStateOf("") }
+    /** 当前 [fetched] 对应的是哪个地址（空串 = 官方仓库）：改过地址但没重新获取时要能看出来。 */
+    var loadedUrl by remember { mutableStateOf("") }
     var fetched by remember { mutableStateOf<List<DispatchRule>>(emptyList()) }
     /** 与 [fetched] 一一对应、已按本机安装情况校正过的副本；勾选变化时据此重算数字。 */
     var adjusted by remember { mutableStateOf<List<DispatchRule>>(emptyList()) }
@@ -1754,7 +1756,8 @@ private fun CloudImportDialog(
     fun load() {
         if (busy) return
         busy = true
-        loadingText = "正在获取官方仓库…"
+        // 填了自定义地址还说「正在获取官方仓库」会把来源搞混
+        loadingText = if (custom.trim().isEmpty()) "正在获取官方仓库…" else "正在获取自定义地址…"
         message = null
         source = ""
         fetched = emptyList()
@@ -1779,6 +1782,7 @@ private fun CloudImportDialog(
                 val (list, from) = pair
                 // 校正只做一次：它要查包管理器，勾选每变一次都重查会把界面拖住
                 val normalized = RuleInstaller.adjust(context, list)
+                loadedUrl = url
                 fetched = list
                 adjusted = normalized
                 checked = list.map { true }
@@ -1910,6 +1914,37 @@ private fun CloudImportDialog(
                 singleLine = false,
                 modifier = Modifier.fillMaxWidth(),
             )
+            // 地址不会自己生效：给一个明确的「获取」，否则用户填完只觉得按钮没反应
+            val typed = custom.trim()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                AppText(
+                    when {
+                        typed.isEmpty() && loadedUrl.isEmpty() -> "当前就是官方仓库"
+                        typed == loadedUrl -> "已按这个地址获取"
+                        typed.isEmpty() -> "留空会回到官方仓库，点右侧「获取」"
+                        else -> "地址已改动，点右侧「获取」"
+                    },
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.weight(1f),
+                )
+                AppText(
+                    if (busy) "获取中…" else "获取",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (busy) MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    else MiuixTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = !busy) { load() }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+            }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -1919,6 +1954,7 @@ private fun CloudImportDialog(
                 when {
                     busy -> "获取中…"
                     fetched.isEmpty() -> "重试"
+                    custom.trim() != loadedUrl -> "获取该地址"
                     else -> "导入 ${picked.size} 条"
                 },
                 primary = true,
@@ -1926,6 +1962,7 @@ private fun CloudImportDialog(
                     when {
                         busy -> Unit
                         fetched.isEmpty() -> load()
+                        custom.trim() != loadedUrl -> load()
                         picked.isEmpty() -> HintState.show("请勾选要导入的规则")
                         else -> onImport(picked)
                     }
