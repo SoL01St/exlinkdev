@@ -1852,7 +1852,7 @@ internal object HookEngine {
      * 横排单胶囊选择框：左段宿主应用图标（= 应用内打开），右段系统默认浏览器图标（= 外部打开）。
      *
      * 阴影不靠 elevation —— 窗口尺寸卡死时 elevation 的阴影会被窗口矩形裁掉，只剩底下一道黑边。
-     * 这里照 LinkGo 的做法：View 自己留 10dp padding，在 onDraw 里用 setShadowLayer 画。
+     * 这里的处理：View 自己留 10dp padding，在 onDraw 里用 setShadowLayer 画。
      * 圆角取内部高度的一半，所以不论胶囊多高都是正圆端头。
      */
     private fun showChooser(
@@ -2291,7 +2291,7 @@ internal object HookEngine {
         var shadowColorValue: Int = 0
             set(value) {
                 field = value
-                // 填充色与阴影同色，避免路径抗锯齿边缘叠出纯黑锯齿（LinkGo 的处理）
+                // 填充色与阴影同色，避免路径抗锯齿边缘叠出纯黑锯齿
                 shadowPaint.color = value
                 shadowPaint.setShadowLayer(8 * density, 0f, 2.5f * density, value)
                 invalidate()

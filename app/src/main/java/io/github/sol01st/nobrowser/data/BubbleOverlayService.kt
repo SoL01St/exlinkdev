@@ -33,7 +33,7 @@ import io.github.sol01st.nobrowser.core.SmallWindow
 import io.github.sol01st.nobrowser.core.UrlUtil
 
 /**
- * 自绘的「打开 XX」悬浮气泡（HyperCopy / LinkGo 那种自己做 UI 的方案）。
+ * 自绘的「打开 XX」悬浮气泡（不走系统 cue、自己绘制 UI 的方案）。
  *
  * 为什么不复用 aicr 的气泡：那条 cue 由系统渲染，触摸事件在 aicr 的容器里就被消费掉了，
  * 没法可靠地做拖动。自己加一个 overlay 窗口，手势、位置、样式全部可控。
@@ -251,7 +251,7 @@ class BubbleOverlayService : Service() {
         runCatching { windowManager.addView(row, lp) }.onSuccess {
             bubble = row
             params = lp
-            // 入场照 LinkGo 的胶囊：整颗从贴边侧滑回来，同时淡入。
+            // 入场：整颗从贴边侧滑回来，同时淡入。
             // 位移走窗口 x（屏幕坐标系，不受窗口尺寸裁剪），淡入与位移同步收尾。
             row.alpha = 0f
             row.scaleX = ENTER_SCALE_START
@@ -1104,7 +1104,7 @@ class BubbleOverlayService : Service() {
         private const val CHANNEL_ID = "bubble_overlay"
         private const val NOTIFICATION_ID = 1001
         private const val SHOW_MILLIS = 5000L
-        /** 入场：照 LinkGo 胶囊「从贴边侧滑回来 + 淡入」，位移距离与时长。 */
+        /** 入场：从贴边侧滑回来 + 淡入，位移距离与时长。 */
         private const val ENTER_SLIDE_DP = 40
         private const val ENTER_MS = 450L
         /** 淡入与缩放比位移先收尾：位移还在走、透明度已经到 1，观感更「稳」而不是一起停。 */

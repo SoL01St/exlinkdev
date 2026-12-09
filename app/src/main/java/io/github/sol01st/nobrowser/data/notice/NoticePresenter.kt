@@ -134,7 +134,7 @@ object NoticePresenter {
                 appIcon = appIcon,
                 timeoutMs = timeoutMs,
                 // 超级岛必须是常驻通知：可滑掉的通知上，系统会在大卡底部
-                // 多画一条拖动把手（HyperCopy 那边也带 FLAG_ONGOING_EVENT）。
+                // 多画一条拖动把手（同类常驻通知也带 FLAG_ONGOING_EVENT）。
                 ongoing = true,
             )
 
