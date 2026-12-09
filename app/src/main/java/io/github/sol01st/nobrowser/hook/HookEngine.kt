@@ -1083,7 +1083,8 @@ internal object HookEngine {
      * 目标为 null 时一切照旧，就是加这个功能之前的行为。
      *
      * 「先询问」是每个应用自己的开关（[TargetApp.askEachTime]），默认开。
-     * 打开时胶囊的右半边会显示这条链接命中的目标应用，长按右半边可强制走浏览器。
+     * 打开时胶囊的右半边会显示这条链接命中的目标应用。
+     * 长按：左半边立刻走系统浏览器，右半边立刻复制这条链接（按住不动 250ms 就触发，不用松手）。
      */
     private fun deliver(
         activity: Activity,
@@ -1616,11 +1617,13 @@ internal object HookEngine {
     /** 阴影留白：阴影在这个范围内自绘，窗口尺寸 = 胶囊尺寸 + 2 × 留白。 */
     private const val CHOOSER_SHADOW_DP = 10
 
-    /** 未长按时允许的手指抖动范围，超过就判定为「在滑动列表」而不是在按胶囊。 */
-    /** 长按之后移动超过这个距离才算拖动；不到就是「长按不动」→ 右半边用浏览器 */
+    /** 从分隔线开始拖动后，手指移动超过这个距离才真正跟着走（防止按下时的抖动）。 */
     private const val CHOOSER_SLOP_DP = 10
 
-    /** 长按多久后进入拖动；只有长按到点才会拖，不按不拖。 */
+    /** 拖动把手的半宽：只有按在中线（分隔线）左右这么宽以内，才允许拖动胶囊。 */
+    private const val CHOOSER_DRAG_HANDLE_DP = 14
+
+    /** 按住不动多久触发长按功能（左＝系统浏览器，右＝复制链接）。 */
     private const val CHOOSER_LONG_PRESS_MS = 250L
     /** 胶囊出现/消失的淡入淡出时长。 */
     private const val CHOOSER_FADE_MS = 160L
@@ -1881,7 +1884,8 @@ internal object HookEngine {
             val pressFill = if (dark) 0x1AFFFFFF else 0x0F000000
             val shadowColor = if (dark) 0x78000000 else 0x23000000
             val glyphColor = if (dark) 0xFFF5F5F7.toInt() else 0xFF111114.toInt()
-            val dividerColor = if (dark) 0x1FFFFFFF else 0x12000000
+            // 分隔线兼拖动把手：加宽到 2dp，alpha 相应减半，整体看起来和原来的 1dp 差不多
+            val dividerColor = if (dark) 0x0FFFFFFF else 0x09000000
 
             val iconPx = dp(CHOOSER_ICON_DP)
 
@@ -2096,17 +2100,34 @@ internal object HookEngine {
             // 右半边的「这次就想用浏览器」出口：长按 250ms 后不动、直接松手。
             // 以前是挂在 icon 上的 OnLongClickListener（500ms），既跟拖动的 250ms 打架，
             // 按不到 500ms 还会被当成普通点击直接跳目标应用，所以收到父层统一判定。
+            // 长按的出口：右半边复制链接，左半边强制走系统浏览器。
+            // 到点立刻执行、不等松手；拖动改由「按下后移动」触发，两者不再抢同一个手势。
             card.onLongPressIdle = { rightSide ->
+                fadeOut()
                 if (rightSide) {
-                    fadeOut()
-                    // 长按右半边 = 「这次就用浏览器」：必须给原始 http 地址。
+                    // 复制的是「正在点击的那个链接」，也就是原始 http 地址（browserUrl），
+                    // 不是规则换成 meituanwaimai:// 之后的 scheme，粘到浏览器里才打得开。
+                    copyToClipboard(activity, browserUrl)
+                    runCatching {
+                        android.widget.Toast.makeText(
+                            activity.applicationContext,
+                            "已复制链接",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                } else {
+                    // 长按左半边 = 「这次就用浏览器」：必须给原始 http 地址。
                     // 拿展开后的 meituanwaimai:// 之类交给 ACTION_VIEW，浏览器不认，
                     // 系统会把它转给唯一能处理的应用，看起来就像又打开了目标应用。
                     openExternal(activity, browserUrl)
                 }
             }
 
-            val divider = View(activity).apply { setBackgroundColor(dividerColor) }
+            // 分隔线兼当拖动把手：加宽到 2dp 才看得见，按住这条线才能拖胶囊
+            val divider = View(activity).apply {
+                setBackgroundColor(dividerColor)
+                contentDescription = "拖动"
+            }
 
             card.addView(
                 insideSeg,
@@ -2117,7 +2138,7 @@ internal object HookEngine {
             )
             card.addView(
                 divider,
-                LinearLayout.LayoutParams(dp(1), dp(20)).apply { gravity = Gravity.CENTER_VERTICAL },
+                LinearLayout.LayoutParams(dp(2), dp(24)).apply { gravity = Gravity.CENTER_VERTICAL },
             )
             card.addView(
                 externalSeg,
@@ -2244,8 +2265,9 @@ internal object HookEngine {
      * 阴影在 [onDraw] 里用 setShadowLayer 自绘（而不是 elevation，后者会被窗口矩形裁成黑边），
      * 外面留 [CHOOSER_SHADOW_DP] 的 padding 当绘制区；圆角取内部高度的一半。
      *
-     * 触摸：只有按住 [CHOOSER_LONG_PRESS_MS] 才会进入拖动。没长按就移动只当成「在滑动宿主列表」，
-     * 仅取消长按判定、不位移胶囊，这样就不会在别人列表上滑一下就把胶囊拖走。
+     * 触摸：按住不动到 [CHOOSER_LONG_PRESS_MS] 立刻执行那一半的功能（左＝系统浏览器、右＝复制链接）；
+     * 拖动则要先按住中间的**分隔线**（把手半宽 [CHOOSER_DRAG_HANDLE_DP]）同样到点，震动之后移动才开始拖。
+     * 也就是：两半负责点击与长按功能，分隔线负责长按拖动，长按之前滑动什么都不做，不会误触。
      */
     private class DragCapsule(context: Context) : LinearLayout(context) {
 
@@ -2259,6 +2281,14 @@ internal object HookEngine {
         private val density = resources.displayMetrics.density
         private val shadowPadPx = (CHOOSER_SHADOW_DP * density + 0.5f).toInt()
         private val dragSlop = (CHOOSER_SLOP_DP * density + 0.5f).toInt()
+        /** 分隔线左右可拖动的半宽。 */
+        private val handleSlop = CHOOSER_DRAG_HANDLE_DP * density
+
+        /** 按下点是否落在分隔线附近：只有这样的手势才允许拖动胶囊。 */
+        private var dragHandleArmed = false
+
+        /** 分隔线上长按到点：从这一刻起移动才真的开始拖（长按前移动不拖、也不做事）。 */
+        private var dragReady = false
 
         private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
             style = Paint.Style.FILL
@@ -2303,15 +2333,13 @@ internal object HookEngine {
         private var longPressed = false
         /** 长按之后真的移动超过阈值了，正在拖动位置。 */
         private var dragging = false
-        /** 长按后不动松手的出口；参数 true 表示落点在右半边的 icon 上。 */
+        /** 长按到点的出口：true 表示落点在右半边（复制链接），false 走系统浏览器。 */
         var onLongPressIdle: ((Boolean) -> Unit)? = null
         /**
          * 按下瞬间落在右半边（按屏幕坐标与胶囊中线的位置比，不用按下后可能漂移的当前点）。
          * 之前拿 ACTION_UP 的 ev.x 跟右子 View 的 left 比，坐标系一错就会把左半边判成右边。
          */
         private var downOnRight = false
-        /** 右半边已经到点直接把浏览器拉起来了，UP 时不要再重复触发一次。 */
-        private var longPressFired = false
 
         /**
          * 父层已经处理过这串手势（长按 / 拖动），子 View 的点击要吞掉。
@@ -2333,17 +2361,22 @@ internal object HookEngine {
             parent?.requestDisallowInterceptTouchEvent(true)
         }
 
+        /** 分隔线上的「进入拖动」定时器：到点震动一下，之后手指移动才开始拖。 */
+        private val dragArmRunnable = Runnable {
+            if (dragHandleArmed && !dragging) {
+                dragReady = true
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            }
+        }
+
         private val longPressRunnable = Runnable {
             if (!longPressed) {
                 longPressed = true
+                suppressClick = true
                 performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                // 右半边：到点这一下就直接跳系统浏览器，不用等松手。
-                // 左半边不动作，继续等手指越过阈值进拖动。
-                if (downOnRight) {
-                    longPressFired = true
-                    suppressClick = true
-                    onLongPressIdle?.invoke(true)
-                }
+                // 到点立刻执行那一半的功能（左＝系统浏览器，右＝复制链接），不等松手。
+                // 拖动不再依赖长按：手指只要离开原位超过阈值就直接进拖动，所以两者不抢手势。
+                onLongPressIdle?.invoke(downOnRight)
             }
         }
 
@@ -2390,69 +2423,75 @@ internal object HookEngine {
                     downRawX = ev.rawX
                     downRawY = ev.rawY
                     longPressed = false
-                    longPressFired = false
                     dragging = false
                     suppressClick = false
                     // 落点只看按下瞬间，并按屏幕横坐标与胶囊中线比较：ev.rawX 是绝对坐标，
                     // 不受「父容器拦截前后坐标系是否被 offset」的影响
                     val loc = IntArray(2)
                     getLocationOnScreen(loc)
-                    downOnRight = width > 0 && ev.rawX >= loc[0] + width / 2f
+                    val midX = loc[0] + width / 2f
+                    downOnRight = width > 0 && ev.rawX >= midX
+                    // 只有按在分隔线附近才允许拖动；点左右两半时再怎么滑也只会取消长按，
+                    // 这样「点一下就跳」不会因为手指微动被拖走。
+                    dragHandleArmed = width > 0 && kotlin.math.abs(ev.rawX - midX) <= handleSlop
                     removeCallbacks(longPressRunnable)
-                    postDelayed(longPressRunnable, CHOOSER_LONG_PRESS_MS)
+                    removeCallbacks(dragArmRunnable)
+                    dragReady = false
+                    // 分隔线上排「进入拖动」的定时器，两半排长按功能：
+                    // 分开排队，才不会出现「按住分隔线却弹了复制链接」。
+                    if (dragHandleArmed) {
+                        postDelayed(dragArmRunnable, CHOOSER_LONG_PRESS_MS)
+                    } else {
+                        postDelayed(longPressRunnable, CHOOSER_LONG_PRESS_MS)
+                    }
                 }
 
                 MotionEvent.ACTION_MOVE -> {
                     val dx = ev.rawX - downRawX
                     val dy = ev.rawY - downRawY
                     val beyond = kotlin.math.abs(dx) > dragSlop || kotlin.math.abs(dy) > dragSlop
-                    if (!longPressed) {
-                        // 没长按就滑动：只取消长按判定，绝不位移胶囊
-                        if (beyond) removeCallbacks(longPressRunnable)
-                    } else if (beyond && !dragging) {
-                        // 长按之后移动超过阈值才算拖动
-                        startDrag()
-                        downRawX = ev.rawX
-                        downRawY = ev.rawY
+                    if (beyond && !longPressed && !dragging) {
+                        if (dragHandleArmed) {
+                            if (dragReady) {
+                                // 分隔线上长按到点之后，手指开始移动才真的拖
+                                startDrag()
+                                downRawX = ev.rawX
+                                downRawY = ev.rawY
+                            } else {
+                                // 长按还没到点就滑开了：放弃这次拖动，不做任何动作
+                                removeCallbacks(dragArmRunnable)
+                            }
+                        } else {
+                            // 点左右两半时移动：只取消长按判定，交给点击流程
+                            removeCallbacks(longPressRunnable)
+                        }
                     }
                 }
 
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> removeCallbacks(longPressRunnable)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    removeCallbacks(longPressRunnable)
+                    removeCallbacks(dragArmRunnable)
+                    dragReady = false
+                    longPressed = false
+                }
             }
-            // 长按到点后就由本 View 接管：子 icon 收到 CANCEL，不会再把这次当点击
-            return longPressed
+            // 长按到点或已经开始拖动时都由本 View 接管：子 icon 收到 CANCEL，不会再把这次当点击
+            return longPressed || dragging
         }
 
         override fun onTouchEvent(ev: MotionEvent): Boolean {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = ev.rawX - downRawX
-                    val dy = ev.rawY - downRawY
-                    if (!dragging && longPressed &&
-                        (kotlin.math.abs(dx) > dragSlop || kotlin.math.abs(dy) > dragSlop)
-                    ) {
-                        // 长按已经到点、手指首次越过阈值：这一帧就开始拖。
-                        // 基准点重置到当前位置，免得胶囊一瞬间跳掉阈值那 10dp。
-                        startDrag()
-                        downRawX = ev.rawX
-                        downRawY = ev.rawY
-                    }
                     if (dragging) onDrag?.invoke(ev.rawX - downRawX, ev.rawY - downRawY)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     removeCallbacks(longPressRunnable)
                     if (dragging) {
                         dragging = false
-                        longPressed = false
                         onDragEnd?.invoke()
-                    } else if (longPressed) {
-                        longPressed = false
-                        // 长按后几乎没动：只有按在右半边才交给「系统浏览器打开」。
-                        // 子 View 的点击一律吞掉，否则 up 之后它还会按普通点击再跳一次目标应用。
-                        suppressClick = true
-                        // 到点那次已经跳过就不再重复（右半边）；左半边到点时不动作，这里也只是吞掉点击
-                        if (!longPressFired) onLongPressIdle?.invoke(downOnRight)
                     }
+                    // 长按到点那一下已经执行了功能（左＝浏览器，右＝复制链接），这里只收尾。
+                    longPressed = false
                 }
             }
             return true
@@ -2460,6 +2499,7 @@ internal object HookEngine {
 
         override fun onDetachedFromWindow() {
             removeCallbacks(longPressRunnable)
+            removeCallbacks(dragArmRunnable)
             super.onDetachedFromWindow()
         }
     }
