@@ -39,10 +39,16 @@
 
 ## 其他
 
-- **规则仓库**：[SoL01St/exlink-rules](https://github.com/SoL01St/exlink-rules) — 云仓库规则源文件（单份 `rules.json`，CC0），改完提 PR 即可
 - **复制直达黑名单**：拉进去的应用复制内容时不弹气泡、也不发通知；列表为空时不过滤任何应用
 - **免 root**：作用域与配置走 LSPosed 接口，不授权 root 也能用（授权 root 更好😄）
 - **备份与恢复**：全量备份、WebDAV 云备份、定时自动备份、按分组恢复
+
+## 仓库
+
+规则仓库：[SoL01St/exlink-rules](https://github.com/SoL01St/exlink-rules)
+
+本项目已上传 Lsposed 仓库，搜索：不用内置浏览器打开
+[Xposed-Modules-Repo/io.github.sol01st.nobrowser](https://github.com/Xposed-Modules-Repo/io.github.sol01st.nobrowser)
 
 ## 安装
 
