@@ -164,10 +164,6 @@ class RuleStore(context: Context) {
         ).commit()
     }
 
-    /** 用 root 的 am start 加速启动，默认关闭。 */
-    fun loadRootBoost(): Boolean =
-        RulesCodec.rootBoostOf(sp.getString(Constants.PREFS_KEY_RULES, null))
-
     /** 小窗打开的范围，默认「点击与复制」。 */
     fun loadSmallWindowMode(): SmallWindowMode =
         RulesCodec.smallWindowModeOf(sp.getString(Constants.PREFS_KEY_RULES, null))
@@ -187,25 +183,6 @@ class RuleStore(context: Context) {
                 RulesCodec.rootBoostOf(saved),
                 RulesCodec.copyBlocklistOf(saved),
                 mode.value,
-            ),
-        ).commit()
-    }
-
-    fun saveRootBoost(enabled: Boolean) {
-        val apps = load()
-        val saved = sp.getString(Constants.PREFS_KEY_RULES, null)
-        sp.edit().putString(
-            Constants.PREFS_KEY_RULES,
-            RulesCodec.encode(
-                apps,
-                UiPrefs.logging(app),
-                loadDispatch(),
-                RulesCodec.fixBrowserOf(saved),
-                RulesCodec.browserPkgOf(saved),
-                RulesCodec.rulesEnabledOf(saved),
-                enabled,
-                RulesCodec.copyBlocklistOf(saved),
-                RulesCodec.smallWindowModeOf(saved).value,
             ),
         ).commit()
     }

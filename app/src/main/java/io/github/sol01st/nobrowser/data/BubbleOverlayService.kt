@@ -879,7 +879,7 @@ class BubbleOverlayService : Service() {
         ) {
             record("fallback", "browser", targetPkg = null)
             dbg("target not installed -> browser")
-            openBrowser(openUrl, store.loadRootBoost(), small)
+            openBrowser(openUrl, small)
             return
         }
         val intent = if (rule != null) {
@@ -898,7 +898,7 @@ class BubbleOverlayService : Service() {
                     val launch = packageManager.getLaunchIntentForPackage(rule.target)
                     if (launch == null) {
                         record("fallback", "browser")
-                        openBrowser(openUrl, store.loadRootBoost(), small)
+                        openBrowser(openUrl, small)
                         return
                     }
                     launch
@@ -947,34 +947,17 @@ class BubbleOverlayService : Service() {
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        // 默认不碰 root：有悬浮窗权限就已经是后台启动的合法豁免项，
-        // 加上 system_server 侧 hook 会放行我们自己的后台启动，普通用户完全够用。
-        // 只有显式打开「用 root 加速」才走 am start，那时 su 授权框才可能出现。
-        // 小窗开启时不走 root：am start 带不了 launchBounds，会退回系统默认的窄小窗（内容被放大）。
-        val boost = store.loadRootBoost()
-        dbg("small=$small boost=$boost")
-        if (boost && small == null && startViaRoot(intent)) {
-            record("ok", "root")
-            return
-        }
+        // 不碰 root：悬浮窗权限本身就是后台启动的合法豁免项，system_server 侧还有放行 hook；
+        // 而 am start 带不了小窗几何（launchBounds），小窗会退回系统默认的窄尺寸、内容被放大。
+        // 这里原本挂着「用 root 加速」开关，开关已经从界面删掉，残留的两条 am start 分支一并清掉。
+        dbg("small=$small ${intent.dataString}")
 
         // 后台服务直接 startActivity 会被系统拦掉（logcat: Abort background activity starts from <uid>）。
-        // 正常解法是 system_server 侧的放行 hook（见 CopyDirectHook#installBackgroundStartGuard）；
-        // 这里先用 PendingIntent 发一次，它带着「可见窗口时允许启动」的声明，
-        // 系统的 ALLOW_IF_VISIBLE 判定对气泡这种可见悬浮窗通常放行。
+        // PendingIntent 带着「可见窗口时允许启动」的声明，系统的 ALLOW_IF_VISIBLE 判定
+        // 对气泡这种可见悬浮窗通常放行，这一条通道就够用。
         //
-        // 注意：不要再套一层自己的透明跳板 Activity 转发——跳板是 singleInstance 独立 task，
-        // 它 finish 掉会把刚拉起来的目标一起带走，表现就是「跳到一半又退回」，得不偿失。
-        // 有 root 就优先用 am start：HyperOS 对后台应用的 PendingIntent 有两种处理——
-        // 要么直接 CanceledException(-91)，要么「send 成功但 Activity 根本没起来」（得物就是后者），
-        // 后者在应用层无法察觉，只能靠一条可靠的通道。
-        val hasRoot = RootShell.hasRoot()
-        dbg("launch hasRoot=$hasRoot ${intent.dataString}")
-        if (hasRoot && small == null && startViaRoot(intent)) {
-            record("ok", "root")
-            dbg("launch via root")
-            return
-        }
+        // 注意：不要再套一层自己的透明跳板 Activity 转发——跳板 finish 掉会把刚拉起来的目标
+        // 一起带走，表现就是「跳到一半又退回」。跳板只在 PendingIntent 真的失败时兜底。
         // 首选：气泡自己用 PendingIntent 直接发目标。
         // options 里带着小窗几何和 android.pendingIntent.backgroundActivityAllowed=1，
         // 加上气泡本身就是可见悬浮窗、system_server 侧还有我们的后台启动放行 hook，
@@ -1012,7 +995,7 @@ class BubbleOverlayService : Service() {
             record("fallback", "browser", targetPkg = null)
             dbg("unresolved -> browser ${intent.dataString}")
             toast("目标应用不接受此链接，改用浏览器")
-            openBrowser(openUrl, boost, small)
+            openBrowser(openUrl, small)
             return
         }
         runCatching {
@@ -1022,9 +1005,8 @@ class BubbleOverlayService : Service() {
         }.onFailure {
             record("failed", "start")
             dbg("startActivity failed ${it.javaClass.simpleName}")
-            if (small == null && boost && startViaRoot(intent)) return
             toast("启动失败：" + it.javaClass.simpleName)
-            openBrowser(openUrl, boost, small)
+            openBrowser(openUrl, small)
         }
     }
 
@@ -1066,49 +1048,8 @@ class BubbleOverlayService : Service() {
         false
     }
 
-    /**
-     * 用 root 的 `am start` 拉起目标。
-     *
-     * 这是这一版的关键修复：气泡是后台服务，Android 10+ 不允许后台应用直接 startActivity，
-     * 目标 App 收不到就表现为「点了没反应」，之前只能靠浏览器兜底，看起来像规则不生效。
-     */
-    private fun startViaRoot(intent: Intent): Boolean {
-        if (!RootShell.hasRoot()) return false
-        val cmd = StringBuilder("am start --user 0")
-        when (intent.action) {
-            Intent.ACTION_SEND -> {
-                cmd.append(" -a android.intent.action.SEND -t 'text/plain'")
-                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-                if (!text.isNullOrBlank()) cmd.append(" --es android.intent.extra.TEXT ").append(quote(text))
-            }
-
-            else -> {
-                cmd.append(" -a android.intent.action.VIEW")
-                val data = intent.dataString
-                if (!data.isNullOrBlank()) cmd.append(" -d ").append(quote(data))
-            }
-        }
-        // 得物这类 http(s) 深链要求 CATEGORY_BROWSABLE，am start 不带 -c 会解析不到目标。
-        if (intent.categories?.contains(Intent.CATEGORY_BROWSABLE) == true) {
-            cmd.append(" -c android.intent.category.BROWSABLE")
-        }
-        val component = intent.component
-        val target = intent.`package`
-        if (component != null) {
-            cmd.append(" -n ").append(component.flattenToShortString())
-        } else if (!target.isNullOrBlank()) {
-            cmd.append(" -p ").append(target)
-        }
-        val out = RootShell.capture(cmd.toString()) ?: return false
-        val ok = out.contains("Starting:") || out.contains("Warning: Activity not started")
-        dbg("am start ok=$ok :: " + out.trim().take(160))
-        return ok
-    }
-
-    private fun quote(raw: String): String = "'" + raw.replace("'", "'\\''") + "'"
-
     /** 兜底：规则目标起不来时至少让用户看到浏览器打开了网页。 */
-    private fun openBrowser(url: String, boost: Boolean = false, small: android.os.Bundle? = null) {
+    private fun openBrowser(url: String, small: android.os.Bundle? = null) {
         val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         // 小窗：root 的 am start 带不了 launchBounds，会退回系统默认的窄小窗（内容放大）；
@@ -1118,7 +1059,6 @@ class BubbleOverlayService : Service() {
             runCatching { startActivity(intent, small) }
             return
         }
-        if (boost && startViaRoot(intent)) return
         runCatching { startActivity(intent) }
     }
 
