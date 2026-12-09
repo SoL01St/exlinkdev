@@ -975,6 +975,17 @@ class BubbleOverlayService : Service() {
             dbg("launch via root")
             return
         }
+        // 首选：气泡自己用 PendingIntent 直接发目标。
+        // options 里带着小窗几何和 android.pendingIntent.backgroundActivityAllowed=1，
+        // 加上气泡本身就是可见悬浮窗、system_server 侧还有我们的后台启动放行 hook，
+        // 这一步通常就能落地——全程不经过 ExLink 自己的 Activity，主界面不会被拉到前台。
+        // 以前这段排在跳板后面，等于从来没机会执行，所有复制跳转都得先让 ExLink 露脸。
+        if (pendingStart(intent, small)) {
+            record("ok", "pending")
+            dbg("launch via pendingIntent")
+            return
+        }
+
         // 没有 root：临时跳板先让自己处于前台，再启动目标。
         // HyperOS 的 wakepath 只在「调用方没有可见窗口」时才弹确认框，
         // 跳板在前台时它直接放行（百度网盘那条已经验证过）。
@@ -993,11 +1004,6 @@ class BubbleOverlayService : Service() {
             // 以前这里直接写 result=ok，启动失败时日志会骗人。
             record("queued", "forward")
             dbg("launch via forward")
-            return
-        }
-        if (pendingStart(intent)) {
-            record("ok", "pending")
-            dbg("launch via pendingIntent")
             return
         }
 
