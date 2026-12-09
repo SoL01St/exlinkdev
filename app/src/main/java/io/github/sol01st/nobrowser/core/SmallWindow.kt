@@ -41,8 +41,8 @@ object SmallWindow {
      */
     private const val PORTRAIT_X = 0.15f
 
-    /** 靠上：视觉顶 ≈ 12% 屏高，留出状态栏与系统胶囊栏。 */
-    private const val PORTRAIT_Y = 0.12f
+    /** 靠上：视觉顶 ≈ 11% 屏高，状态栏下方留一点余量。 */
+    private const val PORTRAIT_Y = 0.11f
 
     private const val LANDSCAPE_WIDTH = 1.0f
     private const val LANDSCAPE_HEIGHT = 0.737f
