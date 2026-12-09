@@ -1,5 +1,6 @@
 package io.github.sol01st.nobrowser.hook
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
@@ -1621,6 +1622,17 @@ internal object HookEngine {
 
     /** 长按多久后进入拖动；只有长按到点才会拖，不按不拖。 */
     private const val CHOOSER_LONG_PRESS_MS = 250L
+    /** 胶囊出现/消失的淡入淡出时长。 */
+    private const val CHOOSER_FADE_MS = 160L
+
+    /**
+     * 胶囊完全没人理会时停留多久自己消失。
+     *
+     * 超时的语义和点空白一样：放弃这次跳转（点没反应，需要用户再点一次）。
+     * 手指按住胶囊、拖动、以及短链展开后就地刷新都会重新计时。
+     */
+    private const val CHOOSER_AUTO_DISMISS_MS = 6000L
+
     /** 胶囊被取消（点外面/返回键）后多久检查容器是否还藏着，过了就放回来。 */
     private const val DISMISS_RESTORE_DELAY_MS = 350L
 
@@ -1943,6 +1955,53 @@ internal object HookEngine {
                 shadowColorValue = shadowColor
             }
 
+            // ── 进出场动画 + 自动消失 ────────────────────────────────────────────
+            // Dialog 自身的 windowAnimations 在 dismiss() 时经常来不及播（窗口先被移除），
+            // 所以进出场都自己用 alpha 动画，退出时等动画结束再真正 dismiss。
+            var leaving = false
+            var fadeOut: () -> Unit = {}
+            val autoDismiss = Runnable { fadeOut() }
+
+            /** 背景遮罩跟着一起淡，否则胶囊是渐变的、变暗却是一下子的事。 */
+            fun fadeDim(target: Float) {
+                val w = dialog.window ?: return
+                val from = runCatching { w.attributes.dimAmount }.getOrDefault(0f)
+                if (kotlin.math.abs(from - target) < 0.001f) return
+                ValueAnimator.ofFloat(from, target).apply {
+                    duration = CHOOSER_FADE_MS
+                    addUpdateListener { anim ->
+                        val v = anim.animatedValue as Float
+                        runCatching { dialog.window?.setDimAmount(v) }
+                    }
+                    start()
+                }
+            }
+
+            /** 重新开始 6 秒倒计时（按住、拖动、刷新结果都会调用它）。 */
+            fun armAutoDismiss() {
+                card.removeCallbacks(autoDismiss)
+                if (!leaving) card.postDelayed(autoDismiss, CHOOSER_AUTO_DISMISS_MS)
+            }
+
+            fadeOut = {
+                if (!leaving) {
+                    leaving = true
+                    card.removeCallbacks(autoDismiss)
+                    card.animate().cancel()
+                    card.animate()
+                        .alpha(0f)
+                        .setDuration(CHOOSER_FADE_MS)
+                        .withEndAction { runCatching { dialog.dismiss() } }
+                        .start()
+                    fadeDim(0f)
+                }
+            }
+
+            // 手指一按下就停表，抬起/取消再从头数 6 秒：正犹豫、正拖着胶囊时不会被收走。
+            card.onTouchHold = { down ->
+                if (down) card.removeCallbacks(autoDismiss) else armAutoDismiss()
+            }
+
             /** 胶囊的一半：圆角跟着高度走，只保留朝外两侧，按下时铺一层淡色。 */
             fun segmentIcon(
                 bitmap: android.graphics.Bitmap?,
@@ -1965,7 +2024,7 @@ internal object HookEngine {
                     setOnClickListener {
                         // 长按（含拖动）已经被父容器处理过，这一下不再算点击
                         if (card.consumeSuppressedClick()) return@setOnClickListener
-                        dialog.dismiss()
+                        fadeOut()
                         onClick()
                     }
                 }
@@ -2031,13 +2090,15 @@ internal object HookEngine {
                         externalSeg.contentDescription = label
                     }
                 }.onFailure { XLog.w("refresh capsule failed", it) }
+                // 短链刚展开完，用户还没来得及看清，倒计时从头算。
+                armAutoDismiss()
             }
             // 右半边的「这次就想用浏览器」出口：长按 250ms 后不动、直接松手。
             // 以前是挂在 icon 上的 OnLongClickListener（500ms），既跟拖动的 250ms 打架，
             // 按不到 500ms 还会被当成普通点击直接跳目标应用，所以收到父层统一判定。
             card.onLongPressIdle = { rightSide ->
                 if (rightSide) {
-                    runCatching { dialog.dismiss() }
+                    fadeOut()
                     // 长按右半边 = 「这次就用浏览器」：必须给原始 http 地址。
                     // 拿展开后的 meituanwaimai:// 之类交给 ACTION_VIEW，浏览器不认，
                     // 系统会把它转给唯一能处理的应用，看起来就像又打开了目标应用。
@@ -2076,7 +2137,8 @@ internal object HookEngine {
             // 宿主页面，Dialog 的 outside-touch 判定永远收不到 → 表现为点一下空白不消失、
             // 还要点第二下。清掉它变成模态窗口，空白处一按就关，顺手挡住误触宿主页面。
             win.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
-            win.attributes = win.attributes.apply { dimAmount = 0.10f }
+            // 遮罩从 0 开始，show 之后再淡到 0.10（下面 fadeDim），进出场才连贯。
+            win.attributes = win.attributes.apply { dimAmount = 0f }
 
             val bounds = activity.windowManager.currentWindowMetrics.bounds
             val bars = activity.window?.decorView?.rootWindowInsets
@@ -2112,9 +2174,13 @@ internal object HookEngine {
             val (ratioX, ratioY) = loadChooserRatio(activity)
             applyPos((ratioX * maxX).toInt(), (ratioY * maxY).toInt())
 
+            card.alpha = 0f
             dialog.show()
             activeChooser = dialog
             lastChooserShownAt = SystemClock.elapsedRealtime()
+            card.animate().alpha(1f).setDuration(CHOOSER_FADE_MS).start()
+            fadeDim(0.10f)
+            armAutoDismiss()
             dialog.setOnDismissListener {
                 if (activeChooser === dialog) activeChooser = null
                 // 用户没点任何一半（点胶囊外面、按返回键、Dialog 被系统收走）＝ 放弃这次跳转。
@@ -2186,6 +2252,9 @@ internal object HookEngine {
         var onDragStart: (() -> Unit)? = null
         var onDrag: ((Float, Float) -> Unit)? = null
         var onDragEnd: (() -> Unit)? = null
+
+        /** 手指按下/抬起（含取消）：胶囊自动消失的倒计时跟着暂停与恢复。 */
+        var onTouchHold: ((Boolean) -> Unit)? = null
 
         private val density = resources.displayMetrics.density
         private val shadowPadPx = (CHOOSER_SHADOW_DP * density + 0.5f).toInt()
@@ -2304,6 +2373,15 @@ internal object HookEngine {
             canvas.drawPath(capsulePath, shadowPaint)
             canvas.drawPath(capsulePath, bgPaint)
             if ((strokeColor ushr 24) != 0) canvas.drawPath(capsulePath, borderPaint)
+        }
+
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            // 在分发前就记下「手指在不在胶囊上」，被拦截后走 onTouchEvent 的那条路也覆盖到。
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> onTouchHold?.invoke(true)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onTouchHold?.invoke(false)
+            }
+            return super.dispatchTouchEvent(ev)
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
