@@ -19,7 +19,9 @@ import io.github.sol01st.nobrowser.hook.XLog
  * - 系统自己给微信 / Via 的小窗就是 Rect(285,617)-(1441,2467)：宽 100%、高 73.7%，
  *   缩放 0.7 后视觉 809 × 1295 —— 和微信小窗截图按像素量出来的 809 × 1297 对得上。
  *
- * 结论：宽度必须给满屏宽并溢出屏幕，缩放交给系统，内容才不会放大。
+ * 现在在那组实测数据上再放大一档（宽 1.05、高 0.78，视觉 73.5% × 54.6%），
+ * 用户嫌 73.7% 那版偏小。宽度允许大于 1.0 屏宽（右侧溢出），只是布局 dp 变宽；
+ * 千万别降到 1.0 以下，那会让 App 拿到半屏的 sw、界面整页重排放大。
  */
 object SmallWindow {
 
@@ -29,29 +31,34 @@ object SmallWindow {
     /** freeform。小米把它显示成系统小窗。 */
     private const val WINDOWING_MODE_FREEFORM = 5
 
-    private const val PORTRAIT_WIDTH = 1.0f
-    private const val PORTRAIT_HEIGHT = 0.737f
+    /**
+     * 尺寸比屏幕略大一点，视觉窗口从 70% 屏宽提到 73.5%：
+     * 视觉尺寸 = bounds × mFreeformScale(0.7)，所以想更大只能加 bounds。
+     *
+     * 宽度允许 > 1.0 —— bounds 右侧溢出屏幕时 App 拿到的是更宽的 dp 布局
+     * （内容排得下更多，元素本身视觉大小不变），不会再出现「按半屏重排放大」；
+     * 那件事只发生在 bounds 宽 < 整屏宽的时候。别降到 1.0 以下。
+     */
+    private const val PORTRAIT_WIDTH = 1.05f
+    private const val PORTRAIT_HEIGHT = 0.78f
 
     /**
-     * 水平居中。视觉位置 = bounds 左上角（不缩放），而视觉宽 = 屏宽 × 0.7，
-     * 所以居中的 left = 屏宽 × (1 - 0.7) / 2 = 屏宽 × 0.15。
-     *
-     * 注意 [PORTRAIT_WIDTH] 必须保持 1.0（整屏宽 + 右侧溢出），改小 App 会拿到
-     * 半屏的 sw，界面整页重排放大；位置只能靠这里平移，可动范围 0～0.3。
+     * 水平居中。视觉位置 = bounds 左上角（不缩放），视觉宽 = 屏宽 × 0.7 × 宽比，
+     * 所以居中的 left = 屏宽 × (1 - 0.7 × [PORTRAIT_WIDTH]) / 2。
      */
-    private const val PORTRAIT_X = 0.15f
+    private const val PORTRAIT_X = 0.1325f
 
     /** 靠上：视觉顶 ≈ 11% 屏高，状态栏下方留一点余量。 */
     private const val PORTRAIT_Y = 0.11f
 
-    private const val LANDSCAPE_WIDTH = 1.0f
-    private const val LANDSCAPE_HEIGHT = 0.737f
+    private const val LANDSCAPE_WIDTH = 1.05f
+    private const val LANDSCAPE_HEIGHT = 0.78f
 
-    /** 横屏同样水平居中：left = 屏宽 × 0.15。 */
-    private const val LANDSCAPE_X = 0.15f
+    /** 横屏同样水平居中：left = 屏宽 × (1 - 0.7 × 宽比) / 2 = 13.25%。 */
+    private const val LANDSCAPE_X = 0.1325f
 
-    /** 横屏高度本来就紧，垂直方向居中：top = 屏高 × (1 - 0.737 × 0.7) / 2 ≈ 0.242。 */
-    private const val LANDSCAPE_Y = 0.242f
+    /** 横屏高度本来就紧，垂直方向居中：top = 屏高 × (1 - 0.78 × 0.7) / 2 ≈ 0.227。 */
+    private const val LANDSCAPE_Y = 0.227f
 
     @Volatile
     private var bypassed = false
