@@ -16,7 +16,7 @@
   <img src="docs/screenshot-home.png" width="640" alt="界面" />
 </p>
 
-**点击链接默认接管：QQ、微信、QQ邮箱、百度贴吧、钉钉、TIM、闲鱼。其他应用在「应用」页点右下角 `+` 添加，需自行补规则。**
+**点击链接默认接管：QQ、微信、QQ邮箱、网易邮箱、百度贴吧、钉钉、TIM、闲鱼、酷安。其他应用在「应用」页点右下角 `+` 添加，需自行补规则。**
 
 **复制链接任意 app 触发，规则云仓库一键导入。**
 
@@ -35,10 +35,11 @@
 | 包名 | `io.github.sol01st.nobrowser` |
 | 运行环境 | Xiaomi HyperOS 4 · Android 17 |
 | 系统 | Android 13+（minSdk 33 / targetSdk 34） |
-| 界面 | [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) + [Miuix](https://github.com/compose-miuix-ui/miux) 0.9.5 玻璃材质 |
+| 界面 | [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) + [Miuix](https://github.com/compose-miuix-ui/miux) 0.9.5 |
 
 ## 其他
 
+- **规则仓库**：[SoL01St/exlink-rules](https://github.com/SoL01St/exlink-rules) — 云仓库规则源文件（单份 `rules.json`，CC0），改完提 PR 即可
 - **复制直达黑名单**：拉进去的应用复制内容时不弹气泡、也不发通知；列表为空时不过滤任何应用
 - **免 root**：作用域与配置走 LSPosed 接口，不授权 root 也能用（授权 root 更好😄）
 - **备份与恢复**：全量备份、WebDAV 云备份、定时自动备份、按分组恢复
