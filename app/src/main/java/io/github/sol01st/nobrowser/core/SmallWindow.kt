@@ -31,13 +31,27 @@ object SmallWindow {
 
     private const val PORTRAIT_WIDTH = 1.0f
     private const val PORTRAIT_HEIGHT = 0.737f
-    private const val PORTRAIT_X = 0.247f
-    private const val PORTRAIT_Y = 0.246f
+
+    /**
+     * 水平居中。视觉位置 = bounds 左上角（不缩放），而视觉宽 = 屏宽 × 0.7，
+     * 所以居中的 left = 屏宽 × (1 - 0.7) / 2 = 屏宽 × 0.15。
+     *
+     * 注意 [PORTRAIT_WIDTH] 必须保持 1.0（整屏宽 + 右侧溢出），改小 App 会拿到
+     * 半屏的 sw，界面整页重排放大；位置只能靠这里平移，可动范围 0～0.3。
+     */
+    private const val PORTRAIT_X = 0.15f
+
+    /** 靠上：视觉顶 ≈ 12% 屏高，留出状态栏与系统胶囊栏。 */
+    private const val PORTRAIT_Y = 0.12f
 
     private const val LANDSCAPE_WIDTH = 1.0f
     private const val LANDSCAPE_HEIGHT = 0.737f
-    private const val LANDSCAPE_X = 0.247f
-    private const val LANDSCAPE_Y = 0.246f
+
+    /** 横屏同样水平居中：left = 屏宽 × 0.15。 */
+    private const val LANDSCAPE_X = 0.15f
+
+    /** 横屏高度本来就紧，垂直方向居中：top = 屏高 × (1 - 0.737 × 0.7) / 2 ≈ 0.242。 */
+    private const val LANDSCAPE_Y = 0.242f
 
     @Volatile
     private var bypassed = false
