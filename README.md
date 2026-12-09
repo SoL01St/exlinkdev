@@ -43,13 +43,6 @@
 - **免 root**：作用域与配置走 LSPosed 接口，不授权 root 也能用（授权 root 更好😄）
 - **备份与恢复**：全量备份、WebDAV 云备份、定时自动备份、按分组恢复
 
-## 仓库
-
-规则仓库：[SoL01St/exlink-rules](https://github.com/SoL01St/exlink-rules)
-
-本项目已上传 Lsposed 仓库，搜索：不用内置浏览器打开
-[Xposed-Modules-Repo/io.github.sol01st.nobrowser](https://github.com/Xposed-Modules-Repo/io.github.sol01st.nobrowser)
-
 ## 安装
 
 1. 从 [Releases](https://github.com/SoL01St/exlinkdev/releases) 下载 APK 安装
@@ -61,6 +54,13 @@
 - 剪贴板规则与模板思路：[1812z/HyperCopy](https://github.com/1812z/HyperCopy)
 - 模块框架：[libxposed/api](https://github.com/libxposed/api)
 - 界面组件：[compose-miuix-ui/miux](https://github.com/compose-miuix-ui/miux)
+
+## 仓库
+
+规则仓库：[SoL01St/exlink-rules](https://github.com/SoL01St/exlink-rules)
+
+本项目已上传 Lsposed 仓库，搜索：不用内置浏览器打开
+[Xposed-Modules-Repo/io.github.sol01st.nobrowser](https://github.com/Xposed-Modules-Repo/io.github.sol01st.nobrowser)
 
 ## License
 
