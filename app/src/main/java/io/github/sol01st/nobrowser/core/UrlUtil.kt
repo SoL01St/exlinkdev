@@ -508,7 +508,7 @@ object UrlUtil {
      *
      * 这是**阻塞网络调用**，只能放在后台线程；失败或超时就返回原链接，绝不抛异常。
      */
-    fun followRedirects(url: String, maxHops: Int = 5, timeoutMs: Int = 3000): String {
+    fun followRedirects(url: String, maxHops: Int = 3, timeoutMs: Int = 1200): String {
         if (!url.startsWith("http", ignoreCase = true)) return url
         var current = url
         var hops = 0
@@ -541,18 +541,27 @@ object UrlUtil {
                     // 必须循环读到 EOF 或读满缓冲：BufferedReader.read(char[]) 一次只返回
                     // 底层 read 解出来的那点字符（淘宝 m.tb.cn 实测只有 655 个），
                     // 而 `var url = '…goofish…'` 出现在 1300 字符之后，只读一次永远抓不到。
-                    val body = runCatching {
+                    // 边读边解析：正文里那句 `var url = '…'`（或 meta refresh）一出现就停，
+                    // 剩下的正文不用再下载。m.tb.cn 的标记在 1300 字符之后，正常读到那里只要
+                    // 几十毫秒；以前非读满 8KB 才解析，等于白等一大截网络。上限仍是 8KB。
+                    var body = ""
+                    runCatching {
                         conn.inputStream.bufferedReader().use { r ->
-                            val buf = CharArray(8192)
-                            var total = 0
-                            while (total < buf.size) {
-                                val n = r.read(buf, total, buf.size - total)
+                            val buf = CharArray(1024)
+                            val sb = StringBuilder(8192)
+                            var scanned = 0
+                            while (sb.length < 8192) {
+                                val n = r.read(buf)
                                 if (n <= 0) break
-                                total += n
+                                sb.append(buf, 0, n)
+                                if (sb.length - scanned >= 512) {
+                                    scanned = sb.length
+                                    if (parseHtmlRedirect(sb.toString()) != null) break
+                                }
                             }
-                            if (total > 0) String(buf, 0, total) else ""
+                            body = sb.toString()
                         }
-                    }.getOrDefault("")
+                    }
                     next = parseHtmlRedirect(body)
                 }
                 if (next == null || !next.startsWith("http", ignoreCase = true) || next == current) {

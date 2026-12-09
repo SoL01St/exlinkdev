@@ -35,6 +35,7 @@ import io.github.sol01st.nobrowser.core.DefaultRules
 import io.github.sol01st.nobrowser.core.DispatchRule
 import io.github.sol01st.nobrowser.core.EmbedPage
 import io.github.sol01st.nobrowser.core.LinkRule
+import io.github.sol01st.nobrowser.core.RedirectCache
 import io.github.sol01st.nobrowser.core.RulesCodec
 import io.github.sol01st.nobrowser.core.SmallWindow
 import io.github.sol01st.nobrowser.core.SmallWindowMode
@@ -100,6 +101,20 @@ internal object HookEngine {
 
     /** 目标应用名缓存，省掉每次弹胶囊都查一次 PackageManager。 */
     private val chooserLabelCache = HashMap<String, String>()
+
+    /**
+     * 连点去重：`activityHash|url` -> 上次处理时刻。
+     *
+     * 微信里同一条链接会被它自己反复 startActivity（实测一次点击链路能拦到 9 次），
+     * 每次都会重新起线程展开、重新弹胶囊，用户看到的就是胶囊闪来闪去。
+     * 只在「胶囊还在显示」时去重，避免真的没弹出来时把点击吞掉。
+     */
+    private val recentClicks = java.util.WeakHashMap<String, Long>()
+
+    private val clickLock = Any()
+
+    /** 同一条链接在这个时间内重复触发，只处理第一次。 */
+    private const val CLICK_DEDUPE_MS = 1500L
 
     private fun d(msg: String) {
         if (!loggingEnabled) return
@@ -647,36 +662,30 @@ internal object HookEngine {
 
         // 短链（得物 dw4.co、淘宝 e.tb.cn 这类）必须先展开再匹配、再填模板；
         // 展开是网络调用，不能占主线程。
+        val openInsideAction: () -> Unit = {
+            restoreContainer(activity)
+            synchronized(containerLock) { passthroughUrls[activity] = normalized }
+            web.loadUrl(rawUrl)
+        }
         if (hit != null && hit.resolve302) {
-            Thread {
-                val expanded = UrlUtil.followRedirects(openUrl)
-                var rule = hit
-                if (expanded != openUrl && hit.redistribute) {
-                    val other = UrlUtil.matchDispatch(expanded, dispatchRules, DispatchRule.FROM_CLICK)
-                    if (other != null && other !== hit) rule = other
-                }
-                val resolved = UrlUtil.expandDispatch(expanded, rule).ifBlank { expanded }
-                i("webview 302 $openUrl -> $expanded -> $resolved")
-                activity.runOnUiThread {
-                    if (activity.isFinishing || activity.isDestroyed) {
-                        openExternalDetached(activity, expanded)
-                        return@runOnUiThread
-                    }
-                    deliver(
-                        activity = activity,
-                        app = app,
-                        origin = activity.intent ?: Intent(),
-                        url = resolved,
-                        browserUrl = expanded,
-                        destination = rule,
-                        openInside = {
-                            restoreContainer(activity)
-                            synchronized(containerLock) { passthroughUrls[activity] = normalized }
-                            web.loadUrl(rawUrl)
-                        },
-                    )
-                }
-            }.start()
+            val cached = RedirectCache.get(openUrl)
+            if (cached != null) {
+                val rule = rematchDispatch(cached, hit)
+                val resolved = UrlUtil.expandDispatch(cached, rule).ifBlank { cached }
+                i("webview 302-cache $openUrl -> $cached rule=${rule.name}")
+                deliver(activity, app, activity.intent ?: Intent(), resolved, cached, rule, openInside = openInsideAction)
+                return true
+            }
+            // 没缓存：先弹胶囊，展开完就地刷新（详细原因见 expandInBackground）
+            val seed = UrlUtil.expandDispatch(openUrl, hit).ifBlank { openUrl }
+            val refresh = if (app.askEachTime) {
+                deliver(activity, app, activity.intent ?: Intent(), seed, openUrl, hit, openInside = openInsideAction)
+            } else {
+                null
+            }
+            expandInBackground(activity, openUrl, hit, refresh) { rule, resolved, expanded ->
+                deliver(activity, app, activity.intent ?: Intent(), resolved, expanded, rule, openInside = openInsideAction)
+            }
             return true
         }
 
@@ -1003,6 +1012,22 @@ internal object HookEngine {
         // 设成 alpha=0 且再也没有恢复路径——表现就是贴吧那种「页面一片空白」。
         // 需要隐藏的场景只有 WebView 通道（先起来容器、再从 loadUrl 拦），那里自己 hide。
         i("intercept pkg=$pkg caller=$caller target=$target url=$openUrl")
+        // 微信这类宿主会把同一次点击反复触发（实测同一个 m.tb.cn 在 25 秒内被拦到 9 次），
+        // 每次都要重新起线程展开、重新弹胶囊，用户看到的就是胶囊闪来闪去。
+        // 只要胶囊还挂在屏幕上，同一条链接 1.5 秒内只处理第一次；其余请求照样吞掉
+        // （不能放行，胶囊一关用户就以为点了没反应）。
+        val clickKey = System.identityHashCode(activity).toString() + "|" + openUrl
+        val clickNow = SystemClock.elapsedRealtime()
+        val clickLast = synchronized(clickLock) {
+            val last = recentClicks[clickKey]
+            recentClicks[clickKey] = clickNow
+            recentClicks.entries.removeAll { clickNow - it.value > CLICK_DEDUPE_MS * 4 }
+            last
+        }
+        if (clickLast != null && clickNow - clickLast < CLICK_DEDUPE_MS && activeChooser?.isShowing == true) {
+            i("skip(dup-click) pkg=$pkg url=$openUrl gap=${clickNow - clickLast}")
+            return null
+        }
         // 转发壳当宿主会让胶囊消失：换成真实页面
         val host = resolveHost(activity, caller)
         if (hostIsShell(host)) {
@@ -1020,30 +1045,24 @@ internal object HookEngine {
         }
 
         // 短链展开是网络调用，必须离开主线程；展开完可能命中另一条规则，所以再匹配一次。
+        // 先看缓存：同一条分享会被连点（微信实测一次点击链路能拦到 9 次），
+        // 第二次起直接拿上次结果，不联网、不等待，图标也不会在淘宝 / 闲鱼之间跳。
         if (hit != null && hit.resolve302) {
-            Thread {
-                val expanded = UrlUtil.followRedirects(openUrl)
-                var rule = hit
-                // 展开后重新匹配：短链本身看不出目标（m.tb.cn 既可能是淘宝商品，也可能是闲鱼分享），
-                // 必须拿**展开后的真实地址**去匹配。以前是拿旧规则套出来的模板结果去匹配，
-                // 命中闲鱼规则时地址已经是 taobao://…h5Url=<编码后的闲鱼地址>，提取正则再也匹配不上。
-                if (expanded != openUrl && hit.redistribute) {
-                    val other = UrlUtil.matchDispatch(expanded, dispatchRules, DispatchRule.FROM_CLICK)
-                    if (other != null && other !== hit) rule = other
-                }
-                // 捕获组取不到时 expandDispatch 返回空串，这里回退到展开后的地址：
-                // 拿「spuId=」这种残废模板去启动，目标应用只会自己再跳一次浏览器。
-                val finalUrl = UrlUtil.expandDispatch(expanded, rule).ifBlank { expanded }
-                val target = rule
-                activity.runOnUiThread {
-                    if (activity.isFinishing || activity.isDestroyed) {
-                        // 展开要联网，慢的时候宿主可能已经退出；链接不能就这么丢掉
-                        openExternalDetached(activity, expanded)
-                        return@runOnUiThread
-                    }
-                    deliver(host, app, intent, finalUrl, expanded, target)
-                }
-            }.start()
+            val cached = RedirectCache.get(openUrl)
+            if (cached != null) {
+                val rule = rematchDispatch(cached, hit)
+                val finalUrl = UrlUtil.expandDispatch(cached, rule).ifBlank { cached }
+                i("dispatch 302-cache pkg=$pkg rule=${rule.name} url=$cached")
+                deliver(host, app, intent, finalUrl, cached, rule)
+                return null
+            }
+            // 没缓存：先按命中规则弹胶囊（0 延迟），展开完就地刷新这一颗。
+            // 以前是「等展开完再弹」，用户盯着空白的加载页等网络，慢的时候一秒以上。
+            val seedUrl = UrlUtil.expandDispatch(openUrl, hit).ifBlank { openUrl }
+            val refresh = if (app.askEachTime) deliver(host, app, intent, seedUrl, openUrl, hit) else null
+            expandInBackground(activity, openUrl, hit, refresh) { rule, resolvedUrl, expanded ->
+                deliver(host, app, intent, resolvedUrl, expanded, rule)
+            }
             return null
         }
 
@@ -1081,7 +1100,7 @@ internal object HookEngine {
         destination: DispatchRule?,
         /** WebView 通道（网易邮箱那类拿不到 Intent 地址的宿主）才传，用于「应用内打开」放行。 */
         openInside: (() -> Unit)? = null,
-    ) {
+    ): ((DispatchRule?, String) -> Unit)? {
         // 宿主不一定在 UI 线程发起 startActivity：QQ 的 WebAccelerator 就整条跑在
         // thread_light_* 线程池里。胶囊是 Dialog、失败提示是 Toast，构造/显示都要求线程
         // 已经有 Looper，否则直接抛 "Can't create handler inside thread ... that has not
@@ -1098,7 +1117,7 @@ internal object HookEngine {
                 }
                 deliver(activity, app, origin, url, browserUrl, destination, openInside)
             }
-            return
+            return null
         }
         // 关闭「每次询问」时原来不探测：微信/QQ 的客户端专用页直接丢给浏览器。这里补最小路径，
         // 先按原出口走，探到客户端专用再把用户拉回应用内。
@@ -1113,9 +1132,9 @@ internal object HookEngine {
                 runCatching { back() }
             }
         }
-        when {
+        return when {
             app.askEachTime -> {
-                showChooser(activity, origin, url, browserUrl, destination, openInside)
+                val handle = showChooser(activity, origin, url, browserUrl, destination, openInside)
                 // 客户端专用页（微信网页授权、QQ 钱包这类）：先弹胶囊，不阻塞点击；
                 // 后台探到「浏览器打不开」就把胶囊关掉、原样放行，用户看到的是胶囊闪一下。
                 EmbedPage.probeAsync(activity.packageName, url) {
@@ -1133,11 +1152,67 @@ internal object HookEngine {
                         }.onFailure { XLog.w("reopen client-only failed", it) }
                     }
                 }
+                handle
             }
 
-            destination != null -> openByRule(activity, url, browserUrl, destination)
-            else -> openExternal(activity, browserUrl)
+            destination != null -> {
+                openByRule(activity, url, browserUrl, destination)
+                null
+            }
+
+            else -> {
+                openExternal(activity, browserUrl)
+                null
+            }
         }
+    }
+
+    /**
+     * 短链后台展开：展开 → 重新匹配 → 回填缓存 → 回主线程刷新已经弹出的胶囊。
+     *
+     * [refresh] 是 [showChooser] / [deliver] 返回的句柄。它非空说明胶囊已经在屏幕上，
+     * 这里只就地换右半边的图标和跳转目标，绝不再弹第二颗——那正是以前
+     * 「先弹淘宝、过一会又弹闲鱼」的来源。
+     */
+    private fun expandInBackground(
+        activity: Activity,
+        openUrl: String,
+        hit: DispatchRule,
+        refresh: ((DispatchRule?, String) -> Unit)?,
+        onUnrefreshed: (rule: DispatchRule, url: String, browserUrl: String) -> Unit,
+    ) {
+        Thread {
+            val expanded = runCatching { UrlUtil.followRedirects(openUrl) }.getOrDefault(openUrl)
+            if (expanded == openUrl) {
+                // 展开失败（超时 / 页面里没有跳转脚本）：胶囊已经按原规则弹出来了，不再动它
+                i("302 miss $openUrl")
+                return@Thread
+            }
+            RedirectCache.put(openUrl, expanded)
+            val rule = rematchDispatch(expanded, hit)
+            val resolved = UrlUtil.expandDispatch(expanded, rule).ifBlank { expanded }
+            i("302 $openUrl -> $expanded rule=${rule.name} switched=${rule !== hit}")
+            activity.runOnUiThread {
+                when {
+                    activity.isFinishing || activity.isDestroyed -> openExternalDetached(activity, expanded)
+                    refresh != null -> refresh(rule, resolved)
+                    else -> onUnrefreshed(rule, resolved, expanded)
+                }
+            }
+        }.start()
+    }
+
+    /**
+     * 展开后重新匹配：短链本身看不出目标（m.tb.cn 既可能是淘宝商品，也可能是闲鱼分享），
+     * 必须拿**展开后的真实地址**去匹配。以前是拿旧规则套出来的模板结果去匹配，
+     * 命中闲鱼规则时地址已经是 taobao://…h5Url=<编码后的闲鱼地址>，提取正则再也匹配不上。
+     *
+     * 只有标了 redistribute 的规则才允许换目标，普通规则不会被别的条目抢走。
+     */
+    private fun rematchDispatch(expanded: String, hit: DispatchRule): DispatchRule {
+        if (!hit.redistribute || !rulesEnabled) return hit
+        val other = UrlUtil.matchDispatch(expanded, dispatchRules, DispatchRule.FROM_CLICK)
+        return if (other != null && other !== hit) other else hit
     }
 
     /**
@@ -1777,13 +1852,13 @@ internal object HookEngine {
         destination: DispatchRule? = null,
         /** WebView 通道专用：左半边「应用内打开」= 放行这次加载，而不是重开那个空 Intent。 */
         openInside: (() -> Unit)? = null,
-    ) {
+    ): ((DispatchRule?, String) -> Unit)? {
         if (activity.isFinishing || activity.isDestroyed) {
             // 宿主页面已经没了：胶囊弹不出来，至少把链接交给浏览器，别吞掉
             openExternalDetached(activity, browserUrl)
-            return
+            return null
         }
-        runCatching {
+        return runCatching {
             val dark = (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES
             val density = activity.resources.displayMetrics.density
@@ -1797,6 +1872,12 @@ internal object HookEngine {
             val dividerColor = if (dark) 0x1FFFFFFF else 0x12000000
 
             val iconPx = dp(CHOOSER_ICON_DP)
+
+            // 短链（m.tb.cn 这类）先按命中规则弹胶囊、后台再展开：展开完命中更具体的
+            // 规则（闲鱼）时就地换图标和跳转目标，不再重弹一颗。下面两个变量就是
+            // 右半边唯一的真相来源，刷新句柄只改它们。
+            var resolvedUrl = url
+            var resolvedDest = destination
 
             // 把任意 Drawable（含 AdaptiveIcon）压成固定尺寸位图，ImageView 用 CENTER 就不会被放大
             fun rasterize(source: Drawable): android.graphics.Bitmap {
@@ -1925,8 +2006,31 @@ internal object HookEngine {
             }
             val externalSeg = segmentIcon(externalIconBmp, false, externalLabel) {
                 // 这条链接没命中去向规则时才走到右边：此时 url 与 browserUrl 一般是同一个。
-                if (destination != null) openByRule(activity, url, browserUrl, destination)
+                val current = resolvedDest
+                if (current != null) openByRule(activity, resolvedUrl, browserUrl, current)
                 else openExternal(activity, browserUrl)
+            }
+
+            /**
+             * 短链展开完成后由 [expandInBackground] 回调，把已弹出的胶囊就地刷新。
+             *
+             * 只换图标和地址，不 dismiss 重弹：用户看到的还是同一颗胶囊，
+             * 「淘宝 → 闲鱼」最多一次静默替换，不会整体闪一下。
+             */
+            val refreshCapsule: (DispatchRule?, String) -> Unit = { rule, newUrl ->
+                resolvedDest = rule
+                resolvedUrl = newUrl
+                runCatching {
+                    val pkg = rule?.target?.takeIf { it.isNotBlank() }
+                    val label = pkg?.let { cachedLabel(it) } ?: "浏览器打开"
+                    val bitmap = pkg?.let { target ->
+                        cachedIcon(target) { activity.packageManager.getApplicationIcon(target) }
+                    }
+                    activity.runOnUiThread {
+                        if (bitmap != null) externalSeg.setImageBitmap(bitmap)
+                        externalSeg.contentDescription = label
+                    }
+                }.onFailure { XLog.w("refresh capsule failed", it) }
             }
             // 右半边的「这次就想用浏览器」出口：长按 250ms 后不动、直接松手。
             // 以前是挂在 icon 上的 OnLongClickListener（500ms），既跟拖动的 250ms 打架，
@@ -1965,7 +2069,7 @@ internal object HookEngine {
             dialog.setContentView(card)
             dialog.setCanceledOnTouchOutside(true)
 
-            val win = dialog.window ?: return@runCatching
+            val win = dialog.window ?: return@runCatching null
             win.setBackgroundDrawableResource(android.R.color.transparent)
             win.setGravity(Gravity.TOP or Gravity.START)
             // 窗口只有胶囊那么大：默认带 FLAG_NOT_TOUCH_MODAL，点「空白处」的事件会直接落到
@@ -2054,6 +2158,8 @@ internal object HookEngine {
                 val ry = if (maxY > 0) y.toFloat() / maxY else DEFAULT_CHOOSER_RATIO.second
                 saveChooserRatio(activity, rx, ry)
             }
+
+            refreshCapsule
         }.onFailure {
             // release 包里 Log 被 R8 的 assumenosideeffects 删掉了，只能靠 Toast 暴露
             runCatching {
@@ -2063,7 +2169,7 @@ internal object HookEngine {
                     android.widget.Toast.LENGTH_LONG,
                 ).show()
             }
-        }
+        }.getOrNull()
     }
 
     /**
