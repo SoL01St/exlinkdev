@@ -1,6 +1,6 @@
 id=io.github.sol01st.nobrowser
 name=不用内置浏览器打开
-version=5.0.9
-versionCode=41
+version=5.1.0
+versionCode=42
 author=大肥鱼
 description=点击和复制链接可选择系统浏览器打开或直达跳转目标应用
