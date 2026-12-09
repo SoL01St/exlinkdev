@@ -77,6 +77,7 @@ fun AppsScreen(
     apps: List<TargetApp>,
     installed: List<InstalledApps.Item>,
     defaultPkgs: Set<String>,
+    defaultOrder: List<String>,
     installedLoaded: Boolean,
     listState: LazyListState,
     barState: TopAppBarState,
@@ -104,6 +105,14 @@ fun AppsScreen(
         else -> 0
     }
 
+    /**
+     * 内置应用的默认顺序（qq、微信、酷安、闲鱼、钉钉、TIM、贴吧、QQ邮箱、网易邮箱）。
+     * 同一分组内按它排，用户自己添加的应用排在它们后面、组内按名称排。
+     */
+    val orderIndex = remember(defaultOrder) {
+        defaultOrder.withIndex().associate { it.value to it.index }
+    }
+
     // 内置应用始终显示；用户添加的应用即使关闭接管也保留
     val visible = apps.filter { it.packageName in defaultPkgs || it.enabled || it.addedByUser }
 
@@ -120,7 +129,14 @@ fun AppsScreen(
     val sorted = remember(apps, installed, customOrder) {
         val defaultSorted = visible.sortedWith { a, b ->
             val d = rankOf(a) - rankOf(b)
-            if (d != 0) d else collator.compare(labelOf(a), labelOf(b))
+            if (d != 0) {
+                d
+            } else {
+                // 同组内先按内置应用的既定顺序；用户自己加的应用（不在表里）排在后面按名称
+                val ia = orderIndex[a.packageName] ?: Int.MAX_VALUE
+                val ib = orderIndex[b.packageName] ?: Int.MAX_VALUE
+                if (ia != ib) ia.compareTo(ib) else collator.compare(labelOf(a), labelOf(b))
+            }
         }
         if (customOrder.isEmpty()) {
             defaultSorted

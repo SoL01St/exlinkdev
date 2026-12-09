@@ -38,13 +38,17 @@ class RuleStore(context: Context) {
     private val DEFAULT_ORDER = listOf(
         "com.tencent.mobileqq",
         "com.tencent.mm",
-        "com.tencent.androidqqmail",
-        "com.netease.mobimail",
-        "com.baidu.tieba",
+        "com.coolapk.market",
+        "com.taobao.idlefish",
         "com.alibaba.android.rimet",
         "com.tencent.tim",
-        "com.taobao.idlefish",
+        "com.baidu.tieba",
+        "com.tencent.androidqqmail",
+        "com.netease.mobimail",
     )
+
+    /** 内置应用的默认展示顺序；应用页在「已安装 / 未安装」分组内按这个顺序排。 */
+    fun defaultOrder(): List<String> = DEFAULT_ORDER
 
     fun defaultApps(): List<TargetApp> {
         val all = RulesCodec.decode(DefaultRules.JSON).filter { it.frequent }

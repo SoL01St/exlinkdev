@@ -540,6 +540,7 @@ fun AppRoot() {
                                 apps = apps,
                                 installed = installed,
                                 defaultPkgs = remember { store.defaultApps().map { it.packageName }.toSet() },
+                                defaultOrder = remember { store.defaultOrder() },
                                 installedLoaded = installedLoaded,
                                 listState = appsListState,
                                 barState = appsBarState,
