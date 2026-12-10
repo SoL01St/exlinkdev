@@ -116,18 +116,26 @@ object SmallWindow {
             size.x = context.resources.displayMetrics.widthPixels
             size.y = context.resources.displayMetrics.heightPixels
         }
-        val w = size.x
-        val h = size.y
-        if (w <= 0 || h <= 0) return@runCatching null
-        val portrait = h >= w
+        rectFor(size.x, size.y)
+    }.getOrNull()
+
+    /**
+     * 纯几何：给定屏幕像素宽高，算出目标 bounds。
+     *
+     * system_server 侧的 FreeformNormalizer 也调这个函数，保证「我们传给系统的 bounds」
+     * 和「事后校正用的 bounds」永远是同一组数字，改比例不需要改两处。
+     */
+    fun rectFor(width: Int, height: Int): Rect? {
+        if (width <= 0 || height <= 0) return null
+        val portrait = height >= width
         val widthRatio = if (portrait) PORTRAIT_WIDTH else LANDSCAPE_WIDTH
         val heightRatio = if (portrait) PORTRAIT_HEIGHT else LANDSCAPE_HEIGHT
         val xRatio = if (portrait) PORTRAIT_X else LANDSCAPE_X
         val yRatio = if (portrait) PORTRAIT_Y else LANDSCAPE_Y
-        val left = (w * xRatio).toInt()
-        val top = (h * yRatio).toInt()
-        val pw = (w * widthRatio).toInt().coerceAtLeast(100)
-        val ph = (h * heightRatio).toInt().coerceAtLeast(100)
-        Rect(left, top, left + pw, top + ph)
-    }.getOrNull()
+        val left = (width * xRatio).toInt()
+        val top = (height * yRatio).toInt()
+        val pw = (width * widthRatio).toInt().coerceAtLeast(100)
+        val ph = (height * heightRatio).toInt().coerceAtLeast(100)
+        return Rect(left, top, left + pw, top + ph)
+    }
 }
