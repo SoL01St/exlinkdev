@@ -1539,6 +1539,17 @@ private fun DispatchEditScreen(
                         )
                     },
                 )
+                GroupDivider()
+                BasicComponent(
+                    title = "跳转前清空系统剪贴板",
+                    summary = "仅复制直达命中此规则时生效，避免跳转后二次弹窗询问；清空失败则取消跳转",
+                    endActions = {
+                        Switch(
+                            checked = rule.clearClipboardBeforeJump,
+                            onCheckedChange = { rule = rule.copy(clearClipboardBeforeJump = it) },
+                        )
+                    },
+                )
             }
 
             SmallTitle("保存前自检")

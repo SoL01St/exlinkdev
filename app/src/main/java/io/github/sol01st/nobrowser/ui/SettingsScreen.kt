@@ -125,7 +125,7 @@ fun SettingsScreen(
                 GroupCard {
                     BasicComponent(
                         title = "通知",
-                        summary = "复制气泡的通知样式",
+                        summary = "复制直达通知样式",
                         endActions = { NxbArrow() },
                         onClick = onOpenNotice,
                     )

@@ -175,6 +175,8 @@ data class DispatchRule(
      * 老配置里没有这个字段，缺省 false。
      */
     var pinned: Boolean = false,
+    /** 从复制气泡跳转时，启动目标前清空系统剪贴板。缺省关闭，兼容旧规则。 */
+    var clearClipboardBeforeJump: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("name", name)
@@ -191,6 +193,7 @@ data class DispatchRule(
         put("source", source)
         put("enabled", enabled)
         put("pinned", pinned)
+        put("clearClipboardBeforeJump", clearClipboardBeforeJump)
     }
 
     companion object {
@@ -266,6 +269,7 @@ data class DispatchRule(
                 source = o.optString("source").takeIf { it.isNotBlank() } ?: FROM_BOTH,
                 enabled = o.optBoolean("enabled", true),
                 pinned = o.optBoolean("pinned", false),
+                clearClipboardBeforeJump = o.optBoolean("clearClipboardBeforeJump", false),
             )
         }
     }

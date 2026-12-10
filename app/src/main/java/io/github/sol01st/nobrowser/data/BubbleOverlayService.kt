@@ -31,6 +31,7 @@ import io.github.sol01st.nobrowser.core.Constants
 import io.github.sol01st.nobrowser.core.DispatchRule
 import io.github.sol01st.nobrowser.core.SmallWindow
 import io.github.sol01st.nobrowser.core.UrlUtil
+import io.github.sol01st.nobrowser.hook.CopyDirectHook
 
 /**
  * 自绘的「打开 XX」悬浮气泡（不走系统 cue、自己绘制 UI 的方案）。
@@ -864,6 +865,15 @@ class BubbleOverlayService : Service() {
 
     /** 真正的起步；[openUrl] 可能是短链展开后的地址。 */
     private fun doLaunch(pkg: String, text: String, openUrl: String, rule: DispatchRule?) {
+        // 仅当命中规则显式启用时，才请求 system_server 清空剪贴板并读回确认；失败则取消启动。
+        if (rule?.clearClipboardBeforeJump == true) {
+            val cleared = CopyDirectHook.clearClipboardViaSystem(this)
+            dbg("system clipboard clear before Taobao: $cleared")
+            if (!cleared) {
+                logDirect(rule.target, rule, rule.action, openUrl, "clipboard_clear_failed", "cancelled")
+                return
+            }
+        }
         val store = RuleStore(this)
         // 小窗几何（设置页「使用小窗打开」关掉时为 null）：目标应用、跳板、浏览器兜底共用一份
         val small = SmallWindow.bundle(this, store.loadSmallWindowMode().forCopy)
