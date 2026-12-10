@@ -677,14 +677,9 @@ internal object HookEngine {
                 deliver(activity, app, activity.intent ?: Intent(), resolved, cached, rule, openInside = openInsideAction)
                 return true
             }
-            // 没缓存：先弹胶囊，展开完就地刷新（详细原因见 expandInBackground）
-            val seed = UrlUtil.expandDispatch(openUrl, hit).ifBlank { openUrl }
-            val refresh = if (app.askEachTime) {
-                deliver(activity, app, activity.intent ?: Intent(), seed, openUrl, hit, openInside = openInsideAction)
-            } else {
-                null
-            }
-            expandInBackground(activity, openUrl, hit, refresh) { rule, resolved, expanded ->
+            // 未命中缓存时先展开短链，确认最终目标后再显示胶囊并允许启动。
+            // 避免初始泛域名规则（如 m.tb.cn -> 淘宝）在识别期间造成误导或触发宿主确认弹窗。
+            expandInBackground(activity, openUrl, hit, null) { rule, resolved, expanded ->
                 deliver(activity, app, activity.intent ?: Intent(), resolved, expanded, rule, openInside = openInsideAction)
             }
             return true
@@ -1057,11 +1052,11 @@ internal object HookEngine {
                 deliver(host, app, intent, finalUrl, cached, rule)
                 return null
             }
-            // 没缓存：先按命中规则弹胶囊（0 延迟），展开完就地刷新这一颗。
-            // 以前是「等展开完再弹」，用户盯着空白的加载页等网络，慢的时候一秒以上。
-            val seedUrl = UrlUtil.expandDispatch(openUrl, hit).ifBlank { openUrl }
-            val refresh = if (app.askEachTime) deliver(host, app, intent, seedUrl, openUrl, hit) else null
-            expandInBackground(activity, openUrl, hit, refresh) { rule, resolvedUrl, expanded ->
+            // 未命中缓存时先展开短链，确认最终目标后再显示胶囊并允许启动。
+            // 解析期间不启动初始匹配目标，避免 m.tb.cn 暂时指向淘宝并触发 QQ 等宿主确认。
+            // QQ 的 Delegation 壳会在短链展开期间 finish；后台回调必须以 resolveHost 得到的
+            // 稳定页面为锚点，否则会走 openExternalDetached，绕过胶囊直接启动闲鱼并触发 QQ 确认。
+            expandInBackground(host, openUrl, hit, null) { rule, resolvedUrl, expanded ->
                 deliver(host, app, intent, resolvedUrl, expanded, rule)
             }
             return null
@@ -1186,8 +1181,17 @@ internal object HookEngine {
         Thread {
             val expanded = runCatching { UrlUtil.followRedirects(openUrl) }.getOrDefault(openUrl)
             if (expanded == openUrl) {
-                // 展开失败（超时 / 页面里没有跳转脚本）：胶囊已经按原规则弹出来了，不再动它
-                i("302 miss $openUrl")
+                // 展开失败（超时 / 页面里没有跳转脚本）：按初始规则回退，避免吞掉用户点击。
+                i("302 miss $openUrl fallback=${hit.name}")
+                activity.runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) {
+                        openExternalDetached(activity, openUrl)
+                    } else {
+                        val fallbackUrl = UrlUtil.expandDispatch(openUrl, hit).ifBlank { openUrl }
+                        if (refresh != null) refresh(hit, fallbackUrl)
+                        else onUnrefreshed(hit, fallbackUrl, openUrl)
+                    }
+                }
                 return@Thread
             }
             RedirectCache.put(openUrl, expanded)

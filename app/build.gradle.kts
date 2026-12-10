@@ -17,8 +17,8 @@ android {
         applicationId = "io.github.sol01st.nobrowser"
         minSdk = 33
         targetSdk = 34
-        versionCode = 42
-        versionName = "5.1.0"
+        versionCode = 43
+        versionName = "5.1.1"
     }
 
     // AGP 9 起 defaultConfig.resourceConfigurations 被移除，改用 androidResources.localeFilters
