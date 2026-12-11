@@ -106,6 +106,7 @@ private fun Route.saveKey(): String = when (this) {
     Route.Notice -> "notice"
     Route.CopyBlocklist -> "copyBlocklist"
     Route.CopyBlockPicker -> "copyBlockPicker"
+    Route.Gesture -> "gesture"
     is Route.Edit -> "edit:" + pkg
 }
 
@@ -137,6 +138,9 @@ sealed interface Route {
 
     /** 复制直达黑名单：这些应用复制内容时不弹气泡与通知。 */
     data object CopyBlocklist : Route
+
+    /** 胶囊手势：四个手势各自的动作。 */
+    data object Gesture : Route
 
     /** 黑名单的「添加应用」页：勾选若干应用后批量拉黑。 */
     data object CopyBlockPicker : Route
@@ -579,6 +583,7 @@ fun AppRoot() {
                                 onOpenBackup = { route = Route.Backup },
                                 onOpenNotice = { route = Route.Notice },
                                 onOpenCopyBlocklist = { route = Route.CopyBlocklist },
+                                onOpenGesture = { route = Route.Gesture },
                             )
                         }
                         }
@@ -617,6 +622,8 @@ fun AppRoot() {
                     is Route.Logs -> ModuleLogScreen(onBack = { route = Route.Root })
 
                     is Route.Notice -> NoticeScreen(onBack = { route = Route.Root })
+
+                    is Route.Gesture -> GestureScreen(onBack = { route = Route.Root })
 
                     is Route.CopyBlocklist -> CopyBlocklistScreen(
                         store = store,

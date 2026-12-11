@@ -323,6 +323,72 @@ enum class SmallWindowMode(val value: String, val title: String) {
     }
 }
 
+/**
+ * 胶囊四个手势可以选的动作。
+ *
+ * [value] 是写进配置的稳定字符串，改文案不影响已存的配置；[label] 是设置页里的显示名。
+ */
+enum class GestureAction(val value: String, val label: String) {
+    INSIDE("inside", "应用内打开"),
+    SYSTEM("system", "系统默认浏览器"),
+    BROWSER_PICK("browser_pick", "其他浏览器打开"),
+    BROWSER_FIXED("browser_fixed", "指定浏览器打开"),
+    APP_PICK("app_pick", "其他应用打开"),
+    RULE("rule", "直达规则目标"),
+    COPY("copy", "复制链接"),
+    SHARE("share", "分享链接"),
+    NONE("none", "无动作");
+
+    companion object {
+        fun from(value: String?): GestureAction? = entries.firstOrNull { it.value == value }
+    }
+}
+
+/**
+ * 胶囊手势配置。
+ *
+ * 缺省值就是 5.1.0 的老手势（左单击=应用内打开、左长按=系统默认浏览器、
+ * 右单击=直达规则目标、右长按=复制链接），老配置里没有这个字段时读出来完全一致。
+ *
+ * [fixedBrowser] 只给 [GestureAction.BROWSER_FIXED] 用；那个浏览器卸载后退回「其他浏览器打开」。
+ */
+data class GestureConfig(
+    val leftClick: GestureAction = GestureAction.INSIDE,
+    val leftLong: GestureAction = GestureAction.SYSTEM,
+    val rightClick: GestureAction = GestureAction.RULE,
+    val rightLong: GestureAction = GestureAction.COPY,
+    val fixedBrowser: String = "",
+) {
+
+    fun toJson(): JSONObject = JSONObject()
+        .put(KEY_LEFT_CLICK, leftClick.value)
+        .put(KEY_LEFT_LONG, leftLong.value)
+        .put(KEY_RIGHT_CLICK, rightClick.value)
+        .put(KEY_RIGHT_LONG, rightLong.value)
+        .put(KEY_FIXED_BROWSER, fixedBrowser)
+
+    companion object {
+        const val KEY_LEFT_CLICK = "leftClick"
+        const val KEY_LEFT_LONG = "leftLong"
+        const val KEY_RIGHT_CLICK = "rightClick"
+        const val KEY_RIGHT_LONG = "rightLong"
+        const val KEY_FIXED_BROWSER = "fixedBrowser"
+
+        /** 读一份手势配置：字段缺失或值不认识时逐项回落到默认值。 */
+        fun from(json: JSONObject?): GestureConfig {
+            if (json == null) return GestureConfig()
+            val defaults = GestureConfig()
+            return GestureConfig(
+                leftClick = GestureAction.from(json.optString(KEY_LEFT_CLICK)) ?: defaults.leftClick,
+                leftLong = GestureAction.from(json.optString(KEY_LEFT_LONG)) ?: defaults.leftLong,
+                rightClick = GestureAction.from(json.optString(KEY_RIGHT_CLICK)) ?: defaults.rightClick,
+                rightLong = GestureAction.from(json.optString(KEY_RIGHT_LONG)) ?: defaults.rightLong,
+                fixedBrowser = json.optString(KEY_FIXED_BROWSER, "").trim(),
+            )
+        }
+    }
+}
+
 object RulesCodec {
 
     /** 规则文件格式版本，导入时用于兼容性判断。3 起链路规则带 scope。 */
@@ -352,6 +418,9 @@ object RulesCodec {
      */
     const val CONFIG_SMALL_WINDOW = "smallWindow"
 
+    /** 胶囊四个手势的动作配置；老配置没有这个字段时按 5.1.0 的老手势处理。 */
+    const val CONFIG_GESTURES = "gestures"
+
     fun encode(
         apps: List<TargetApp>,
         logging: Boolean = true,
@@ -362,6 +431,7 @@ object RulesCodec {
         rootBoost: Boolean = false,
         copyBlocklist: List<CopyBlockEntry> = emptyList(),
         smallWindow: String = SmallWindowMode.OFF.value,
+        gestures: GestureConfig = GestureConfig(),
     ): String = JSONObject()
         .put("schemaVersion", SCHEMA_VERSION)
         .put("exportedAt", System.currentTimeMillis())
@@ -375,7 +445,16 @@ object RulesCodec {
         .put(CONFIG_ROOT_BOOST, rootBoost)
         .put(CONFIG_COPY_BLOCKLIST, JSONArray().apply { copyBlocklist.forEach { put(it.toJson()) } })
         .put(CONFIG_SMALL_WINDOW, smallWindow)
+        .put(CONFIG_GESTURES, gestures.toJson())
         .toString()
+
+    /** 胶囊手势，缺省就是老手势（左长按仍是系统默认浏览器）。 */
+    fun gesturesOf(json: String?): GestureConfig {
+        if (json.isNullOrBlank()) return GestureConfig()
+        return runCatching {
+            GestureConfig.from(JSONObject(json).optJSONObject(CONFIG_GESTURES))
+        }.getOrDefault(GestureConfig())
+    }
 
     /** 小窗开关，缺省 true。 */
     fun smallWindowOf(json: String?): Boolean = smallWindowModeOf(json) == SmallWindowMode.BOTH

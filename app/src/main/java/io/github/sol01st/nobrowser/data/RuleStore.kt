@@ -5,6 +5,7 @@ import io.github.sol01st.nobrowser.core.Constants
 import io.github.sol01st.nobrowser.core.CopyBlockEntry
 import io.github.sol01st.nobrowser.core.DefaultRules
 import io.github.sol01st.nobrowser.core.DispatchRule
+import io.github.sol01st.nobrowser.core.GestureConfig
 import io.github.sol01st.nobrowser.core.RulesCodec
 import io.github.sol01st.nobrowser.core.SmallWindowMode
 import io.github.sol01st.nobrowser.core.TargetApp
@@ -138,6 +139,7 @@ class RuleStore(context: Context) {
             RulesCodec.rootBoostOf(saved),
             RulesCodec.copyBlocklistOf(saved),
             RulesCodec.smallWindowModeOf(saved).value,
+            RulesCodec.gesturesOf(saved),
         )
     }
 
@@ -164,6 +166,7 @@ class RuleStore(context: Context) {
                 RulesCodec.rootBoostOf(saved),
                 RulesCodec.copyBlocklistOf(saved),
                 RulesCodec.smallWindowModeOf(saved).value,
+                RulesCodec.gesturesOf(saved),
             ),
         ).commit()
     }
@@ -171,6 +174,30 @@ class RuleStore(context: Context) {
     /** 小窗打开的范围，默认「点击与复制」。 */
     fun loadSmallWindowMode(): SmallWindowMode =
         RulesCodec.smallWindowModeOf(sp.getString(Constants.PREFS_KEY_RULES, null))
+
+    /** 胶囊手势，缺省是老手势（左长按仍是系统默认浏览器）。 */
+    fun loadGestures(): GestureConfig =
+        RulesCodec.gesturesOf(sp.getString(Constants.PREFS_KEY_RULES, null))
+
+    fun saveGestures(config: GestureConfig) {
+        val apps = load()
+        val saved = sp.getString(Constants.PREFS_KEY_RULES, null)
+        sp.edit().putString(
+            Constants.PREFS_KEY_RULES,
+            RulesCodec.encode(
+                apps,
+                UiPrefs.logging(app),
+                loadDispatch(),
+                RulesCodec.fixBrowserOf(saved),
+                RulesCodec.browserPkgOf(saved),
+                RulesCodec.rulesEnabledOf(saved),
+                RulesCodec.rootBoostOf(saved),
+                RulesCodec.copyBlocklistOf(saved),
+                RulesCodec.smallWindowModeOf(saved).value,
+                config,
+            ),
+        ).commit()
+    }
 
     fun saveSmallWindowMode(mode: SmallWindowMode) {
         val apps = load()
@@ -187,6 +214,7 @@ class RuleStore(context: Context) {
                 RulesCodec.rootBoostOf(saved),
                 RulesCodec.copyBlocklistOf(saved),
                 mode.value,
+                RulesCodec.gesturesOf(saved),
             ),
         ).commit()
     }
@@ -210,6 +238,7 @@ class RuleStore(context: Context) {
                 RulesCodec.rootBoostOf(saved),
                 RulesCodec.copyBlocklistOf(saved),
                 RulesCodec.smallWindowModeOf(saved).value,
+                RulesCodec.gesturesOf(saved),
             ),
         ).commit()
     }
@@ -239,6 +268,7 @@ class RuleStore(context: Context) {
                 // 同一个包只留一条（label 以最后一次写入的为准），顺序只求稳定
                 entries.distinctBy { it.pkg }.sortedBy { it.pkg },
                 RulesCodec.smallWindowModeOf(saved).value,
+                RulesCodec.gesturesOf(saved),
             ),
         ).commit()
     }

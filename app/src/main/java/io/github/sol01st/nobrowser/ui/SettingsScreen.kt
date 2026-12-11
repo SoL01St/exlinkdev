@@ -52,6 +52,7 @@ fun SettingsScreen(
     onOpenBackup: () -> Unit,
     onOpenNotice: () -> Unit,
     onOpenCopyBlocklist: () -> Unit,
+    onOpenGesture: () -> Unit,
 ) {
     val context = LocalContext.current
 
@@ -139,6 +140,19 @@ fun SettingsScreen(
                         },
                         endActions = { NxbArrow() },
                         onClick = onOpenCopyBlocklist,
+                    )
+                }
+            }
+
+            // ===== 点击接管 =====
+            item { SmallTitle("点击接管") }
+            item {
+                GroupCard {
+                    BasicComponent(
+                        title = "胶囊手势",
+                        summary = "仅对开启「每次询问」的应用生效",
+                        endActions = { NxbArrow() },
+                        onClick = onOpenGesture,
                     )
                 }
             }

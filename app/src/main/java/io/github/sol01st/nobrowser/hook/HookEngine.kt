@@ -35,6 +35,8 @@ import io.github.sol01st.nobrowser.core.Constants
 import io.github.sol01st.nobrowser.core.DefaultRules
 import io.github.sol01st.nobrowser.core.DispatchRule
 import io.github.sol01st.nobrowser.core.EmbedPage
+import io.github.sol01st.nobrowser.core.GestureAction
+import io.github.sol01st.nobrowser.core.GestureConfig
 import io.github.sol01st.nobrowser.core.LinkRule
 import io.github.sol01st.nobrowser.core.RedirectCache
 import io.github.sol01st.nobrowser.core.RulesCodec
@@ -149,6 +151,10 @@ internal object HookEngine {
     @Volatile
     private var smallWindowMode: SmallWindowMode = SmallWindowMode.OFF
 
+    /** 胶囊四个手势的动作（设置页「点击接管 › 胶囊手势」），缺省就是老手势。 */
+    @Volatile
+    private var gestures: GestureConfig = GestureConfig()
+
     /** 宿主侧缓存的远程配置对象，避免每次拦截都重新跨进程取一遍。 */
     private var remotePrefs: android.content.SharedPreferences? = null
 
@@ -177,6 +183,7 @@ internal object HookEngine {
         dispatchRules = RulesCodec.decodeDispatch(raw)
         rulesEnabled = RulesCodec.rulesEnabledOf(raw)
         smallWindowMode = RulesCodec.smallWindowModeOf(raw)
+        gestures = RulesCodec.gesturesOf(raw)
         configSignature = signatureOf(raw)
         i("attached to $packageName, rules=${app.rules.size}, ask=${app.askEachTime}, dispatch=${dispatchRules.size}")
         install(module, loader)
@@ -201,6 +208,7 @@ internal object HookEngine {
         dispatchRules = RulesCodec.decodeDispatch(raw)
         rulesEnabled = RulesCodec.rulesEnabledOf(raw)
         smallWindowMode = RulesCodec.smallWindowModeOf(raw)
+        gestures = RulesCodec.gesturesOf(raw)
         i("config reloaded for $packageName, ask=${currentApp?.askEachTime}, dispatch=${dispatchRules.size}")
     }
 
@@ -1630,15 +1638,68 @@ internal object HookEngine {
     }
 
     /**
-     * 「这次用哪个浏览器打开」的列表。
+     * 「其他应用打开」：和浏览器列表同一套 UI，只是不过滤——凡是能打开这条链接的
+     * 应用都会出现（淘宝、京东、WPS、迅雷……），用来把链接临时交给某个 App。
+     */
+    private fun pickApp(activity: Activity, url: String, anchor: android.graphics.Rect?) {
+        android.os.Handler(Looper.getMainLooper()).postDelayed({
+            runCatching { showBrowserPicker(activity, url, anchor, onlyBrowsers = false) }
+                .onFailure {
+                    XLog.w("app picker failed", it)
+                    openExternal(activity, url)
+                }
+        }, CHOOSER_FADE_MS + 40L)
+    }
+
+    /** 指定浏览器还在不在：卸载了就当没设置过，退回列表。 */
+    private fun isPackageEnabled(activity: Activity, pkg: String): Boolean = runCatching {
+        activity.packageManager.getApplicationInfo(pkg, 0).enabled
+    }.getOrDefault(false)
+
+    /**
+     * 分享链接：走系统分享面板。
+     *
+     * 这里必须用系统的 chooser——分享面板本身就是它，自己画一个既重复又拿不到
+     * 各应用自己的分享面板。链接是纯文本，带 EXTRA_GUARD 免得再被我们自己拦一次。
+     */
+    private fun shareLink(activity: Activity, url: String) {
+        runCatching {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, url)
+                putExtra(Constants.EXTRA_GUARD, true)
+            }
+            val chooser = Intent.createChooser(send, "分享链接").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val small = SmallWindow.bundle(activity, smallWindowMode.forClick)
+            if (!startExternalDirect(activity, chooser, small)) {
+                val ctx: Context = activity.applicationContext ?: activity
+                if (small != null) ctx.startActivity(chooser, small) else ctx.startActivity(chooser)
+            }
+        }.onFailure { XLog.w("share link failed", it) }
+        // 宿主为这次点击临时开的空白容器可以收掉了
+        closeContainer(activity)
+    }
+
+    /**
+     * 「这次用哪个应用打开」的列表。
      *
      * 第一行固定是系统默认浏览器：能解析出包名就 setPackage 直开，解析不出就按旧行为
      * 起一个不带包名的 ACTION_VIEW（系统会弹自己的选择器）。其余行来自
      * queryIntentActivities，排除宿主自身（避免「用微信打开」）与模块自身，按名称排序。
      *
-     * 只有一个浏览器时没有可选项，直接按旧行为打开，不再多要一次点击。
+     * [onlyBrowsers] = true 时只列认出来的浏览器（「其他浏览器打开」）；
+     * false 时列全部能打开这条链接的应用（「其他应用打开」，淘宝、WPS、迅雷都会出现）。
+     *
+     * 只有一个可选目标时没有选择的意义，直接按旧行为打开，不再多要一次点击。
      */
-    private fun showBrowserPicker(activity: Activity, url: String, anchor: android.graphics.Rect?) {
+    private fun showBrowserPicker(
+        activity: Activity,
+        url: String,
+        anchor: android.graphics.Rect?,
+        onlyBrowsers: Boolean = true,
+    ) {
         if (activity.isFinishing || activity.isDestroyed) {
             openExternalDetached(activity, url)
             return
@@ -1689,11 +1750,11 @@ internal object HookEngine {
             }
 
             // 优先用模块进程查到的全量列表（不受宿主 <queries> 限制），拿不到再退回进程内查询。
-            // 只保留认出来是浏览器的：京东 / 天猫 / 微博 / WPS 这些都声明了能打开 http，
-            // 但拿它们当浏览器用没有意义，全部不进列表。
+            // onlyBrowsers 时只保留认出来是浏览器的：京东 / 天猫 / 微博 / WPS 这些都声明了
+            // 能打开 http，但拿它们当浏览器用没有意义。
             val all = remoteBrowsers(activity) ?: localBrowsers(activity)
-            val others = all
-                .filter { it.browser }
+            val pool = if (onlyBrowsers) all.filter { it.browser } else all
+            val others = pool
                 .filter {
                     it.pkg != activity.packageName &&
                         it.pkg != Constants.SELF_PACKAGE &&
@@ -1701,17 +1762,16 @@ internal object HookEngine {
                 }
                 .take(PICKER_MAX_ITEMS)
 
-            // 认不出第二个浏览器（例如只装了默认那一个、或新装的冷门浏览器名字没关键词）：
-            // 直接按旧行为打开，不弹一个只剩一行的列表
+            // 没有第二个可选目标（例如只装了默认浏览器一个）：直接按旧行为打开
             if (others.isEmpty()) {
                 i(
-                    "browser pick fallback default=${defaultPkg ?: "-"} " +
+                    "browser pick fallback default=${defaultPkg ?: "-"} onlyBrowsers=$onlyBrowsers " +
                         "browsers=${all.count { it.browser }} total=${all.size} url=$url",
                 )
                 openExternal(activity, url, defaultPkg)
                 return@runCatching
             }
-            i("browser pick show n=${others.size} default=${defaultPkg ?: "-"}")
+            i("browser pick show n=${others.size} onlyBrowsers=$onlyBrowsers default=${defaultPkg ?: "-"}")
 
             val dialog = Dialog(activity)
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -2406,15 +2466,16 @@ internal object HookEngine {
                     isClickable = true
                     isFocusable = true
                     setOnClickListener {
-                        // 长按（含拖动）已经被父容器处理过，这一下不再算点击
+                        // 长按（含拖动）已经被父容器处理过，这一下不再算点击。
+                        // 淡出交给动作自己决定：「无动作」不该把胶囊关掉。
                         if (card.consumeSuppressedClick()) return@setOnClickListener
-                        fadeOut()
                         onClick()
                     }
                 }
             }
 
-            val insideSeg = segmentIcon(hostIconBmp, true, "应用内打开") {
+            /** 「应用内打开」：WebView 通道放行这次加载，Activity 通道重放原 Intent。 */
+            fun openInsideNow() {
                 if (openInside != null) {
                     // WebView 通道：宿主那个 Intent 里本来就没有地址，重开只会再出一张
                     // 空白页。真正的「应用内打开」是把刚被吞掉的这次加载放回去。
@@ -2447,11 +2508,69 @@ internal object HookEngine {
                     }.onFailure { XLog.w("reopen inside failed", it) }
                 }
             }
+
+            /** 胶囊在屏幕上的视觉位置，弹二级列表时当锚点。 */
+            fun anchorRect(): android.graphics.Rect? {
+                val sh = dp(CHOOSER_SHADOW_DP)
+                val attrs = dialog.window?.attributes ?: return null
+                return android.graphics.Rect(
+                    attrs.x + sh,
+                    attrs.y + sh,
+                    attrs.x + sh + (card.width - sh * 2),
+                    attrs.y + sh + (card.height - sh * 2),
+                )
+            }
+
+            /**
+             * 四个手势的动作集中在这里执行。
+             *
+             * 调用方负责先 fadeOut（「无动作」除外，它什么都不做、胶囊留着）。
+             * 所有出口用的都是原始 http 地址 browserUrl：规则换成 app scheme 之后
+             * 的地址交给浏览器不认，系统会转给唯一能处理的应用，看起来像又开了目标应用。
+             */
+            fun performGesture(action: GestureAction) {
+                when (action) {
+                    GestureAction.NONE -> Unit
+                    GestureAction.INSIDE -> openInsideNow()
+                    GestureAction.SYSTEM -> openExternal(activity, browserUrl)
+                    GestureAction.BROWSER_PICK -> pickBrowser(activity, browserUrl, anchorRect())
+                    GestureAction.BROWSER_FIXED -> {
+                        // 指定的浏览器卸了就直接退回列表，别让这个手势变成哑的
+                        val pkg = gestures.fixedBrowser
+                        if (pkg.isNotBlank() && isPackageEnabled(activity, pkg)) {
+                            openExternal(activity, browserUrl, pkg)
+                        } else {
+                            pickBrowser(activity, browserUrl, anchorRect())
+                        }
+                    }
+                    GestureAction.APP_PICK -> pickApp(activity, browserUrl, anchorRect())
+                    GestureAction.RULE -> {
+                        // 命中规则跳目标 App，没命中退成系统默认浏览器（老行为）
+                        val current = resolvedDest
+                        if (current != null) openByRule(activity, resolvedUrl, browserUrl, current)
+                        else openExternal(activity, browserUrl)
+                    }
+                    GestureAction.COPY -> {
+                        copyToClipboard(activity, browserUrl)
+                        runCatching {
+                            android.widget.Toast.makeText(
+                                activity.applicationContext,
+                                "已复制链接",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                    GestureAction.SHARE -> shareLink(activity, browserUrl)
+                }
+            }
+
+            val insideSeg = segmentIcon(hostIconBmp, true, "应用内打开") {
+                fadeOut()
+                performGesture(gestures.leftClick)
+            }
             val externalSeg = segmentIcon(externalIconBmp, false, externalLabel) {
-                // 这条链接没命中去向规则时才走到右边：此时 url 与 browserUrl 一般是同一个。
-                val current = resolvedDest
-                if (current != null) openByRule(activity, resolvedUrl, browserUrl, current)
-                else openExternal(activity, browserUrl)
+                fadeOut()
+                performGesture(gestures.rightClick)
             }
 
             /**
@@ -2483,36 +2602,12 @@ internal object HookEngine {
             // 长按的出口：右半边复制链接，左半边强制走系统浏览器。
             // 到点立刻执行、不等松手；拖动改由「按下后移动」触发，两者不再抢同一个手势。
             card.onLongPressIdle = { rightSide ->
-                fadeOut()
-                if (rightSide) {
-                    // 复制的是「正在点击的那个链接」，也就是原始 http 地址（browserUrl），
-                    // 不是规则换成 meituanwaimai:// 之后的 scheme，粘到浏览器里才打得开。
-                    copyToClipboard(activity, browserUrl)
-                    runCatching {
-                        android.widget.Toast.makeText(
-                            activity.applicationContext,
-                            "已复制链接",
-                            android.widget.Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                } else {
-                    // 长按左半边 = 「这次用哪个浏览器」：弹列表让用户自己选，不再固定走默认。
-                    // 必须给原始 http 地址——展开后的 meituanwaimai:// 之类交给 ACTION_VIEW，
-                    // 浏览器不认，系统会转给唯一能处理的应用，看起来就像又打开了目标应用。
-                    // 锚点取胶囊当前的视觉位置（窗口坐标要减掉自绘阴影的 padding）。
-                    val sh = dp(CHOOSER_SHADOW_DP)
-                    val attrs = dialog.window?.attributes
-                    val anchor = if (attrs != null) {
-                        android.graphics.Rect(
-                            attrs.x + sh,
-                            attrs.y + sh,
-                            attrs.x + sh + (card.width - sh * 2),
-                            attrs.y + sh + (card.height - sh * 2),
-                        )
-                    } else {
-                        null
-                    }
-                    pickBrowser(activity, browserUrl, anchor)
+                // 长按的出口按配置走：右半边默认复制链接，左半边默认系统默认浏览器。
+                // 「无动作」时什么都不做，也不淡出——胶囊留着，用户还能点左右两边。
+                val action = if (rightSide) gestures.rightLong else gestures.leftLong
+                if (action != GestureAction.NONE) {
+                    fadeOut()
+                    performGesture(action)
                 }
             }
 
