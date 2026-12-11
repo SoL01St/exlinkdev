@@ -48,8 +48,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 四个手势各有九个动作可选，默认值就是 5.1.0 的老手势：
  * 左单击＝应用内打开、左长按＝系统默认浏览器、右单击＝直达规则目标、右长按＝复制链接。
  *
- * 「指定浏览器打开」需要额外记住一个包名：选中它时立刻弹一次浏览器列表，
- * 之后这一行会显示成「指定浏览器打开 · Chrome」；那个浏览器卸载了会退回「其他浏览器打开」。
+ * 「指定浏览器打开」需要额外记住一个包名：每次选中它都会弹一次浏览器列表（当前那个置顶），
+ * 这一行会显示成「指定浏览器打开 · Chrome」；那个浏览器卸载了会退回「其他浏览器打开」。
  */
 @Composable
 fun GestureScreen(onBack: () -> Unit) {
@@ -59,6 +59,8 @@ fun GestureScreen(onBack: () -> Unit) {
     var config by remember { mutableStateOf(store.loadGestures()) }
     /** 正在为「指定浏览器打开」挑浏览器 */
     var pickingFixed by remember { mutableStateOf(false) }
+    /** 这一轮挑浏览器是给哪个手势选的；取消时用它把动作回退成「其他浏览器打开」。 */
+    var pendingSetter by remember { mutableStateOf<((GestureConfig, GestureAction) -> GestureConfig)?>(null) }
 
     val scrollBehavior = MiuixScrollBehavior(state = rememberTopAppBarState())
 
@@ -85,12 +87,16 @@ fun GestureScreen(onBack: () -> Unit) {
         }
     }
 
-    /** 选中「指定浏览器打开」而还没挑过浏览器时，立刻把选择弹出来。 */
-    fun pick(action: GestureAction, apply: (GestureAction) -> Unit) {
-        if (action == GestureAction.BROWSER_FIXED && config.fixedBrowser.isBlank()) {
+    /**
+     * 选中某个动作。「指定浏览器打开」每次都弹列表——已经指定过就把当前那个置顶并标「（当前）」，
+     * 随时能换人；之前只允许在没指定过时弹一次，选完就再也改不了了。
+     */
+    fun pick(action: GestureAction, set: (GestureConfig, GestureAction) -> GestureConfig) {
+        if (action == GestureAction.BROWSER_FIXED) {
+            pendingSetter = set
             pickingFixed = true
         }
-        apply(action)
+        commit(set(config, action))
     }
 
     BackHandler { onBack() }
@@ -125,14 +131,14 @@ fun GestureScreen(onBack: () -> Unit) {
                         title = "点击",
                         action = config.leftClick,
                         fixedLabel = fixedLabel,
-                        onPick = { action -> pick(action) { a -> commit(config.copy(leftClick = a)) } },
+                        onPick = { action -> pick(action) { c, a -> c.copy(leftClick = a) } },
                     )
                     GroupDivider()
                     GestureDropdown(
                         title = "长按",
                         action = config.leftLong,
                         fixedLabel = fixedLabel,
-                        onPick = { action -> pick(action) { a -> commit(config.copy(leftLong = a)) } },
+                        onPick = { action -> pick(action) { c, a -> c.copy(leftLong = a) } },
                     )
                 }
             }
@@ -144,14 +150,14 @@ fun GestureScreen(onBack: () -> Unit) {
                         title = "点击",
                         action = config.rightClick,
                         fixedLabel = fixedLabel,
-                        onPick = { action -> pick(action) { a -> commit(config.copy(rightClick = a)) } },
+                        onPick = { action -> pick(action) { c, a -> c.copy(rightClick = a) } },
                     )
                     GroupDivider()
                     GestureDropdown(
                         title = "长按",
                         action = config.rightLong,
                         fixedLabel = fixedLabel,
-                        onPick = { action -> pick(action) { a -> commit(config.copy(rightLong = a)) } },
+                        onPick = { action -> pick(action) { c, a -> c.copy(rightLong = a) } },
                     )
                 }
             }
@@ -176,8 +182,19 @@ fun GestureScreen(onBack: () -> Unit) {
     }
 
     if (pickingFixed) {
-        val browsers = remember { BrowserApps.load(context).filter { it.browser } }
-        AppDialog(onDismiss = { pickingFixed = false }) {
+        // 当前指定的那个排在最前面，方便确认现在用的是谁
+        val browsers = remember {
+            BrowserApps.load(context).filter { it.browser }
+                .sortedByDescending { it.packageName == config.fixedBrowser }
+        }
+        AppDialog(onDismiss = {
+            pickingFixed = false
+            // 取消时如果这个手势还没指定过浏览器，就退回「其他浏览器打开」，别留个空白动作
+            if (config.fixedBrowser.isBlank()) {
+                pendingSetter?.let { set -> commit(set(config, GestureAction.BROWSER_PICK)) }
+            }
+            pendingSetter = null
+        }) {
             AppText("指定浏览器", fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
             AppText(
@@ -191,10 +208,14 @@ fun GestureScreen(onBack: () -> Unit) {
             } else {
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
                     items(browsers) { item ->
+                        val current = item.packageName == config.fixedBrowser
                         BasicComponent(
-                            title = item.label,
+                            title = if (current) "${item.label}（当前）" else item.label,
                             onClick = {
-                                commit(config.copy(fixedBrowser = item.packageName))
+                                val next = (pendingSetter?.invoke(config, GestureAction.BROWSER_FIXED) ?: config)
+                                    .copy(fixedBrowser = item.packageName)
+                                commit(next)
+                                pendingSetter = null
                                 pickingFixed = false
                             },
                         )
