@@ -767,6 +767,17 @@ internal object HookEngine {
     private val containersToClose = java.util.WeakHashMap<Activity, Boolean>()
 
     /**
+     * 正在显示「选浏览器」列表的宿主 Activity。
+     *
+     * 胶囊 dismiss 后 350ms 会去关那个空的网页容器；如果用户正在列表里挑浏览器，
+     * 容器先被关掉就等于把列表的宿主 Activity 一起 finish 了。列表开着期间挂个标记，
+     * 让那段延迟收尾跳过，改成列表自己消失时再关。
+     */
+    private val pickerHold = java.util.Collections.newSetFromMap(
+        java.util.WeakHashMap<Activity, Boolean>(),
+    )
+
+    /**
      * Activity 通道弹胶囊后，用户点了「应用内打开」的那条地址。
      *
      * 宿主可能把它交给自己的网页容器（酷安开「使用应用内浏览器」后就是 WebViewActivity），
@@ -1525,11 +1536,13 @@ internal object HookEngine {
         return if (sb.isEmpty()) "-" else sb.toString()
     }
 
-    private fun openExternal(activity: Activity, url: String) {
+    private fun openExternal(activity: Activity, url: String, pkg: String? = null) {
         runCatching {
             val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 putExtra(Constants.EXTRA_GUARD, true)
+                // 指定浏览器（胶囊长按选中的那一项）：setPackage 只影响这一次，不动系统默认。
+                if (!pkg.isNullOrBlank()) setPackage(pkg)
             }
             // Application context 不够：QQ 换过 Instrumentation，execStartActivity 里还会弹
             // 「即将离开QQ 打开其他应用」的确认框。这里直接走 Binder 调 ActivityTaskManager。
@@ -1541,6 +1554,361 @@ internal object HookEngine {
         }.onFailure { XLog.w("open external failed", it) }
         // 浏览器已经起来，宿主为这条链接临时开的空白网页容器可以收掉了
         closeContainer(activity)
+    }
+
+    /** 一条「可选浏览器」。[browser] = 声明了 CATEGORY_APP_BROWSER，排前面，不当普通链接处理。 */
+    private data class BrowserEntry(val pkg: String, val label: String, val browser: Boolean)
+
+    /**
+     * 通过模块自己的 provider 查全量浏览器列表。
+     *
+     * hook 跑在宿主进程里，`queryIntentActivities` 只返回宿主 `<queries>` 允许的包——
+     * 同一个手机，微信里能看到 7 个浏览器，某些 app 里可能只剩默认那一个。
+     * provider 在模块进程里查（manifest 声明了 QUERY_ALL_PACKAGES），结果才是全机一致的。
+     *
+     * 拿不到（模块被冻结、provider 冷启动失败、JSON 坏了、列表为空）时返回 null，
+     * 调用方退回进程内查询，不会因为一次 IPC 失败就弹不出列表。
+     */
+    private fun remoteBrowsers(activity: Activity): List<BrowserEntry>? = runCatching {
+        val uri = Uri.parse("content://${Constants.CHOOSER_POS_AUTHORITY}/browsers")
+        val bundle = activity.contentResolver.call(uri, "browsers", null, null)
+            ?: return@runCatching null
+        val json = bundle.getString("json") ?: return@runCatching null
+        val array = org.json.JSONArray(json)
+        if (array.length() == 0) return@runCatching null
+        (0 until array.length()).mapNotNull { index ->
+            val obj = array.optJSONObject(index) ?: return@mapNotNull null
+            val pkg = obj.optString("pkg").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            BrowserEntry(
+                pkg,
+                obj.optString("label").ifBlank { pkg },
+                obj.optBoolean("browser", false),
+            )
+        }
+    }.getOrNull()
+
+    /** provider 不可用时的兜底：在宿主进程里查，受宿主 `<queries>` 限制，可能不全。 */
+    private fun localBrowsers(activity: Activity): List<BrowserEntry> = runCatching {
+        val pm = activity.packageManager
+        val browserPkgs = runCatching {
+            pm.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(APP_BROWSER_CATEGORY),
+                android.content.pm.PackageManager.MATCH_ALL,
+            ).mapNotNull { it.activityInfo?.packageName }.toHashSet()
+        }.getOrDefault(emptySet())
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("http://"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        pm.queryIntentActivities(probe, android.content.pm.PackageManager.MATCH_ALL)
+            .mapNotNull { it.activityInfo?.applicationInfo }
+            .distinctBy { it.packageName }
+            .filter { it.enabled }
+            .map { info ->
+                BrowserEntry(
+                    info.packageName,
+                    runCatching { pm.getApplicationLabel(info).toString() }
+                        .getOrDefault(info.packageName),
+                    info.packageName in browserPkgs,
+                )
+            }
+            .sortedWith(compareByDescending<BrowserEntry> { it.browser }.thenBy { it.label.lowercase() })
+    }.getOrDefault(emptyList())
+
+    /**
+     * 胶囊左半边长按的出口：等胶囊淡出动画走完再弹浏览器列表。
+     *
+     * 两个 Dialog 同一帧上屏会互相抢焦点（第二个可能拿不到 window token，表现为
+     * BadTokenException 或者点一下没反应），所以隔一帧再弹。
+     */
+    private fun pickBrowser(activity: Activity, url: String, anchor: android.graphics.Rect?) {
+        android.os.Handler(Looper.getMainLooper()).postDelayed({
+            runCatching { showBrowserPicker(activity, url, anchor) }
+                .onFailure {
+                    XLog.w("browser picker failed", it)
+                    openExternal(activity, url)
+                }
+        }, CHOOSER_FADE_MS + 40L)
+    }
+
+    /**
+     * 「这次用哪个浏览器打开」的列表。
+     *
+     * 第一行固定是系统默认浏览器：能解析出包名就 setPackage 直开，解析不出就按旧行为
+     * 起一个不带包名的 ACTION_VIEW（系统会弹自己的选择器）。其余行来自
+     * queryIntentActivities，排除宿主自身（避免「用微信打开」）与模块自身，按名称排序。
+     *
+     * 只有一个浏览器时没有可选项，直接按旧行为打开，不再多要一次点击。
+     */
+    private fun showBrowserPicker(activity: Activity, url: String, anchor: android.graphics.Rect?) {
+        if (activity.isFinishing || activity.isDestroyed) {
+            openExternalDetached(activity, url)
+            return
+        }
+        runCatching {
+            val pm = activity.packageManager
+            val density = activity.resources.displayMetrics.density
+            fun dp(v: Int) = (v * density + 0.5f).toInt()
+            val dark = (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+            val fill = if (dark) 0xFF1C1C1E.toInt() else 0xFFFFFFFF.toInt()
+            val stroke = if (dark) 0x28FFFFFF else 0x00000000
+            val pressFill = if (dark) 0x1AFFFFFF else 0x0F000000
+            val shadowColor = if (dark) 0x78000000 else 0x23000000
+            val glyphColor = if (dark) 0xFFF5F5F7.toInt() else 0xFF111114.toInt()
+            val subColor = if (dark) 0x99FFFFFF.toInt() else 0x8A000000.toInt()
+
+            val defaultPkg = runCatching { BrowserResolver.resolve(activity, url) }.getOrNull()
+
+            fun labelOf(pkg: String): String {
+                chooserLabelCache[pkg]?.let { return it }
+                val label = runCatching {
+                    pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+                }.getOrNull() ?: pkg
+                chooserLabelCache[pkg] = label
+                return label
+            }
+
+            fun iconOf(pkg: String?): android.graphics.Bitmap? {
+                if (pkg == null) return null
+                val px = dp(PICKER_ICON_DP)
+                val key = px.toString() + "|" + pkg
+                chooserIconCache.get(key)?.let { return it }
+                val bmp = runCatching {
+                    val source = pm.getApplicationIcon(pkg)
+                    val bitmap = android.graphics.Bitmap.createBitmap(
+                        px,
+                        px,
+                        android.graphics.Bitmap.Config.ARGB_8888,
+                    )
+                    val canvas = Canvas(bitmap)
+                    source.setBounds(0, 0, px, px)
+                    source.draw(canvas)
+                    bitmap
+                }.getOrNull()
+                if (bmp != null) chooserIconCache.put(key, bmp)
+                return bmp
+            }
+
+            // 优先用模块进程查到的全量列表（不受宿主 <queries> 限制），拿不到再退回进程内查询。
+            // 只保留认出来是浏览器的：京东 / 天猫 / 微博 / WPS 这些都声明了能打开 http，
+            // 但拿它们当浏览器用没有意义，全部不进列表。
+            val all = remoteBrowsers(activity) ?: localBrowsers(activity)
+            val others = all
+                .filter { it.browser }
+                .filter {
+                    it.pkg != activity.packageName &&
+                        it.pkg != Constants.SELF_PACKAGE &&
+                        it.pkg != defaultPkg
+                }
+                .take(PICKER_MAX_ITEMS)
+
+            // 认不出第二个浏览器（例如只装了默认那一个、或新装的冷门浏览器名字没关键词）：
+            // 直接按旧行为打开，不弹一个只剩一行的列表
+            if (others.isEmpty()) {
+                i(
+                    "browser pick fallback default=${defaultPkg ?: "-"} " +
+                        "browsers=${all.count { it.browser }} total=${all.size} url=$url",
+                )
+                openExternal(activity, url, defaultPkg)
+                return@runCatching
+            }
+            i("browser pick show n=${others.size} default=${defaultPkg ?: "-"}")
+
+            val dialog = Dialog(activity)
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+            val card = RoundCard(activity).apply {
+                fillColor = fill
+                strokeColor = stroke
+                shadowColorValue = shadowColor
+            }
+            // 行放在 ScrollView 里：浏览器多的时候不截断，超出卡片高度就滚动
+            val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+            val scroll = android.widget.ScrollView(activity).apply {
+                isVerticalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                addView(
+                    rows,
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+            card.addView(
+                scroll,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+
+            fun rowBackground(): Drawable = android.graphics.drawable.StateListDrawable().apply {
+                addState(
+                    intArrayOf(android.R.attr.state_pressed),
+                    GradientDrawable().apply {
+                        cornerRadius = dp(11).toFloat()
+                        setColor(pressFill)
+                    },
+                )
+                addState(
+                    intArrayOf(),
+                    GradientDrawable().apply {
+                        cornerRadius = dp(11).toFloat()
+                        setColor(0x00000000)
+                    },
+                )
+            }
+
+            fun addRow(pkg: String?, label: String, subtitle: String?, onTap: () -> Unit) {
+                val row = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(9), dp(14), dp(9))
+                    isClickable = true
+                    isFocusable = true
+                    background = rowBackground()
+                    setOnClickListener { onTap() }
+                }
+                val iconView = android.widget.ImageView(activity).apply {
+                    scaleType = android.widget.ImageView.ScaleType.CENTER
+                    val bmp = iconOf(pkg)
+                    if (bmp != null) setImageBitmap(bmp)
+                    else setImageDrawable(BrowserGlyphDrawable(glyphColor))
+                }
+                row.addView(
+                    iconView,
+                    LinearLayout.LayoutParams(dp(PICKER_ICON_DP), dp(PICKER_ICON_DP))
+                        .apply { rightMargin = dp(10) },
+                )
+                val texts = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+                texts.addView(
+                    TextView(activity).apply {
+                        text = label
+                        textSize = 15f
+                        setTextColor(glyphColor)
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    },
+                )
+                if (subtitle != null) {
+                    texts.addView(
+                        TextView(activity).apply {
+                            text = subtitle
+                            textSize = 11f
+                            setTextColor(subColor)
+                            maxLines = 1
+                        },
+                    )
+                }
+                row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                rows.addView(
+                    row,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+
+            // 第一行永远是系统默认浏览器：认不出默认包名时文案退成「系统浏览器」，
+            // 点击仍然按旧行为走（不带 setPackage，系统自己决定谁接）
+            addRow(
+                defaultPkg,
+                defaultPkg?.let { labelOf(it) } ?: "系统浏览器",
+                if (defaultPkg != null) "系统默认" else null,
+            ) {
+                dialog.dismiss()
+                i("browser pick default pkg=${defaultPkg ?: "-"} url=$url")
+                openExternal(activity, url, defaultPkg)
+            }
+            others.forEach { entry ->
+                addRow(entry.pkg, entry.label, null) {
+                    dialog.dismiss()
+                    i("browser pick pkg=${entry.pkg} url=$url")
+                    openExternal(activity, url, entry.pkg)
+                }
+            }
+
+            dialog.setContentView(card)
+            dialog.setCanceledOnTouchOutside(true)
+
+            val win = dialog.window ?: return@runCatching
+            win.setBackgroundDrawableResource(android.R.color.transparent)
+            win.setGravity(Gravity.TOP or Gravity.START)
+            win.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+            win.attributes = win.attributes.apply { dimAmount = 0.10f }
+
+            val bounds = activity.windowManager.currentWindowMetrics.bounds
+            val bars = activity.window?.decorView?.rootWindowInsets
+                ?.getInsets(WindowInsets.Type.systemBars())
+            val screenW = bounds.width()
+            val availH = (bounds.height() - (bars?.top ?: 0) - (bars?.bottom ?: 0)).coerceAtLeast(1)
+
+            card.measure(
+                View.MeasureSpec.makeMeasureSpec(dp(PICKER_WIDTH_DP), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            // 浏览器装满一屏时锁高度，交给 ScrollView；否则卡片会被顶到屏幕外
+            val maxCardH = (availH * 0.62f).toInt()
+            if (card.measuredHeight > maxCardH) {
+                val visibleRows = (scroll.measuredHeight - (card.measuredHeight - maxCardH))
+                    .coerceAtLeast(dp(60))
+                (scroll.layoutParams as LinearLayout.LayoutParams).apply {
+                    height = visibleRows
+                    scroll.layoutParams = this
+                }
+                card.measure(
+                    View.MeasureSpec.makeMeasureSpec(dp(PICKER_WIDTH_DP), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(maxCardH, View.MeasureSpec.EXACTLY),
+                )
+            }
+            win.setLayout(
+                card.measuredWidth.coerceAtLeast(1),
+                card.measuredHeight.coerceAtLeast(1),
+            )
+
+            // Dialog 与胶囊共用同一个坐标原点（状态栏下方），anchor 已经是视觉坐标，
+            // 窗口坐标仍然要减掉自绘阴影的 padding
+            val shadowPad = dp(CHOOSER_SHADOW_DP)
+            val innerW = (card.measuredWidth - shadowPad * 2).coerceAtLeast(1)
+            val innerH = (card.measuredHeight - shadowPad * 2).coerceAtLeast(1)
+            val maxX = (screenW - innerW).coerceAtLeast(0)
+            val maxY = (availH - innerH).coerceAtLeast(0)
+            var x = ((anchor?.let { (it.left + it.right) / 2 } ?: (screenW / 2)) - innerW / 2)
+            // 优先出现在胶囊上方；上面放不下再落到胶囊下方，最后才夹到可见范围内
+            var y = if (anchor != null) anchor.top - innerH - dp(6) else maxY / 2
+            if (y < 0) y = (anchor?.bottom ?: 0) + dp(6)
+            x = x.coerceIn(0, maxX)
+            y = y.coerceIn(0, maxY)
+            val pos = win.attributes
+            pos.x = x - shadowPad
+            pos.y = y - shadowPad
+            win.attributes = pos
+
+            pickerHold.add(activity)
+            dialog.setOnDismissListener {
+                pickerHold.remove(activity)
+                // 与胶囊一致的收尾：列表被取消（点空白 / 返回键）时，宿主为这次点击开的
+                // 空白容器还是空的，得关掉，否则白白停在「加载中…」的白页上
+                activity.window?.decorView?.postDelayed({
+                    val stillTracked = synchronized(containerLock) {
+                        containersToClose.containsKey(activity)
+                    }
+                    if (stillTracked && !activity.isFinishing && !activity.isDestroyed) {
+                        i("close after picker dismiss ${activity.javaClass.name}")
+                        closeContainer(activity)
+                    }
+                }, DISMISS_RESTORE_DELAY_MS)
+            }
+            card.alpha = 0f
+            dialog.show()
+            i("picker shown ${card.measuredWidth}x${card.measuredHeight}")
+            card.animate().alpha(1f).setDuration(CHOOSER_FADE_MS).start()
+        }.onFailure {
+            pickerHold.remove(activity)
+            XLog.w("show browser picker failed", it)
+            openExternal(activity, url)
+        }
     }
 
     /**
@@ -1648,6 +2016,14 @@ internal object HookEngine {
 
     /** 图标显示尺寸。 */
     private const val CHOOSER_ICON_DP = 28
+
+    /** 浏览器选择列表的卡片宽度、图标尺寸与最多显示条数（超出滚动）。 */
+    private const val PICKER_WIDTH_DP = 220
+    private const val PICKER_ICON_DP = 24
+    private const val PICKER_MAX_ITEMS = 20
+
+    /** 系统给「浏览器」这个角色留的分类，比看谁能打开 http 更准。 */
+    private const val APP_BROWSER_CATEGORY = "android.intent.category.APP_BROWSER"
 
     /** 宿主进程自己的位置副本（每个宿主应用各存一份，模块被冻结时兜底）。 */
     private const val LOCAL_POS_PREFS = "exlindev_chooser_pos"
@@ -2120,10 +2496,23 @@ internal object HookEngine {
                         ).show()
                     }
                 } else {
-                    // 长按左半边 = 「这次就用浏览器」：必须给原始 http 地址。
-                    // 拿展开后的 meituanwaimai:// 之类交给 ACTION_VIEW，浏览器不认，
-                    // 系统会把它转给唯一能处理的应用，看起来就像又打开了目标应用。
-                    openExternal(activity, browserUrl)
+                    // 长按左半边 = 「这次用哪个浏览器」：弹列表让用户自己选，不再固定走默认。
+                    // 必须给原始 http 地址——展开后的 meituanwaimai:// 之类交给 ACTION_VIEW，
+                    // 浏览器不认，系统会转给唯一能处理的应用，看起来就像又打开了目标应用。
+                    // 锚点取胶囊当前的视觉位置（窗口坐标要减掉自绘阴影的 padding）。
+                    val sh = dp(CHOOSER_SHADOW_DP)
+                    val attrs = dialog.window?.attributes
+                    val anchor = if (attrs != null) {
+                        android.graphics.Rect(
+                            attrs.x + sh,
+                            attrs.y + sh,
+                            attrs.x + sh + (card.width - sh * 2),
+                            attrs.y + sh + (card.height - sh * 2),
+                        )
+                    } else {
+                        null
+                    }
+                    pickBrowser(activity, browserUrl, anchor)
                 }
             }
 
@@ -2216,7 +2605,10 @@ internal object HookEngine {
                     val stillTracked = synchronized(containerLock) {
                         containersToClose.containsKey(activity)
                     }
-                    if (stillTracked && !activity.isFinishing && !activity.isDestroyed) {
+                    // 正在选浏览器时先别关：列表就挂在同一个 Activity 上
+                    if (stillTracked && !pickerHold.contains(activity) &&
+                        !activity.isFinishing && !activity.isDestroyed
+                    ) {
                         i("close after dismiss ${activity.javaClass.name}")
                         closeContainer(activity)
                     }
@@ -2269,7 +2661,7 @@ internal object HookEngine {
      * 阴影在 [onDraw] 里用 setShadowLayer 自绘（而不是 elevation，后者会被窗口矩形裁成黑边），
      * 外面留 [CHOOSER_SHADOW_DP] 的 padding 当绘制区；圆角取内部高度的一半。
      *
-     * 触摸：按住不动到 [CHOOSER_LONG_PRESS_MS] 立刻执行那一半的功能（左＝系统浏览器、右＝复制链接）；
+     * 触摸：按住不动到 [CHOOSER_LONG_PRESS_MS] 立刻执行那一半的功能（左＝选择浏览器、右＝复制链接）；
      * 拖动则要先按住中间的**分隔线**（把手半宽 [CHOOSER_DRAG_HANDLE_DP]）同样到点，震动之后移动才开始拖。
      * 也就是：两半负责点击与长按功能，分隔线负责长按拖动，长按之前滑动什么都不做，不会误触。
      */
@@ -2378,7 +2770,7 @@ internal object HookEngine {
                 longPressed = true
                 suppressClick = true
                 performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                // 到点立刻执行那一半的功能（左＝系统浏览器，右＝复制链接），不等松手。
+                // 到点立刻执行那一半的功能（左＝弹浏览器列表，右＝复制链接），不等松手。
                 // 拖动不再依赖长按：手指只要离开原位超过阈值就直接进拖动，所以两者不抢手势。
                 onLongPressIdle?.invoke(downOnRight)
             }
@@ -2494,7 +2886,7 @@ internal object HookEngine {
                         dragging = false
                         onDragEnd?.invoke()
                     }
-                    // 长按到点那一下已经执行了功能（左＝浏览器，右＝复制链接），这里只收尾。
+                    // 长按到点那一下已经执行了功能（左＝选浏览器，右＝复制链接），这里只收尾。
                     longPressed = false
                 }
             }
@@ -2505,6 +2897,78 @@ internal object HookEngine {
             removeCallbacks(longPressRunnable)
             removeCallbacks(dragArmRunnable)
             super.onDetachedFromWindow()
+        }
+    }
+
+    /**
+     * 圆角卡片：与胶囊同一套阴影画法（elevation 会被窗口矩形裁掉，只剩底下一道黑边）。
+     *
+     * 窗口里留 [CHOOSER_SHADOW_DP] 的 padding 当绘制区，圆角固定 16dp，内容按行堆叠；
+     * 行自己的按下高亮由 StateListDrawable 画，不走 ripple（宿主可能没有 Material 主题）。
+     */
+    private class RoundCard(context: Context) : LinearLayout(context) {
+
+        private val density = resources.displayMetrics.density
+        private val shadowPadPx = (CHOOSER_SHADOW_DP * density + 0.5f).toInt()
+        private val cornerRadius = 16 * density
+
+        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = density
+        }
+
+        private val cardPath = Path()
+        private val cardRect = RectF()
+
+        var fillColor: Int = 0
+            set(value) {
+                field = value
+                bgPaint.color = value
+                invalidate()
+            }
+
+        var strokeColor: Int = 0
+            set(value) {
+                field = value
+                borderPaint.color = value
+                invalidate()
+            }
+
+        var shadowColorValue: Int = 0
+            set(value) {
+                field = value
+                // 填充色与阴影同色，避免路径抗锯齿边缘叠出纯黑锯齿
+                shadowPaint.color = value
+                shadowPaint.setShadowLayer(8 * density, 0f, 2.5f * density, value)
+                invalidate()
+            }
+
+        init {
+            setWillNotDraw(false)
+            orientation = VERTICAL
+            setPadding(shadowPadPx, shadowPadPx, shadowPadPx, shadowPadPx)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (width <= 0 || height <= 0) return
+            cardRect.set(
+                paddingLeft.toFloat(),
+                paddingTop.toFloat(),
+                (width - paddingRight).toFloat(),
+                (height - paddingBottom).toFloat(),
+            )
+            cardPath.reset()
+            cardPath.addRoundRect(cardRect, cornerRadius, cornerRadius, Path.Direction.CW)
+            canvas.drawPath(cardPath, shadowPaint)
+            canvas.drawPath(cardPath, bgPaint)
+            if ((strokeColor ushr 24) != 0) canvas.drawPath(cardPath, borderPaint)
         }
     }
 

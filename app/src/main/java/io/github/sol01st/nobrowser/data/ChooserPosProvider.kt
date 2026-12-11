@@ -109,6 +109,13 @@ class ChooserPosProvider : ContentProvider() {
                 Bundle().apply { putString(KEY_JSON, json) }
             }
 
+            // 浏览器列表：宿主进程受自己的 <queries> 限制（同一个手机，微信里能看到 7 个、
+            // 某些 app 里可能只剩默认那一个），这里由模块自己查全量，一次 IPC 换跨应用一致。
+            // 结果只是包名 + 名称 + 是否真浏览器，不含图标，调用方自己按包名取。
+            METHOD_BROWSERS -> Bundle().apply {
+                putString(KEY_JSON, BrowserApps.loadJson(ctx))
+            }
+
             // 复制气泡：Xposed 侧命中规则后调这里，让常驻服务显示自绘悬浮窗。
             // 三个触发源（系统通道 / 应用通道 / 历史遗留）可能同时到达，这里做主进程统一去重。
             METHOD_HIDE -> {
@@ -299,6 +306,9 @@ class ChooserPosProvider : ContentProvider() {
         const val METHOD_CHANNEL_SET = "channel_set"
         /** 给 system_server 兜底读配置用：那边 getRemotePreferences 可能拿不到。 */
         const val METHOD_CONFIG_GET = "config_get"
+
+        /** 全量浏览器列表：宿主进程的包可见性不全，改由模块自己查。 */
+        const val METHOD_BROWSERS = "browsers"
         const val KEY_JSON = "json"
         const val KEY_DIAG = "diag"
         const val KEY_POS = "pos"
