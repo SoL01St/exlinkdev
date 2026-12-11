@@ -1754,13 +1754,14 @@ internal object HookEngine {
             // 能打开 http，但拿它们当浏览器用没有意义。
             val all = remoteBrowsers(activity) ?: localBrowsers(activity)
             val pool = if (onlyBrowsers) all.filter { it.browser } else all
-            val others = pool
-                .filter {
-                    it.pkg != activity.packageName &&
-                        it.pkg != Constants.SELF_PACKAGE &&
-                        it.pkg != defaultPkg
-                }
-                .take(PICKER_MAX_ITEMS)
+            // 不再截断：能打开链接的应用可能有很多，宁可整列滚动也不要悄悄漏掉后面的
+            val others = pool.filter {
+                it.pkg != activity.packageName &&
+                    it.pkg != Constants.SELF_PACKAGE &&
+                    it.pkg != defaultPkg
+            }
+            val browserItems = others.filter { it.browser }
+            val otherItems = others.filterNot { it.browser }
 
             // 没有第二个可选目标（例如只装了默认浏览器一个）：直接按旧行为打开
             if (others.isEmpty()) {
@@ -1870,7 +1871,25 @@ internal object HookEngine {
                 )
             }
 
-            // 第一行永远是系统默认浏览器：认不出默认包名时文案退成「系统浏览器」，
+            /** 分组小标题：只在「其他应用打开」这种长列表里出现。 */
+            fun sectionTitle(text: String) {
+                rows.addView(
+                    TextView(activity).apply {
+                        this.text = text
+                        textSize = 11f
+                        setTextColor(subColor)
+                        setPadding(dp(14), dp(10), dp(14), dp(2))
+                    },
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+
+            // 「其他应用打开」要分组：先把「浏览器」标题放出来，默认浏览器也归在这一组里
+            if (!onlyBrowsers && browserItems.isNotEmpty()) sectionTitle("浏览器")
+            // 默认浏览器永远是浏览器组的第一行：认不出默认包名时文案退成「系统浏览器」，
             // 点击仍然按旧行为走（不带 setPackage，系统自己决定谁接）
             addRow(
                 defaultPkg,
@@ -1881,11 +1900,16 @@ internal object HookEngine {
                 i("browser pick default pkg=${defaultPkg ?: "-"} url=$url")
                 openExternal(activity, url, defaultPkg)
             }
-            others.forEach { entry ->
-                addRow(entry.pkg, entry.label, null) {
-                    dialog.dismiss()
-                    i("browser pick pkg=${entry.pkg} url=$url")
-                    openExternal(activity, url, entry.pkg)
+            listOf(browserItems, otherItems).forEachIndexed { groupIndex, group ->
+                if (group.isEmpty()) return@forEachIndexed
+                // 只挑浏览器时列表里全是浏览器，加分组标题纯属噪音
+                if (!onlyBrowsers && groupIndex != 0) sectionTitle("其他应用")
+                group.forEach { entry ->
+                    addRow(entry.pkg, entry.label, null) {
+                        dialog.dismiss()
+                        i("browser pick pkg=${entry.pkg} url=$url")
+                        openExternal(activity, url, entry.pkg)
+                    }
                 }
             }
 
@@ -2080,7 +2104,6 @@ internal object HookEngine {
     /** 浏览器选择列表的卡片宽度、图标尺寸与最多显示条数（超出滚动）。 */
     private const val PICKER_WIDTH_DP = 220
     private const val PICKER_ICON_DP = 24
-    private const val PICKER_MAX_ITEMS = 20
 
     /** 系统给「浏览器」这个角色留的分类，比看谁能打开 http 更准。 */
     private const val APP_BROWSER_CATEGORY = "android.intent.category.APP_BROWSER"

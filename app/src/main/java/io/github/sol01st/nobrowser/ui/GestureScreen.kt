@@ -162,6 +162,21 @@ fun GestureScreen(onBack: () -> Unit) {
             }
 
             item {
+                GroupCard {
+                    BasicComponent(
+                        title = "恢复默认手势",
+                        summary = "四个手势回到初始状态，指定的浏览器一起清掉",
+                        onClick = {
+                            pickingFixed = false
+                            pendingSetter = null
+                            commit(GestureConfig())
+                            HintState.show("已恢复默认手势")
+                        },
+                    )
+                }
+            }
+
+            item {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
                     GESTURE_HINTS.forEachIndexed { index, line ->
                         if (index > 0) Spacer(Modifier.height(7.dp))
