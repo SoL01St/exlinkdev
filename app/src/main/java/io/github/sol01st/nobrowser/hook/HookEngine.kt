@@ -1891,8 +1891,33 @@ internal object HookEngine {
             val screenW = bounds.width()
             val availH = (bounds.height() - (bars?.top ?: 0) - (bars?.bottom ?: 0)).coerceAtLeast(1)
 
+            // 卡片宽度按内容算：量出最长的一行文字，再加上图标与左右内边距。
+            // 以前写死 220dp，浏览器只剩两三个短名字时右边会空掉一大截；
+            // 上下限负责兜住两头——太短不至于窄成一条，太长就交给行内的 ellipsize 截断。
+            val labelPaint = android.text.TextPaint().apply {
+                textSize = 15f * activity.resources.displayMetrics.scaledDensity
+            }
+            val subPaint = android.text.TextPaint().apply {
+                textSize = 11f * activity.resources.displayMetrics.scaledDensity
+            }
+            val widestText = runCatching {
+                var w = labelPaint.measureText(defaultPkg?.let { labelOf(it) } ?: "系统浏览器")
+                if (defaultPkg != null) w = maxOf(w, subPaint.measureText("系统默认"))
+                others.forEach { e -> w = maxOf(w, labelPaint.measureText(e.label)) }
+                w
+            }.getOrDefault(0f)
+            // 卡片四边各留了 CHOOSER_SHADOW_DP 的自绘阴影 padding，宽度要一起算上，
+            // 否则量出来的宽度里内容区会被阴影吃掉 2×10dp。
+            val pickerW = (widestText + dp(PICKER_ROW_LEAD_DP + PICKER_ICON_DP + PICKER_ICON_GAP_DP +
+                PICKER_ROW_TAIL_DP) + dp(CHOOSER_SHADOW_DP) * 2 + dp(6))
+                .toInt()
+                .coerceIn(
+                    dp(PICKER_MIN_WIDTH_DP),
+                    minOf(dp(PICKER_MAX_WIDTH_DP), (screenW * 0.82f).toInt()),
+                )
+
             card.measure(
-                View.MeasureSpec.makeMeasureSpec(dp(PICKER_WIDTH_DP), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(pickerW, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             )
             // 浏览器装满一屏时锁高度，交给 ScrollView；否则卡片会被顶到屏幕外
@@ -1905,7 +1930,7 @@ internal object HookEngine {
                     scroll.layoutParams = this
                 }
                 card.measure(
-                    View.MeasureSpec.makeMeasureSpec(dp(PICKER_WIDTH_DP), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(pickerW, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(maxCardH, View.MeasureSpec.EXACTLY),
                 )
             }
@@ -2065,7 +2090,17 @@ internal object HookEngine {
     private const val CHOOSER_ICON_DP = 28
 
     /** 浏览器选择列表的卡片宽度、图标尺寸与最多显示条数（超出滚动）。 */
-    private const val PICKER_WIDTH_DP = 220
+    /**
+     * 列表卡片宽度按最长一行文字算出来，再夹在这个区间里。
+     * 下限压到 160dp：只剩两三个短名字（如「Via」「Chrome」）时，
+     * 200dp 依然会在右边空出一条，160dp 刚好够 图标 + 名字 + 呼吸位。
+     */
+    private const val PICKER_MIN_WIDTH_DP = 160
+    private const val PICKER_MAX_WIDTH_DP = 300
+    /** addRow 里的内边距与图标间距，算宽度时要一起算进去。 */
+    private const val PICKER_ROW_LEAD_DP = 12
+    private const val PICKER_ICON_GAP_DP = 10
+    private const val PICKER_ROW_TAIL_DP = 14
     private const val PICKER_ICON_DP = 24
 
     /** 系统给「浏览器」这个角色留的分类，比看谁能打开 http 更准。 */
