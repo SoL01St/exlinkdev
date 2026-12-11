@@ -333,14 +333,20 @@ enum class GestureAction(val value: String, val label: String) {
     SYSTEM("system", "系统默认浏览器"),
     BROWSER_PICK("browser_pick", "其他浏览器打开"),
     BROWSER_FIXED("browser_fixed", "指定浏览器打开"),
-    APP_PICK("app_pick", "其他应用打开"),
     RULE("rule", "直达规则目标"),
     COPY("copy", "复制链接"),
     SHARE("share", "分享链接"),
     NONE("none", "无动作");
 
     companion object {
-        fun from(value: String?): GestureAction? = entries.firstOrNull { it.value == value }
+        /**
+         * 已经删掉的动作：旧配置里可能还留着，迁移到语义最近的替代，
+         * 免得读到不认识的值直接回落到「应用内打开」（等于这个手势白设了）。
+         */
+        private val LEGACY = mapOf("app_pick" to SHARE)
+
+        fun from(value: String?): GestureAction? =
+            entries.firstOrNull { it.value == value } ?: LEGACY[value]
     }
 }
 

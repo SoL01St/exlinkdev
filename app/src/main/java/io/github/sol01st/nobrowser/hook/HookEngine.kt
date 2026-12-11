@@ -1637,20 +1637,6 @@ internal object HookEngine {
         }, CHOOSER_FADE_MS + 40L)
     }
 
-    /**
-     * 「其他应用打开」：和浏览器列表同一套 UI，只是不过滤——凡是能打开这条链接的
-     * 应用都会出现（淘宝、京东、WPS、迅雷……），用来把链接临时交给某个 App。
-     */
-    private fun pickApp(activity: Activity, url: String, anchor: android.graphics.Rect?) {
-        android.os.Handler(Looper.getMainLooper()).postDelayed({
-            runCatching { showBrowserPicker(activity, url, anchor, onlyBrowsers = false) }
-                .onFailure {
-                    XLog.w("app picker failed", it)
-                    openExternal(activity, url)
-                }
-        }, CHOOSER_FADE_MS + 40L)
-    }
-
     /** 指定浏览器还在不在：卸载了就当没设置过，退回列表。 */
     private fun isPackageEnabled(activity: Activity, pkg: String): Boolean = runCatching {
         activity.packageManager.getApplicationInfo(pkg, 0).enabled
@@ -1683,14 +1669,12 @@ internal object HookEngine {
     }
 
     /**
-     * 「这次用哪个应用打开」的列表。
+     * 「这次用哪个浏览器打开」的列表。
      *
      * 第一行固定是系统默认浏览器：能解析出包名就 setPackage 直开，解析不出就按旧行为
      * 起一个不带包名的 ACTION_VIEW（系统会弹自己的选择器）。其余行来自
-     * queryIntentActivities，排除宿主自身（避免「用微信打开」）与模块自身，按名称排序。
-     *
-     * [onlyBrowsers] = true 时只列认出来的浏览器（「其他浏览器打开」）；
-     * false 时列全部能打开这条链接的应用（「其他应用打开」，淘宝、WPS、迅雷都会出现）。
+     * queryIntentActivities，只保留认出来的浏览器，并排除宿主自身（避免「用微信打开」）
+     * 与模块自身，按名称排序。
      *
      * 只有一个可选目标时没有选择的意义，直接按旧行为打开，不再多要一次点击。
      */
@@ -1698,7 +1682,6 @@ internal object HookEngine {
         activity: Activity,
         url: String,
         anchor: android.graphics.Rect?,
-        onlyBrowsers: Boolean = true,
     ) {
         if (activity.isFinishing || activity.isDestroyed) {
             openExternalDetached(activity, url)
@@ -1750,29 +1733,27 @@ internal object HookEngine {
             }
 
             // 优先用模块进程查到的全量列表（不受宿主 <queries> 限制），拿不到再退回进程内查询。
-            // onlyBrowsers 时只保留认出来是浏览器的：京东 / 天猫 / 微博 / WPS 这些都声明了
-            // 能打开 http，但拿它们当浏览器用没有意义。
+            // 只列认出来是浏览器的：京东 / 天猫 / 微博 / WPS 这些也声明了能打开 http，
+            // 拿它们当浏览器用没意义——要把链接交给别的应用时用「分享链接」，覆盖更广。
             val all = remoteBrowsers(activity) ?: localBrowsers(activity)
-            val pool = if (onlyBrowsers) all.filter { it.browser } else all
-            // 不再截断：能打开链接的应用可能有很多，宁可整列滚动也不要悄悄漏掉后面的
-            val others = pool.filter {
-                it.pkg != activity.packageName &&
+            // 不截断：浏览器可能装得很多，宁可整列滚动也不要悄悄漏掉后面的
+            val others = all.filter {
+                it.browser &&
+                    it.pkg != activity.packageName &&
                     it.pkg != Constants.SELF_PACKAGE &&
                     it.pkg != defaultPkg
             }
-            val browserItems = others.filter { it.browser }
-            val otherItems = others.filterNot { it.browser }
 
             // 没有第二个可选目标（例如只装了默认浏览器一个）：直接按旧行为打开
             if (others.isEmpty()) {
                 i(
-                    "browser pick fallback default=${defaultPkg ?: "-"} onlyBrowsers=$onlyBrowsers " +
+                    "browser pick fallback default=${defaultPkg ?: "-"} " +
                         "browsers=${all.count { it.browser }} total=${all.size} url=$url",
                 )
                 openExternal(activity, url, defaultPkg)
                 return@runCatching
             }
-            i("browser pick show n=${others.size} onlyBrowsers=$onlyBrowsers default=${defaultPkg ?: "-"}")
+            i("browser pick show n=${others.size} default=${defaultPkg ?: "-"}")
 
             val dialog = Dialog(activity)
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -1871,25 +1852,7 @@ internal object HookEngine {
                 )
             }
 
-            /** 分组小标题：只在「其他应用打开」这种长列表里出现。 */
-            fun sectionTitle(text: String) {
-                rows.addView(
-                    TextView(activity).apply {
-                        this.text = text
-                        textSize = 11f
-                        setTextColor(subColor)
-                        setPadding(dp(14), dp(10), dp(14), dp(2))
-                    },
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ),
-                )
-            }
-
-            // 「其他应用打开」要分组：先把「浏览器」标题放出来，默认浏览器也归在这一组里
-            if (!onlyBrowsers && browserItems.isNotEmpty()) sectionTitle("浏览器")
-            // 默认浏览器永远是浏览器组的第一行：认不出默认包名时文案退成「系统浏览器」，
+            // 第一行永远是系统默认浏览器：认不出默认包名时文案退成「系统浏览器」，
             // 点击仍然按旧行为走（不带 setPackage，系统自己决定谁接）
             addRow(
                 defaultPkg,
@@ -1900,16 +1863,11 @@ internal object HookEngine {
                 i("browser pick default pkg=${defaultPkg ?: "-"} url=$url")
                 openExternal(activity, url, defaultPkg)
             }
-            listOf(browserItems, otherItems).forEachIndexed { groupIndex, group ->
-                if (group.isEmpty()) return@forEachIndexed
-                // 只挑浏览器时列表里全是浏览器，加分组标题纯属噪音
-                if (!onlyBrowsers && groupIndex != 0) sectionTitle("其他应用")
-                group.forEach { entry ->
-                    addRow(entry.pkg, entry.label, null) {
-                        dialog.dismiss()
-                        i("browser pick pkg=${entry.pkg} url=$url")
-                        openExternal(activity, url, entry.pkg)
-                    }
+            others.forEach { entry ->
+                addRow(entry.pkg, entry.label, null) {
+                    dialog.dismiss()
+                    i("browser pick pkg=${entry.pkg} url=$url")
+                    openExternal(activity, url, entry.pkg)
                 }
             }
 
@@ -2401,20 +2359,6 @@ internal object HookEngine {
 
             val browserGlyphBmp = glyphBitmap(BrowserGlyphDrawable(glyphColor))
 
-            // 「其他应用打开」：2×2 四个圆角方块，和系统文件管理器里的「更多应用」同一个意思
-            val appsGlyphBmp = glyphBitmap(
-                StrokeGlyphDrawable(glyphColor) { c, p, s ->
-                    val r = 1.9f * s
-                    for (dx in 0..1) {
-                        for (dy in 0..1) {
-                            val x = (3.1f + dx * 10.6f) * s
-                            val y = (3.1f + dy * 10.6f) * s
-                            c.drawRoundRect(x, y, x + 7.2f * s, y + 7.2f * s, r, r, p)
-                        }
-                    }
-                },
-            )
-
             // 「复制链接」：两块叠起来的圆角矩形（剪贴板）
             val copyGlyphBmp = glyphBitmap(
                 StrokeGlyphDrawable(glyphColor) { c, p, s ->
@@ -2533,7 +2477,6 @@ internal object HookEngine {
                     if (bmp != null) bmp to (cachedLabel(pkg) ?: "指定浏览器打开")
                     else browserGlyphBmp to "其他浏览器打开"
                 }
-                GestureAction.APP_PICK -> appsGlyphBmp to "其他应用打开"
                 GestureAction.RULE -> ruleIconBmp to ruleLabel
                 GestureAction.COPY -> copyGlyphBmp to "复制链接"
                 GestureAction.SHARE -> shareGlyphBmp to "分享链接"
@@ -2637,7 +2580,6 @@ internal object HookEngine {
                             pickBrowser(activity, browserUrl, anchorRect())
                         }
                     }
-                    GestureAction.APP_PICK -> pickApp(activity, browserUrl, anchorRect())
                     GestureAction.RULE -> {
                         // 命中规则跳目标 App，没命中退成系统默认浏览器（老行为）
                         val current = resolvedDest
