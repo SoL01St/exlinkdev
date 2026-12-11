@@ -7,10 +7,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -30,6 +33,8 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.PathParser
+import io.github.sol01st.nobrowser.core.ActionIconPaths
 import io.github.sol01st.nobrowser.core.BrowserResolver
 import io.github.sol01st.nobrowser.core.Constants
 import io.github.sol01st.nobrowser.core.DefaultRules
@@ -2357,35 +2362,39 @@ internal object HookEngine {
             fun glyphBitmap(drawable: Drawable): android.graphics.Bitmap? =
                 runCatching { rasterize(drawable) }.getOrNull()
 
-            val browserGlyphBmp = glyphBitmap(BrowserGlyphDrawable(glyphColor))
+            // 动作图标来自 MingCute Icon「Fill」系列（Apache-2.0，未改形状），
+            // 只带 24×24 的 path data，运行期用 PathParser 解析成 Path 再按图标尺寸光栅化。
+            // 不用位图也不读模块 assets：hook 跑在宿主进程里拿不到自己的资源，
+            // 矢量路径反而更小，且任意 dpi 都锐利。
+            // 每个动作一个色，直接取 iOS 系统色（浅色用 light 值，深色用 dark 值），
+            // 这四个是 Apple HIG 里的 systemBlue / systemGreen / systemOrange / systemGray。
+            val iconBlue = if (dark) 0xFF0A84FF.toInt() else 0xFF007AFF.toInt()
+            val iconGreen = if (dark) 0xFF30D158.toInt() else 0xFF34C759.toInt()
+            val iconOrange = if (dark) 0xFFFF9F0A.toInt() else 0xFFFF9500.toInt()
+            val iconGray = 0xFF8E8E93.toInt()
+            fun vectorIcon(pathData: String, tint: Int): android.graphics.Bitmap? = runCatching {
+                val path = PathParser.createPathFromPathData(pathData)
+                    ?: return@runCatching null
+                val bmp = android.graphics.Bitmap.createBitmap(
+                    iconPx,
+                    iconPx,
+                    android.graphics.Bitmap.Config.ARGB_8888,
+                )
+                val canvas = Canvas(bmp)
+                val scale = iconPx / ActionIconPaths.VIEW_SIZE
+                canvas.scale(scale, scale)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = tint
+                    style = Paint.Style.FILL
+                }
+                canvas.drawPath(path, paint)
+                bmp
+            }.getOrNull()
 
-            // 「复制链接」：两块叠起来的圆角矩形（剪贴板）
-            val copyGlyphBmp = glyphBitmap(
-                StrokeGlyphDrawable(glyphColor) { c, p, s ->
-                    c.drawRoundRect(8.6f * s, 2.6f * s, 21.4f * s, 15.4f * s, 2.6f * s, 2.6f * s, p)
-                    c.drawRoundRect(2.6f * s, 8.6f * s, 15.4f * s, 21.4f * s, 2.6f * s, 2.6f * s, p)
-                },
-            )
-
-            // 「分享链接」：三个节点 + 两条连线，就是系统分享那个形状
-            val shareGlyphBmp = glyphBitmap(
-                StrokeGlyphDrawable(glyphColor) { c, p, s ->
-                    val dot = Paint(p).apply { style = Paint.Style.FILL }
-                    c.drawCircle(18f * s, 5.2f * s, 2.4f * s, dot)
-                    c.drawCircle(6f * s, 12f * s, 2.4f * s, dot)
-                    c.drawCircle(18f * s, 18.8f * s, 2.4f * s, dot)
-                    c.drawLine(8.1f * s, 10.9f * s, 15.9f * s, 6.2f * s, p)
-                    c.drawLine(8.1f * s, 13.1f * s, 15.9f * s, 17.8f * s, p)
-                },
-            )
-
-            // 「无动作」：禁止符号，一眼看出这一边什么都不做
-            val noneGlyphBmp = glyphBitmap(
-                StrokeGlyphDrawable(glyphColor) { c, p, s ->
-                    c.drawCircle(12f * s, 12f * s, 8.2f * s, p)
-                    c.drawLine(6.2f * s, 17.8f * s, 17.8f * s, 6.2f * s, p)
-                },
-            )
+            val browserGlyphBmp = vectorIcon(ActionIconPaths.BROWSER, iconBlue)
+            val copyGlyphBmp = vectorIcon(ActionIconPaths.COPY, iconGreen)
+            val shareGlyphBmp = vectorIcon(ActionIconPaths.SHARE, iconOrange)
+            val noneGlyphBmp = vectorIcon(ActionIconPaths.NONE, iconGray)
 
             // 默认浏览器图标按「浏览器包名」缓存；拿不到包名（会走系统选择器）时退回通用图形
             val defaultBrowserBmp: android.graphics.Bitmap? = runCatching {
@@ -3165,6 +3174,90 @@ internal object HookEngine {
 
         override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
             paint.colorFilter = colorFilter
+            invalidateSelf()
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    /**
+     * 渐变动作图标：斜向渐变圆角底 + 白色符号 + 顶部一层很轻的柔光。
+     * 走 HyperOS 默认图标那条路——底色本身有颜色和过渡，符号是白的，不再垫白底。
+     * 配色刻意避开蓝紫：青蓝＝浏览器、橙＝复制、绿＝分享、灰＝这一边什么都不做。
+     * 按 24×24 设计稿缩放：块画在 1.2..22.8、圆角 6.2、符号线宽 2.2。
+     */
+    private class GradientTileGlyphDrawable(
+        private val baseTop: Int,
+        private val baseBottom: Int,
+        private val symbol: (Canvas, Paint, Float) -> Unit,
+    ) : Drawable() {
+
+        private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val sheen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = 0xFFFFFFFF.toInt()
+        }
+        private val rect = RectF()
+        private val clip = Path()
+
+        override fun draw(canvas: Canvas) {
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            if (w <= 0f || h <= 0f) return
+            val size = minOf(w, h)
+            val scale = size / 24f
+            canvas.save()
+            canvas.translate(bounds.left + (w - size) / 2f, bounds.top + (h - size) / 2f)
+
+            val corner = 6.2f * scale
+            val left = 1.2f * scale
+            val right = 22.8f * scale
+            rect.set(left, left, right, right)
+
+            // 1. 斜向渐变底
+            body.shader = LinearGradient(
+                left, left, right, right,
+                baseTop, baseBottom,
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRoundRect(rect, corner, corner, body)
+            body.shader = null
+
+            // 2. 顶部柔光，很轻的一层，别做成玻璃
+            clip.reset()
+            clip.addRoundRect(rect, corner, corner, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(clip)
+            val sheenBottom = left + (right - left) * 0.48f
+            sheen.shader = LinearGradient(
+                0f, left, 0f, sheenBottom,
+                0x40FFFFFF, 0x00FFFFFF,
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(left, left, right, sheenBottom, sheen)
+            sheen.shader = null
+            canvas.restore()
+
+            ink.strokeWidth = 2.2f * scale
+            symbol(canvas, ink, scale)
+            canvas.restore()
+        }
+
+        override fun setAlpha(alpha: Int) {
+            body.alpha = alpha
+            sheen.alpha = alpha
+            ink.alpha = alpha
+            invalidateSelf()
+        }
+
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+            body.colorFilter = colorFilter
+            sheen.colorFilter = colorFilter
+            ink.colorFilter = colorFilter
             invalidateSelf()
         }
 
