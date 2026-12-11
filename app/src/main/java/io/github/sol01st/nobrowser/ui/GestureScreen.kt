@@ -45,8 +45,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 胶囊手势（设置 › 点击接管 › 胶囊手势）。
  *
- * 四个手势各有九个动作可选，默认值就是 5.1.0 的老手势：
- * 左单击＝应用内打开、左长按＝系统默认浏览器、右单击＝直达规则目标、右长按＝复制链接。
+ * 四个手势各有九个动作可选，页面底部逐条说明每个动作做什么、以及怎么拖动胶囊。
  *
  * 「指定浏览器打开」需要额外记住一个包名：每次选中它都会弹一次浏览器列表（当前那个置顶），
  * 这一行会显示成「指定浏览器打开 · Chrome」；那个浏览器卸载了会退回「其他浏览器打开」。
@@ -164,18 +163,14 @@ fun GestureScreen(onBack: () -> Unit) {
 
             item {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                    AppText(
-                        "左半边默认是宿主应用内打开，右半边默认跳分发规则；长按左半边默认用系统浏览器，" +
-                            "长按右半边复制链接。所有这些都可以换成上面的任意动作。",
-                        fontSize = 11.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    AppText(
-                        "「无动作」= 该手势什么都不做，胶囊不会消失，还能点另一边。",
-                        fontSize = 11.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
+                    GESTURE_HINTS.forEachIndexed { index, line ->
+                        if (index > 0) Spacer(Modifier.height(7.dp))
+                        AppText(
+                            line,
+                            fontSize = 11.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
                 }
             }
         }
@@ -211,6 +206,7 @@ fun GestureScreen(onBack: () -> Unit) {
                         val current = item.packageName == config.fixedBrowser
                         BasicComponent(
                             title = if (current) "${item.label}（当前）" else item.label,
+                            startAction = { AppIcon(item.packageName, size = 34.dp) },
                             onClick = {
                                 val next = (pendingSetter?.invoke(config, GestureAction.BROWSER_FIXED) ?: config)
                                     .copy(fixedBrowser = item.packageName)
@@ -250,3 +246,20 @@ private fun GestureDropdown(
         onSelectedIndexChange = { index -> onPick(entries[index]) },
     )
 }
+
+/**
+ * 页面底部的动作说明：一行一条，九个动作按下拉里的顺序排，最后补一条拖动胶囊。
+ * 只讲「选这个会怎样」，不描述任何默认手势。
+ */
+private val GESTURE_HINTS = listOf(
+    "应用内打开：用原应用自己的浏览器打开，等于这次没被接管。",
+    "系统默认浏览器：交给系统默认浏览器。",
+    "其他浏览器打开：弹列表，这次自己挑一个。",
+    "指定浏览器打开：固定用选好的那个浏览器。",
+    "其他应用打开：弹列表，交给任意能打开它的应用。",
+    "直达规则目标：按规则跳目标应用，没命中用默认浏览器。",
+    "复制链接：把链接复制到剪贴板。",
+    "分享链接：调用系统分享面板。",
+    "无动作：这一边什么都不做，胶囊不消失，还能点另一边。",
+    "拖动胶囊：按住中间的分隔线，可以移动位置。",
+)

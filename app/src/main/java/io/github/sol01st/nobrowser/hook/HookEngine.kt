@@ -2372,21 +2372,67 @@ internal object HookEngine {
                 activity.packageManager.getApplicationIcon(activity.packageName)
             }
 
-            // 右半边：命中去向规则时换成目标应用的图标，没命中仍是系统默认浏览器。
-            // 目标没装或图标取不到时安静退回浏览器图标，不能让整个胶囊因为一次取图标失败就不弹。
-            val targetPackage = destination?.target?.takeIf { it.isNotBlank() }
-            val externalLabel = targetPackage?.let { cachedLabel(it) } ?: "浏览器打开"
-            val externalIconBmp = if (targetPackage != null) {
-                cachedIcon(targetPackage) {
-                    activity.packageManager.getApplicationIcon(targetPackage)
-                }
-            } else {
-                // 默认浏览器图标按「浏览器包名」缓存；拿不到包名（会走系统选择器）时不缓存，
-                // 直接用通用图形，和原来的行为一致
-                val browserPkg = runCatching { BrowserResolver.resolve(activity) }.getOrNull()
+            /** 自绘小图标只在需要时压一次位图（其他浏览器 / 其他应用 / 复制 / 分享 / 无动作）。 */
+            fun glyphBitmap(drawable: Drawable): android.graphics.Bitmap? =
+                runCatching { rasterize(drawable) }.getOrNull()
+
+            val browserGlyphBmp = glyphBitmap(BrowserGlyphDrawable(glyphColor))
+
+            // 「其他应用打开」：2×2 四个圆角方块，和系统文件管理器里的「更多应用」同一个意思
+            val appsGlyphBmp = glyphBitmap(
+                StrokeGlyphDrawable(glyphColor) { c, p, s ->
+                    val r = 1.9f * s
+                    for (dx in 0..1) {
+                        for (dy in 0..1) {
+                            val x = (3.1f + dx * 10.6f) * s
+                            val y = (3.1f + dy * 10.6f) * s
+                            c.drawRoundRect(x, y, x + 7.2f * s, y + 7.2f * s, r, r, p)
+                        }
+                    }
+                },
+            )
+
+            // 「复制链接」：两块叠起来的圆角矩形（剪贴板）
+            val copyGlyphBmp = glyphBitmap(
+                StrokeGlyphDrawable(glyphColor) { c, p, s ->
+                    c.drawRoundRect(8.6f * s, 2.6f * s, 21.4f * s, 15.4f * s, 2.6f * s, 2.6f * s, p)
+                    c.drawRoundRect(2.6f * s, 8.6f * s, 15.4f * s, 21.4f * s, 2.6f * s, 2.6f * s, p)
+                },
+            )
+
+            // 「分享链接」：三个节点 + 两条连线，就是系统分享那个形状
+            val shareGlyphBmp = glyphBitmap(
+                StrokeGlyphDrawable(glyphColor) { c, p, s ->
+                    val dot = Paint(p).apply { style = Paint.Style.FILL }
+                    c.drawCircle(18f * s, 5.2f * s, 2.4f * s, dot)
+                    c.drawCircle(6f * s, 12f * s, 2.4f * s, dot)
+                    c.drawCircle(18f * s, 18.8f * s, 2.4f * s, dot)
+                    c.drawLine(8.1f * s, 10.9f * s, 15.9f * s, 6.2f * s, p)
+                    c.drawLine(8.1f * s, 13.1f * s, 15.9f * s, 17.8f * s, p)
+                },
+            )
+
+            // 「无动作」：禁止符号，一眼看出这一边什么都不做
+            val noneGlyphBmp = glyphBitmap(
+                StrokeGlyphDrawable(glyphColor) { c, p, s ->
+                    c.drawCircle(12f * s, 12f * s, 8.2f * s, p)
+                    c.drawLine(6.2f * s, 17.8f * s, 17.8f * s, 6.2f * s, p)
+                },
+            )
+
+            // 默认浏览器图标按「浏览器包名」缓存；拿不到包名（会走系统选择器）时退回通用图形
+            val defaultBrowserBmp: android.graphics.Bitmap? = runCatching {
+                val browserPkg = BrowserResolver.resolve(activity)
                 cachedIcon(browserPkg) { defaultBrowserIcon(activity) }
-                    ?: runCatching { rasterize(BrowserGlyphDrawable(glyphColor)) }.getOrNull()
-            }
+            }.getOrNull() ?: browserGlyphBmp
+
+            // 「直达规则目标」用的目标图标：命中去向规则时换成目标应用，没命中仍是系统默认浏览器。
+            // 目标没装或图标取不到时安静退回浏览器图标，不能让整个胶囊因为一次取图标失败就不弹。
+            val initialTargetPkg = destination?.target?.takeIf { it.isNotBlank() }
+            var ruleLabel: String = initialTargetPkg?.let { cachedLabel(it) } ?: "浏览器打开"
+            var ruleIconBmp: android.graphics.Bitmap? = initialTargetPkg?.let { pkg ->
+                cachedIcon(pkg) { activity.packageManager.getApplicationIcon(pkg) }
+            } ?: defaultBrowserBmp
 
             val dialog = Dialog(activity)
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -2444,6 +2490,31 @@ internal object HookEngine {
             // 手指一按下就停表，抬起/取消再从头数 6 秒：正犹豫、正拖着胶囊时不会被收走。
             card.onTouchHold = { down ->
                 if (down) card.removeCallbacks(autoDismiss) else armAutoDismiss()
+            }
+
+            /**
+             * 半边画什么：图标和无障碍文案都跟着这一边手势真正要做的动作走。
+             * 换了动作就换图标，不会再挂着宿主图标；指定浏览器卸了也退回通用浏览器图标。
+             */
+            fun visualFor(action: GestureAction): Pair<android.graphics.Bitmap?, String> = when (action) {
+                GestureAction.INSIDE -> hostIconBmp to "应用内打开"
+                GestureAction.SYSTEM -> defaultBrowserBmp to "系统默认浏览器"
+                GestureAction.BROWSER_PICK -> browserGlyphBmp to "其他浏览器打开"
+                GestureAction.BROWSER_FIXED -> {
+                    val pkg = gestures.fixedBrowser
+                    val bmp = if (pkg.isNotBlank() && isPackageEnabled(activity, pkg)) {
+                        cachedIcon(pkg) { activity.packageManager.getApplicationIcon(pkg) }
+                    } else {
+                        null
+                    }
+                    if (bmp != null) bmp to (cachedLabel(pkg) ?: "指定浏览器打开")
+                    else browserGlyphBmp to "其他浏览器打开"
+                }
+                GestureAction.APP_PICK -> appsGlyphBmp to "其他应用打开"
+                GestureAction.RULE -> ruleIconBmp to ruleLabel
+                GestureAction.COPY -> copyGlyphBmp to "复制链接"
+                GestureAction.SHARE -> shareGlyphBmp to "分享链接"
+                GestureAction.NONE -> noneGlyphBmp to "无动作"
             }
 
             /** 胶囊的一半：圆角跟着高度走，只保留朝外两侧，按下时铺一层淡色。 */
@@ -2564,11 +2635,13 @@ internal object HookEngine {
                 }
             }
 
-            val insideSeg = segmentIcon(hostIconBmp, true, "应用内打开") {
+            val (leftIconBmp, leftIconLabel) = visualFor(gestures.leftClick)
+            val insideSeg = segmentIcon(leftIconBmp, true, leftIconLabel) {
                 fadeOut()
                 performGesture(gestures.leftClick)
             }
-            val externalSeg = segmentIcon(externalIconBmp, false, externalLabel) {
+            val (rightIconBmp, rightIconLabel) = visualFor(gestures.rightClick)
+            val externalSeg = segmentIcon(rightIconBmp, false, rightIconLabel) {
                 fadeOut()
                 performGesture(gestures.rightClick)
             }
@@ -2584,13 +2657,18 @@ internal object HookEngine {
                 resolvedUrl = newUrl
                 runCatching {
                     val pkg = rule?.target?.takeIf { it.isNotBlank() }
-                    val label = pkg?.let { cachedLabel(it) } ?: "浏览器打开"
-                    val bitmap = pkg?.let { target ->
+                    ruleLabel = pkg?.let { cachedLabel(it) } ?: "浏览器打开"
+                    ruleIconBmp = pkg?.let { target ->
                         cachedIcon(target) { activity.packageManager.getApplicationIcon(target) }
-                    }
+                    } ?: defaultBrowserBmp
                     activity.runOnUiThread {
-                        if (bitmap != null) externalSeg.setImageBitmap(bitmap)
-                        externalSeg.contentDescription = label
+                        // 只要有一边是「直达规则目标」，它的图标和文案就跟着换
+                        val (leftBmp2, leftLabel2) = visualFor(gestures.leftClick)
+                        insideSeg.setImageBitmap(leftBmp2)
+                        insideSeg.contentDescription = leftLabel2
+                        val (rightBmp2, rightLabel2) = visualFor(gestures.rightClick)
+                        externalSeg.setImageBitmap(rightBmp2)
+                        externalSeg.contentDescription = rightLabel2
                     }
                 }.onFailure { XLog.w("refresh capsule failed", it) }
                 // 短链刚展开完，用户还没来得及看清，倒计时从头算。
@@ -3117,6 +3195,49 @@ internal object HookEngine {
         override fun setAlpha(alpha: Int) {
             if (alphaValue == alpha) return
             alphaValue = alpha
+            invalidateSelf()
+        }
+
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+            paint.colorFilter = colorFilter
+            invalidateSelf()
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    /**
+     * 单色描边小图标：胶囊某一半需要自绘图形时用（其他应用 / 复制 / 分享 / 无动作）。
+     * 统一按 24×24 的设计稿缩放，线宽固定 1.8，和 [BrowserGlyphDrawable] 的观感保持一致。
+     */
+    private class StrokeGlyphDrawable(
+        private val colorInt: Int,
+        private val body: (Canvas, Paint, Float) -> Unit,
+    ) : Drawable() {
+
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = colorInt
+        }
+
+        override fun draw(canvas: Canvas) {
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            if (w <= 0f || h <= 0f) return
+            val size = minOf(w, h)
+            val scale = size / 24f
+            canvas.save()
+            canvas.translate(bounds.left + (w - size) / 2f, bounds.top + (h - size) / 2f)
+            paint.strokeWidth = 1.8f * scale
+            body(canvas, paint, scale)
+            canvas.restore()
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
             invalidateSelf()
         }
 
