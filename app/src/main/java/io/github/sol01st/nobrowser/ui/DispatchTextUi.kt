@@ -161,7 +161,7 @@ internal fun DispatchPasteDialog(
                     parsed = null
                     chosen = emptyMap()
                 },
-                label = "163cn.tv,music.163.com | 网易云音乐 | orpheus://song/{1} | extract=[?&]id=(\\d+) | 302",
+                label = "m.tb.cn | 淘宝 | taobao://m.taobao.com/?url={url_enc} | 302",
                 useLabelAsPlaceholder = true,
                 singleLine = false,
                 // 必须给上限：以前只有 min，粘一段长 JSON 会把输入框一路撑高，
@@ -249,9 +249,10 @@ internal fun DispatchPasteDialog(
                             )
                             AppText(
                                 "${matchLabel(rule.matchMode)} ${matchSummary(rule.match)} · " +
-                                    actionLabel(rule.action),
+                                    actionLabel(rule.action) +
+                                    if (rule.clearClipboardBeforeJump) " · 跳转前清空系统剪贴板" else "",
                                 fontSize = 11.sp,
-                                maxLines = 1,
+                                maxLines = 2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
                         }
@@ -413,7 +414,8 @@ internal fun DispatchExportScreen(
                 item {
                     AppText(
                         "文本格式：一行一条，目标写包名或应用名都行；" +
-                            "值里带竖线或匹配内容是正则多行的规则会自动写成单行 JSON，导入端同样认。",
+                            "值里带竖线、匹配内容是正则多行，或开了「跳转前清空剪贴板」的规则" +
+                            "会自动写成单行 JSON，导入端同样认。",
                         fontSize = 11.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

@@ -31,6 +31,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -84,6 +86,10 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -1234,7 +1240,13 @@ private fun uniqueName(
     return "$base（$n）"
 }
 
+/** 模板变量：点一下插到光标处，省得记拼写。 */
+private val TemplateVariables = listOf(
+    "{url}", "{url_enc}", "{scheme}", "{host}", "{path}", "{query}", "{1}", "{2}",
+)
+
 /** 单条规则的编辑页。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DispatchEditScreen(
     initial: DispatchRule,
@@ -1479,38 +1491,106 @@ private fun DispatchEditScreen(
             }
 
             if (rule.action == DispatchRule.OPEN_SCHEME) {
+                // 两个框都用 TextFieldValue：变量要插到光标处，String 版拿不到 selection。
+                // 初始 selection 放在末尾——没聚焦就点变量时按「追加」处理，插到开头会很意外。
+                var schemeValue by remember {
+                    mutableStateOf(TextFieldValue(rule.scheme, TextRange(rule.scheme.length)))
+                }
+                var extractValue by remember {
+                    mutableStateOf(TextFieldValue(rule.extract, TextRange(rule.extract.length)))
+                }
+                // 变量插给谁：最近聚焦的那个框，默认模板
+                var editingField by remember { mutableStateOf(0) }
+
+                fun insertVariable(token: String) {
+                    val target = if (editingField == 1) extractValue else schemeValue
+                    val at = target.selection.start.coerceIn(0, target.text.length)
+                    val text = target.text.substring(0, at) + token + target.text.substring(at)
+                    val next = TextFieldValue(text, TextRange(at + token.length))
+                    if (editingField == 1) {
+                        extractValue = next
+                        rule = rule.copy(extract = text)
+                    } else {
+                        schemeValue = next
+                        rule = rule.copy(scheme = text)
+                    }
+                }
+
                 GroupCard(Modifier.padding(top = 10.dp)) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        TextField(
-                            value = rule.scheme,
-                            onValueChange = { rule = rule.copy(scheme = it) },
-                            label = "启动模板，如 xhsdiscover://item/{1}",
-                            useLabelAsPlaceholder = true,
-                            singleLine = false,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(6.dp))
                         AppText(
-                            "留空时直接把下方正则的捕获组当最终地址打开",
+                            "启动模板",
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(6.dp))
+                        TextField(
+                            value = schemeValue,
+                            onValueChange = {
+                                schemeValue = it
+                                rule = rule.copy(scheme = it.text)
+                            },
+                            label = """
+                                如 xhsdiscover://item/{1}
+                                留空时直接把下方正则的捕获组当最终地址打开
+                            """.trimIndent(),
+                            useLabelAsPlaceholder = true,
+                            singleLine = false,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { if (it.isFocused) editingField = 0 },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        // 变量是模板语法，贴在模板下方；点一下插到光标处
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            TemplateVariables.forEach { token ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MiuixTheme.colorScheme.surface)
+                                        .border(
+                                            1.dp,
+                                            MiuixTheme.colorScheme.outline,
+                                            RoundedCornerShape(8.dp),
+                                        )
+                                        .clickable { insertVariable(token) }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                ) {
+                                    AppText(
+                                        token,
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
                         // 提取正则紧跟模板：两者是配套的（一个抓捕获组、一个回填 {1}），
                         // 分开放会让人以为「链接重写」是另一个独立功能。
-                        TextField(
-                            value = rule.extract,
-                            onValueChange = { rule = rule.copy(extract = it) },
-                            label = "提取用正则（留空取整条链接）",
-                            useLabelAsPlaceholder = true,
-                            singleLine = false,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(6.dp))
                         AppText(
-                            "可用变量：{url} {scheme} {host} {path} {query} {1} {2}",
+                            "提取用正则",
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        TextField(
+                            value = extractValue,
+                            onValueChange = {
+                                extractValue = it
+                                rule = rule.copy(extract = it.text)
+                            },
+                            label = """
+                                如 [?&]id=(\d+)
+                                留空取整条链接
+                            """.trimIndent(),
+                            useLabelAsPlaceholder = true,
+                            singleLine = false,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { if (it.isFocused) editingField = 1 },
                         )
                     }
                 }

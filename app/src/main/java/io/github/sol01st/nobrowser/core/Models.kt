@@ -178,22 +178,31 @@ data class DispatchRule(
     /** 从复制气泡跳转时，启动目标前清空系统剪贴板。缺省关闭，兼容旧规则。 */
     var clearClipboardBeforeJump: Boolean = false,
 ) {
-    fun toJson(): JSONObject = JSONObject().apply {
-        put("name", name)
-        put("match", match)
-        put("matchMode", matchMode)
-        put("target", target)
-        put("action", action)
-        put("activity", activity)
-        put("scheme", scheme)
-        put("template", template)
-        put("extract", extract)
-        put("resolve302", resolve302)
-        put("redistribute", redistribute)
-        put("source", source)
-        put("enabled", enabled)
-        put("pinned", pinned)
-        put("clearClipboardBeforeJump", clearClipboardBeforeJump)
+    /**
+     * 序列化。[compact] = true 时只写与默认值不同的字段，专供「导出为文本」。
+     *
+     * 缺失字段在 [fromJson] 里一律回落到默认值，所以精简后的 JSON 读回来完全等价；
+     * 老版本同样按缺省处理，不会因为少了几个键就丢规则。
+     */
+    fun toJson(compact: Boolean = false): JSONObject = JSONObject().apply {
+        fun keep(needed: Boolean, key: String, value: Any) {
+            if (!compact || needed) put(key, value)
+        }
+        keep(name.isNotBlank(), "name", name)
+        keep(match.isNotBlank(), "match", match)
+        keep(matchMode != MATCH_HOST, "matchMode", matchMode)
+        keep(target.isNotBlank(), "target", target)
+        keep(action != OPEN_VIEW, "action", action)
+        keep(activity.isNotBlank(), "activity", activity)
+        keep(scheme.isNotBlank(), "scheme", scheme)
+        keep(template.isNotBlank(), "template", template)
+        keep(extract.isNotBlank(), "extract", extract)
+        keep(resolve302, "resolve302", resolve302)
+        keep(redistribute, "redistribute", redistribute)
+        keep(source != FROM_BOTH, "source", source)
+        keep(!enabled, "enabled", enabled)
+        keep(pinned, "pinned", pinned)
+        keep(clearClipboardBeforeJump, "clearClipboardBeforeJump", clearClipboardBeforeJump)
     }
 
     companion object {

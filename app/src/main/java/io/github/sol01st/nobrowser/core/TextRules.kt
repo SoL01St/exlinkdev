@@ -18,7 +18,13 @@ import org.json.JSONObject
  *
  * 整段 JSON 也认（含单条对象），交给 [RulesCodec.parseLoose]。导出时如果某条规则
  * 用行格式表达不了（值里带竖线、或 match 是多行正则），那一条就降级成单行 JSON——
- * 解析器逐行都认 JSON，所以这套格式是「可读优先、无损兜底」。
+ * 解析器逐行都认 JSON，所以这套格式是「可读优先、无损兜底」。降级时只写非默认字段
+ * （见 [DispatchRule.toJson] 的 compact），一条从 370 字符左右压到 150 上下。
+ *
+ * 开了「跳转前清空剪贴板」的规则也走单行 JSON：行格式没有对应的附加项，
+ * 而这个设置是 5.1.1 才加的字段，给它加标记（比如 `clearclip`）会让老版本
+ * 的 [parseLine] 落到「看不懂的附加项」把整行作废。JSON 行老版本照样读得进来，
+ * 只是读不到这个键时按 false 处理，等于「老版本降级、新版本完整」。
  */
 object TextRules {
 
@@ -201,7 +207,12 @@ object TextRules {
 
     fun encodeRule(rule: DispatchRule): String {
         val tpl = rule.template.ifBlank { rule.scheme }
-        if (mustUseJson(rule, tpl)) return rule.toJson().toString()
+        // 降级成 JSON 时只写非默认字段：完整版一条 370 字符左右，精简后 150 上下
+        if (mustUseJson(rule, tpl)) return rule.toJson(compact = true).toString()
+        // 清空剪贴板没有对应的附加项，加一个（clearclip）会让老版本的 parseLine
+        // 报「看不懂的附加项」并把整行作废；单行 JSON 老版本能吃，只是读不到这个键
+        // 就按 false 处理。宁可牺牲这一行的可读性，换跨版本可用。
+        if (rule.clearClipboardBeforeJump) return rule.toJson(compact = true).toString()
 
         val parts = mutableListOf<String>()
         parts += rule.match.replace("\n", " ").trim()
