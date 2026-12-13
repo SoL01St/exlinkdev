@@ -313,14 +313,29 @@ object UrlUtil {
         val raw = text.trim()
         if (raw.isEmpty()) return null
         val uri = findUri(raw) ?: raw
+        // 两轮：先挑「模板里的 {n} 在这条链接上真能填出来」的规则，再看兜底。
+        // 否则同域名下的多条规则（喜马拉雅声音分享 / 专辑分享就是这样）永远是列表第一条说了算，
+        // 命中另一类链接时捕获组取不到，展开成空串，用户看到的就是「识别到了却跳浏览器」。
+        var fallback: DispatchRule? = null
         for (rule in rules) {
             if (!rule.enabled) continue
             val source = rule.source
             if (source != DispatchRule.FROM_BOTH && source != from) continue
-            if (matchesDispatch(raw, uri, rule)) return rule
+            if (!matchesDispatch(raw, uri, rule)) continue
+            if (groupsFillable(rule, raw, uri)) return rule
+            if (fallback == null) fallback = rule
         }
-        return null
+        // 全都填不出来时仍返回第一条命中的：它多半标了 resolve302，
+        // 调用方会先把短链展开、拿真实地址再匹配一次，到那时才知道该归谁。
+        return fallback
     }
+
+    /**
+     * 规则的模板里写了 {n}，而这条链接上 extract 又匹配不上 —— 这条规则注定拼出空地址，
+     * 交给它只会退回浏览器。先跳过，让列表后面「能填」的规则接手。
+     */
+    private fun groupsFillable(rule: DispatchRule, text: String, url: String): Boolean =
+        groupsAvailable(rule.template.ifBlank { rule.scheme }, rule.extract, text, url)
 
     /**
      * 一条规则可以写多行，任一行命中即算命中。
