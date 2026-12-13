@@ -65,8 +65,8 @@ internal fun DispatchPasteDialog(
     names: Map<String, String>,
     labels: Map<String, List<String>>,
     onDismiss: () -> Unit,
-    /** 回调：最终列表、新增条数、因已存在而跳过的条数。 */
-    onApply: (List<DispatchRule>, Int, Int) -> Unit,
+    /** 回调：最终列表、本次真正新增的规则、因已存在而跳过的条数。 */
+    onApply: (List<DispatchRule>, List<DispatchRule>, Int) -> Unit,
 ) {
     val context = LocalContext.current
     var text by remember { mutableStateOf("") }
@@ -93,7 +93,7 @@ internal fun DispatchPasteDialog(
         val adjusted = RuleInstaller.adjust(context, effective)
         val result = RuleMerge.mergeDispatch(rules, adjusted, appendOnly = true)
         val named = uniqueImportNames(rules, result.list, names)
-        onApply(named, result.added, result.skipped)
+        onApply(named, result.addedRules, result.skipped)
     }
 
     /** 重名时按编辑页那套规则补（1）（2），只动这次新增的条目。 */

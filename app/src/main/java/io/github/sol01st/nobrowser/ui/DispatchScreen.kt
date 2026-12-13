@@ -331,6 +331,8 @@ fun DispatchScreen(
      * 默认只开「按名称」，所以新加的规则默认按拼音落到它该在的位置。
      */
     var sortPrefs by remember { mutableStateOf(UiPrefs.dispatchSort(context)) }
+    /** 刚导入进来的规则：业务键 → 失效时刻。列表据此打「新增」徽标，30 分钟后自动消失。 */
+    var importMarks by remember { mutableStateOf(store.loadImportMarks()) }
 
     val names = remember(installed) { installed.associate { it.pkg to it.label } }
     /** 应用名 → 包名，粘贴导入时用来把「网易云音乐」换算成包名。 */
@@ -390,6 +392,35 @@ fun DispatchScreen(
             val json = store.exportJson(store.load())
             val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
             if (!ok) HintState.show("规则未下发：LSPosed 未连接，本机无 root")
+        }
+    }
+
+    /** 记下这次导入真正新增的规则，列表里给它们挂 30 分钟的「新增」徽标。 */
+    fun markFresh(added: List<DispatchRule>) {
+        if (added.isEmpty()) return
+        store.markImported(added)
+        importMarks = store.loadImportMarks()
+    }
+
+    /**
+     * 导入完成的提示。
+     *
+     * 原来只说「新增 N 条」，用户回列表根本认不出是哪条；三条以内直接点名，
+     * 再多就点前两条，剩下的交给列表里的「新增」徽标。
+     */
+    fun importHint(added: List<DispatchRule>, skipped: Int, tail: String = ""): String =
+        RuleMerge.hintOf(added, skipped, tail) {
+            it.name.ifBlank { names[it.target] ?: it.target }
+        }
+
+    // 徽标到点得自己消失：没有这个轮询，列表要等下一次重组才会把过期的标摘掉
+    LaunchedEffect(importMarks) {
+        if (importMarks.isEmpty()) return@LaunchedEffect
+        while (true) {
+            delay(20_000)
+            val fresh = store.loadImportMarks()
+            if (fresh != importMarks) importMarks = fresh
+            if (fresh.isEmpty()) break
         }
     }
 
@@ -717,9 +748,10 @@ fun DispatchScreen(
                 val result = RuleMerge.mergeDispatch(rules, adjusted, appendOnly = true)
                 commit(importOrdered(uniqueImportNames(rules, result.list, names)))
                 cloudOpen = false
+                markFresh(result.addedRules)
                 val off = adjusted.count { !it.enabled }
                 val tail = if (off > 0) "，$off 条目标应用未安装，已关闭" else ""
-                HintState.show("新增 ${result.added} 条，跳过 ${result.skipped} 条已存在$tail")
+                HintState.show(importHint(result.addedRules, result.skipped, tail))
             },
         )
     }
@@ -733,7 +765,8 @@ fun DispatchScreen(
             onApply = { list, added, skipped ->
                 commit(importOrdered(list))
                 pasteOpen = false
-                HintState.show("新增 $added 条，跳过 $skipped 条已存在")
+                markFresh(added)
+                HintState.show(importHint(added, skipped))
             },
         )
     }
@@ -1055,6 +1088,7 @@ fun DispatchScreen(
                                                 selecting = selecting,
                                                 selected = k in selected,
                                                 pinned = rule.pinned,
+                                                fresh = RuleMerge.dispatchKey(rule) in importMarks,
                                                 onToggle = { enabled ->
                                                     // 不能用组合期快照（shown/index）：手势块与行是复用的，
                                                     // 顺序一变旧索引就指向别的规则了。按 key 现查。
@@ -1849,6 +1883,8 @@ private fun CloudImportDialog(
     /** 与 [fetched] 一一对应、已按本机安装情况校正过的副本；勾选变化时据此重算数字。 */
     var adjusted by remember { mutableStateOf<List<DispatchRule>>(emptyList()) }
     var checked by remember { mutableStateOf<List<Boolean>>(emptyList()) }
+    /** 只看会新增的条目：几十条已存在里找一个新增，翻起来太费劲。 */
+    var onlyFresh by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun load() {
@@ -1880,10 +1916,11 @@ private fun CloudImportDialog(
                 val (list, from) = pair
                 // 校正只做一次：它要查包管理器，勾选每变一次都重查会把界面拖住
                 val normalized = RuleInstaller.adjust(context, list)
+                onlyFresh = false
                 loadedUrl = url
                 fetched = list
                 adjusted = normalized
-                checked = list.map { true }
+                checked = normalized.map { true }
                 source = from
                 message = if (list.isEmpty()) "远端 0 条：没有解析到有效规则" else null
             }.onFailure {
@@ -1905,6 +1942,12 @@ private fun CloudImportDialog(
             RuleMerge.mergeDispatch(current, pickedAdjusted, appendOnly = true)
         }
     }
+    /** 与 [adjusted] 一一对应：true 表示本机还没有、这次会真正新增。 */
+    val freshFlags = remember(adjusted, current) {
+        val localKeys = current.map { RuleMerge.dispatchKey(it) }.toSet()
+        adjusted.map { RuleMerge.dispatchKey(it) !in localKeys }
+    }
+    val freshCount = freshFlags.count { it }
     val allOn = checked.isNotEmpty() && checked.all { it }
 
     val summary = when {
@@ -1935,25 +1978,46 @@ private fun CloudImportDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                AppText(
-                    if (allOn) "取消全选" else "全选",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { checked = fetched.map { !allOn } }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppText(
+                        if (allOn) "取消全选" else "全选",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { checked = fetched.map { !allOn } }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                    if (freshCount > 0 && freshCount < fetched.size) {
+                        AppText(
+                            if (onlyFresh) "看全部" else "仅看新增 $freshCount",
+                            fontSize = 13.sp,
+                            color = MiuixTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onlyFresh = !onlyFresh }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                        )
+                    }
+                }
                 AppText(
                     "已选 ${picked.size}/${fetched.size}",
                     fontSize = 13.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
+            // 只看新增时用原始下标列表，别把 checked 的下标也一起过滤掉
+            val shownIdx = if (onlyFresh) {
+                fetched.indices.filter { freshFlags.getOrElse(it) { false } }
+            } else {
+                fetched.indices.toList()
+            }
             LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                itemsIndexed(fetched) { i, rule ->
+                items(shownIdx, key = { it }) { i ->
+                    val rule = fetched[i]
                     val on = checked.getOrElse(i) { false }
+                    val isFresh = freshFlags.getOrElse(i) { false }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1985,6 +2049,16 @@ private fun CloudImportDialog(
                                 fontSize = 11.sp,
                                 maxLines = 1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        if (isFresh) {
+                            Spacer(Modifier.width(8.dp))
+                            // 只标新增：已存在的不加任何字，也不压暗，和平时一样可选
+                            AppText(
+                                "新增",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.primary,
                             )
                         }
                     }
@@ -2115,6 +2189,8 @@ private fun CompactRuleRow(
     selected: Boolean = false,
     /** 已锁定位置：整理、导入这类自动排序不会动它。 */
     pinned: Boolean = false,
+    /** 刚导入进来的新条目：名称后挂一个「新增」小标，30 分钟后自动消失。 */
+    fresh: Boolean = false,
 ) {
     // 总开关一关整列压暗：补间一下，几十行不会同时「闪」成灰色
     val rowAlpha by animateFloatAsState(
@@ -2195,6 +2271,21 @@ private fun CompactRuleRow(
                         modifier = Modifier.size(13.dp),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
+                }
+                if (fresh) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    ) {
+                        AppText(
+                            "新增",
+                            fontSize = 9.sp,
+                            color = MiuixTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(2.dp))

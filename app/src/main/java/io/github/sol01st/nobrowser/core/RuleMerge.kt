@@ -14,6 +14,13 @@ object RuleMerge {
         val updated: Int,
         /** 只追加模式下被判成「已经有了」而跳过的条数；覆盖模式恒为 0。 */
         val skipped: Int = 0,
+        /**
+         * 本次真正新增进去的条目（顺序同传入顺序）。
+         *
+         * 导入后的提示要点名「新增的是哪几条」，列表也要据此打「新增」徽标，
+         * 所以光有数字不够，必须把对象本身带出来。
+         */
+        val addedRules: List<T> = emptyList(),
     ) {
         val total: Int get() = added + updated
     }
@@ -45,6 +52,7 @@ object RuleMerge {
         var added = 0
         var updated = 0
         var skipped = 0
+        val fresh = ArrayList<DispatchRule>(incoming.size)
         for (rule in incoming) {
             if (rule.target.isBlank()) continue
             val key = dispatchKey(rule)
@@ -59,11 +67,52 @@ object RuleMerge {
                 updated++
             } else {
                 index[key] = out.size
-                out.add(if (appendOnly) rule.copy(name = uniqueName(rule.name, out.map { it.name })) else rule)
+                val item = if (appendOnly) {
+                    rule.copy(name = uniqueName(rule.name, out.map { it.name }))
+                } else {
+                    rule
+                }
+                out.add(item)
+                fresh.add(item)
                 added++
             }
         }
-        return Result(out, added, updated, skipped)
+        return Result(out, added, updated, skipped, fresh)
+    }
+
+    /**
+     * 恢复前后对比出「这次新增了哪些」。
+     *
+     * 备份、快照这类整包恢复不在合并处逐条出结果，但用户同样想知道新增的是哪几条：
+     * 拿恢复前的 key 集合和恢复后的列表比一下就够了。业务键不含名字，
+     * 自动补的 ①②③ 不会把它算成新规则。
+     */
+    fun addedBetween(before: List<DispatchRule>, after: List<DispatchRule>): List<DispatchRule> {
+        if (after.isEmpty()) return emptyList()
+        val old = before.mapTo(HashSet()) { dispatchKey(it) }
+        return after.filter { dispatchKey(it) !in old }
+    }
+
+    /**
+     * 导入完成后的提示文案。
+     *
+     * 只说「新增 N 条」的话，回到列表根本认不出是哪条：三条以内直接点名，
+     * 再多只点前两条，剩下的交给列表里的「新增」徽标。
+     */
+    fun hintOf(
+        added: List<DispatchRule>,
+        skipped: Int = 0,
+        tail: String = "",
+        label: (DispatchRule) -> String = { it.name.ifBlank { it.target } },
+    ): String {
+        val fresh = added.map(label)
+        val head = when {
+            fresh.isEmpty() -> "没有新增"
+            fresh.size <= 3 -> "新增 ${fresh.size} 条：${fresh.joinToString("、")}"
+            else -> "新增 ${fresh.size} 条：${fresh.take(2).joinToString("、")} 等"
+        }
+        val skip = if (skipped > 0) "，跳过 $skipped 条已存在" else ""
+        return head + skip + tail
     }
 
     /** 名称重名时补的圈号，最多到 ⑩；再撞就退化成「名字(11)」「名字(12)」。 */

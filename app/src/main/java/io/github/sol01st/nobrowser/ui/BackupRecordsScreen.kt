@@ -1,6 +1,7 @@
 package io.github.sol01st.nobrowser.ui
 
 import androidx.activity.compose.BackHandler
+import io.github.sol01st.nobrowser.core.RuleMerge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -171,19 +172,29 @@ fun BackupRecordsScreen(
     }
 
     fun applyFull(snap: FullBackup.Snapshot, groups: Set<RestoreGroup>) {
+        // 恢复是整包/分组写回，合并处不会逐条报结果；这里用恢复前后的 key 差集算出新增了哪几条
+        val before = store.loadDispatch()
         val parsed = runCatching { SnapshotApply.applyFull(context, store, snap, groups) }.getOrNull()
         if (parsed == null) {
             toast("恢复失败")
             return
         }
         onApplied(parsed)
+        val added = RuleMerge.addedBetween(before, store.loadDispatch())
+        store.markImported(added)
         val what = if (groups.containsAll(RestoreGroup.ALL)) {
             "全部配置"
         } else {
             groups.joinToString("、") { it.label }
         }
-        lastResult = "已恢复：$what"
-        toast("已恢复，界面设置重开应用后生效")
+        lastResult = "已恢复：$what" + if (added.isEmpty()) "" else " · 新增 ${added.size} 条"
+        toast(
+            if (added.isEmpty()) {
+                "已恢复，界面设置重开应用后生效"
+            } else {
+                "已恢复，" + RuleMerge.hintOf(added)
+            },
+        )
     }
 
     fun shareFile(file: File, displayName: String) {
@@ -479,12 +490,15 @@ fun BackupRecordsScreen(
             },
             onConfirm = {
                 pendingApps = null
+                val before = store.loadDispatch()
                 val applied = SnapshotApply.applyRules(store, parsed, pendingDispatch)
                 pendingDispatch = emptyList()
                 onApplied(applied.apps)
+                val added = RuleMerge.addedBetween(before, store.loadDispatch())
+                store.markImported(added)
                 lastResult = "新增 ${applied.appAdded} 个应用、${applied.ruleAdded} 条直达规则，" +
                     "跳过 ${applied.ruleSkipped} 条已存在"
-                toast("导入完成")
+                toast("导入完成，" + RuleMerge.hintOf(added, applied.ruleSkipped))
             },
         )
     }

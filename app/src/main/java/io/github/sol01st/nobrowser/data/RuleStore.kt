@@ -6,10 +6,12 @@ import io.github.sol01st.nobrowser.core.CopyBlockEntry
 import io.github.sol01st.nobrowser.core.DefaultRules
 import io.github.sol01st.nobrowser.core.DispatchRule
 import io.github.sol01st.nobrowser.core.GestureConfig
+import io.github.sol01st.nobrowser.core.RuleMerge
 import io.github.sol01st.nobrowser.core.RulesCodec
 import io.github.sol01st.nobrowser.core.SmallWindowMode
 import io.github.sol01st.nobrowser.core.TargetApp
 import java.io.File
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -390,9 +392,67 @@ class RuleStore(context: Context) {
 
         /** 内置规则版本：改动 DefaultRules 后加一，老用户下次启动会自动刷新内置规则。 */
         private const val RULES_VERSION = 31
+
+        /** 导入后「新增」徽标保留多久：30 分钟，过时自动从列表上消失。 */
+        const val IMPORT_MARK_TTL_MS = 30 * 60 * 1000L
+
+        private const val MAX_IMPORT_MARKS = 200
+        private const val KEY_IMPORT_MARKS = "import_marks"
         private const val KEY_RULES_VERSION = "rulesVersion"
     }
 
     fun backupCount(): Int =
         backupDir.listFiles { f -> f.isFile && f.name.endsWith(".json") }?.size ?: 0
+
+    // ---------- 导入后的「新增」标记：列表上打徽标，30 分钟后自动消失 ----------
+
+    /**
+     * 读当前仍有效的新增标记：规则业务键 → 失效时刻。
+     *
+     * 过期项在这里顺手清掉，不在界面上做时间判断——列表每帧算一遍时间会很脏，
+     * 而且清理时机也需要一个「确定的写入口」。
+     */
+    fun loadImportMarks(): Map<String, Long> {
+        val raw = sp.getString(KEY_IMPORT_MARKS, null) ?: return emptyMap()
+        val now = System.currentTimeMillis()
+        val alive = LinkedHashMap<String, Long>()
+        var dirty = false
+        runCatching {
+            val obj = JSONObject(raw)
+            for (key in obj.keys()) {
+                val at = obj.optLong(key, 0L)
+                if (at > now) alive[key] = at else dirty = true
+            }
+        }.onFailure { dirty = true }
+        if (dirty) writeImportMarks(alive)
+        return alive
+    }
+
+    /** 记下这次导入真正新增的规则，30 分钟内它们会在列表里带「新增」徽标。 */
+    fun markImported(rules: List<DispatchRule>) {
+        if (rules.isEmpty()) return
+        val alive = loadImportMarks().toMutableMap()
+        val at = System.currentTimeMillis() + IMPORT_MARK_TTL_MS
+        rules.forEach { alive[RuleMerge.dispatchKey(it)] = at }
+        // 正常点一次导入不会有多少条；万一被反复触发，按失效时间留最近的 200 条，别把 prefs 撑大
+        val trimmed = if (alive.size > MAX_IMPORT_MARKS) {
+            alive.entries
+                .sortedByDescending { it.value }
+                .take(MAX_IMPORT_MARKS)
+                .associate { it.key to it.value }
+        } else {
+            alive
+        }
+        writeImportMarks(trimmed)
+    }
+
+    private fun writeImportMarks(marks: Map<String, Long>) {
+        if (marks.isEmpty()) {
+            sp.edit().remove(KEY_IMPORT_MARKS).apply()
+            return
+        }
+        val obj = JSONObject()
+        marks.forEach { (key, at) -> obj.put(key, at) }
+        sp.edit().putString(KEY_IMPORT_MARKS, obj.toString()).apply()
+    }
 }

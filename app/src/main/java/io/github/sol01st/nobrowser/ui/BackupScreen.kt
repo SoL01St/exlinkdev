@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sol01st.nobrowser.core.DispatchRule
+import io.github.sol01st.nobrowser.core.RuleMerge
 import io.github.sol01st.nobrowser.core.RulesCodec
 import io.github.sol01st.nobrowser.core.TargetApp
 import io.github.sol01st.nobrowser.data.AutoBackup
@@ -480,6 +481,8 @@ fun BackupScreen(
             onDismiss = { pendingFull = null },
             onConfirm = { groups ->
                 pendingFull = null
+                // 分组/整包恢复在合并处不逐条报结果，用恢复前后的 key 差集算出新增了哪几条
+                val before = store.loadDispatch()
                 val parsed = runCatching {
                     SnapshotApply.applyFull(context, store, snap, groups)
                 }.getOrNull()
@@ -488,14 +491,22 @@ fun BackupScreen(
                 } else {
                     onRestore(parsed)
                     reloadStates()
+                    val added = RuleMerge.addedBetween(before, store.loadDispatch())
+                    store.markImported(added)
                     lastResult = "已恢复：${
                         if (groups.containsAll(RestoreGroup.ALL)) {
                             "全部配置"
                         } else {
                             groups.joinToString("、") { it.label }
                         }
-                    }"
-                    toast("已恢复，界面设置重开应用后生效")
+                    }" + if (added.isEmpty()) "" else " · 新增 ${added.size} 条"
+                    toast(
+                        if (added.isEmpty()) {
+                            "已恢复，界面设置重开应用后生效"
+                        } else {
+                            "已恢复，" + RuleMerge.hintOf(added)
+                        },
+                    )
                 }
             },
         )
@@ -533,13 +544,16 @@ fun BackupScreen(
             },
             onConfirm = {
                 pendingApps = null
+                val before = store.loadDispatch()
                 val applied = SnapshotApply.applyRules(store, parsed, pendingDispatch)
                 pendingDispatch = emptyList()
                 onRestore(applied.apps)
                 reloadStates()
+                val added = RuleMerge.addedBetween(before, store.loadDispatch())
+                store.markImported(added)
                 toast(
-                    "新增 ${applied.appAdded} 个应用、${applied.ruleAdded} 条直达规则，" +
-                        "跳过 ${applied.ruleSkipped} 条已存在",
+                    "新增 ${applied.appAdded} 个应用、" +
+                        RuleMerge.hintOf(added, applied.ruleSkipped),
                 )
             },
         )
