@@ -160,6 +160,14 @@ internal object HookEngine {
     @Volatile
     private var gestures: GestureConfig = GestureConfig()
 
+    /** 胶囊是否跟随点击位置。true 时忽略 chooser_pos，按最近一次触摸坐标摆。 */
+    private var chooserFollow = true
+
+    /** 最近一次按下/抬起的屏幕坐标与时间；跟随位置用，[TOUCH_FRESH_MS] 内有效。 */
+    private var touchX = 0
+    private var touchY = 0
+    private var touchAt = 0L
+
     /** 宿主侧缓存的远程配置对象，避免每次拦截都重新跨进程取一遍。 */
     private var remotePrefs: android.content.SharedPreferences? = null
 
@@ -189,6 +197,7 @@ internal object HookEngine {
         rulesEnabled = RulesCodec.rulesEnabledOf(raw)
         smallWindowMode = RulesCodec.smallWindowModeOf(raw)
         gestures = RulesCodec.gesturesOf(raw)
+        chooserFollow = RulesCodec.chooserFollowOf(raw)
         configSignature = signatureOf(raw)
         i("attached to $packageName, rules=${app.rules.size}, ask=${app.askEachTime}, dispatch=${dispatchRules.size}")
         install(module, loader)
@@ -214,6 +223,7 @@ internal object HookEngine {
         rulesEnabled = RulesCodec.rulesEnabledOf(raw)
         smallWindowMode = RulesCodec.smallWindowModeOf(raw)
         gestures = RulesCodec.gesturesOf(raw)
+        chooserFollow = RulesCodec.chooserFollowOf(raw)
         i("config reloaded for $packageName, ask=${currentApp?.askEachTime}, dispatch=${dispatchRules.size}")
     }
 
@@ -290,6 +300,7 @@ internal object HookEngine {
         hookMethod(module, activityClass, "startActivityForResult", arrayOf(intent, intType, bundle), hooker)
         installInstrumentationHook(module, loader)
         installResumeTracking(module, loader)
+        installTouchTracking(module, loader)
         installWebViewHook(module, loader)
     }
 
@@ -414,6 +425,40 @@ internal object HookEngine {
             fallback
         }.getOrNull()
         return found ?: resumed
+    }
+
+    /**
+     * 胶囊「跟随点击」的坐标来源：`Activity.dispatchTouchEvent`。
+     *
+     * 只记按下/抬起两个事件、只写三个字段，别的什么都不做——点链接那次
+     * `startActivity` 弹胶囊时，用最近一次坐标把胶囊摆到手指附近。
+     * 复制、通知这类没有触摸的入口拿不到坐标，调用方会退回记住的位置。
+     */
+    private fun installTouchTracking(module: XposedModule, loader: ClassLoader) {
+        val activityClass = runCatching { loader.loadClass("android.app.Activity") }.getOrNull()
+            ?: return
+        val motionClass = runCatching { loader.loadClass("android.view.MotionEvent") }.getOrNull()
+            ?: return
+        val hooker = object : XposedInterface.Hooker {
+            override fun intercept(chain: XposedInterface.Chain): Any? {
+                runCatching { (chain.getArgs().getOrNull(0) as? MotionEvent)?.let(::recordTouch) }
+                return chain.proceed()
+            }
+        }
+        hookMethod(module, activityClass, "dispatchTouchEvent", arrayOf(motionClass), hooker)
+    }
+
+    /** 记下手指位置。CANCEL 清掉有效期，别拿一次已经取消的触摸去定位。 */
+    private fun recordTouch(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP -> {
+                touchX = event.rawX.toInt()
+                touchY = event.rawY.toInt()
+                touchAt = SystemClock.uptimeMillis()
+            }
+
+            MotionEvent.ACTION_CANCEL -> touchAt = 0L
+        }
     }
 
     private fun installResumeTracking(module: XposedModule, loader: ClassLoader) {
@@ -2061,6 +2106,12 @@ internal object HookEngine {
     /** 阴影留白：阴影在这个范围内自绘，窗口尺寸 = 胶囊尺寸 + 2 × 留白。 */
     private const val CHOOSER_SHADOW_DP = 10
 
+    /** 跟随点击时，手指坐标的有效期：超过这个时间就认为不是刚才那一下，退回记住的位置。 */
+    private const val TOUCH_FRESH_MS = 2000L
+
+    /** 跟随点击时，胶囊与手指之间留的间距（上方放不下就翻到下方）。 */
+    private const val FOLLOW_GAP_DP = 12
+
     /** 从分隔线开始拖动后，手指移动超过这个距离才真正跟着走（防止按下时的抖动）。 */
     private const val CHOOSER_SLOP_DP = 10
 
@@ -2767,8 +2818,34 @@ internal object HookEngine {
                 win.attributes = attrs
             }
 
+            /**
+             * 跟随点击：胶囊摆在手指上方，上方放不下就翻到下方，左右居中于手指并夹回屏内。
+             *
+             * 坐标换算：手指是屏幕坐标；Dialog 的原点在宿主窗口可用区左上，
+             * 所以要减窗口位置和它自己的系统栏 inset。
+             */
+            fun followTarget(width: Int, height: Int): Pair<Int, Int>? {
+                if (!chooserFollow || touchAt <= 0L) return null
+                if (SystemClock.uptimeMillis() - touchAt > TOUCH_FRESH_MS) return null
+                val fingerX = touchX - bounds.left
+                val fingerY = touchY - bounds.top - (bars?.top ?: 0)
+                val gap = dp(FOLLOW_GAP_DP)
+                var vx = fingerX - width / 2
+                var vy = fingerY - height - gap
+                if (vy < 0) vy = fingerY + gap
+                return vx.coerceIn(0, maxX) to vy.coerceIn(0, maxY)
+            }
+
             val (ratioX, ratioY) = loadChooserRatio(activity)
-            applyPos((ratioX * maxX).toInt(), (ratioY * maxY).toInt())
+            val placed = followTarget(
+                card.measuredWidth - shadowPad * 2,
+                card.measuredHeight - shadowPad * 2,
+            )
+            if (placed != null) {
+                applyPos(placed.first, placed.second)
+            } else {
+                applyPos((ratioX * maxX).toInt(), (ratioY * maxY).toInt())
+            }
 
             card.alpha = 0f
             dialog.show()
@@ -2801,27 +2878,36 @@ internal object HookEngine {
             card.post {
                 maxX = (screenW - (card.width - shadowPad * 2)).coerceAtLeast(0)
                 maxY = (availH - (card.height - shadowPad * 2)).coerceAtLeast(0)
-                applyPos((ratioX * maxX).toInt(), (ratioY * maxY).toInt())
+                val again = followTarget(card.width - shadowPad * 2, card.height - shadowPad * 2)
+                if (again != null) {
+                    applyPos(again.first, again.second)
+                } else {
+                    applyPos((ratioX * maxX).toInt(), (ratioY * maxY).toInt())
+                }
             }
 
-            var dragStartX = 0
-            var dragStartY = 0
-            card.onDragStart = {
-                dragStartX = win.attributes.x + shadowPad
-                dragStartY = win.attributes.y + shadowPad
-            }
-            card.onDrag = { dx, dy -> applyPos((dragStartX + dx).toInt(), (dragStartY + dy).toInt()) }
-            card.onDragEnd = {
-                // 松手吸附：拖出边界或贴到边缘 16dp 以内就归位到边上
-                val snap = dp(CHOOSER_OVERSCROLL_DP)
-                val current = win.attributes
-                var x = current.x + shadowPad
-                val y = current.y + shadowPad
-                if (x <= snap) x = 0 else if (x >= maxX - snap) x = maxX
-                applyPos(x, y)
-                val rx = if (maxX > 0) x.toFloat() / maxX else DEFAULT_CHOOSER_RATIO.first
-                val ry = if (maxY > 0) y.toFloat() / maxY else DEFAULT_CHOOSER_RATIO.second
-                saveChooserRatio(activity, rx, ry)
+            // 跟随模式下胶囊每次按手指落位，不给拖：拖了也会被下一次点击覆盖，只会误导。
+            // 固定模式保持原来的拖动 + 比例记忆。
+            if (!chooserFollow) {
+                var dragStartX = 0
+                var dragStartY = 0
+                card.onDragStart = {
+                    dragStartX = win.attributes.x + shadowPad
+                    dragStartY = win.attributes.y + shadowPad
+                }
+                card.onDrag = { dx, dy -> applyPos((dragStartX + dx).toInt(), (dragStartY + dy).toInt()) }
+                card.onDragEnd = {
+                    // 松手吸附：拖出边界或贴到边缘 16dp 以内就归位到边上
+                    val snap = dp(CHOOSER_OVERSCROLL_DP)
+                    val current = win.attributes
+                    var x = current.x + shadowPad
+                    val y = current.y + shadowPad
+                    if (x <= snap) x = 0 else if (x >= maxX - snap) x = maxX
+                    applyPos(x, y)
+                    val rx = if (maxX > 0) x.toFloat() / maxX else DEFAULT_CHOOSER_RATIO.first
+                    val ry = if (maxY > 0) y.toFloat() / maxY else DEFAULT_CHOOSER_RATIO.second
+                    saveChooserRatio(activity, rx, ry)
+                }
             }
 
             refreshCapsule

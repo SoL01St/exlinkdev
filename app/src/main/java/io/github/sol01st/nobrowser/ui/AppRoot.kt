@@ -209,6 +209,7 @@ fun AppRoot() {
 
     // 首页概览用：规则条数、各开关的当前值
     var ruleCount by remember { mutableStateOf(0) }
+    var ruleEnabledCount by remember { mutableStateOf(0) }
     var rulesOn by remember { mutableStateOf(store.loadRulesEnabled()) }
     // 路由切换时把每个页面的可保存状态（顶栏折叠量、列表位置、滚动位置…）存起来，
     // 返回时原样恢复。AnimatedContent 默认会直接销毁旧页面，rememberSaveable 也就没了。
@@ -219,7 +220,9 @@ fun AppRoot() {
     // 「折叠状态下切走再切回，标题回闪一下、列表跳回顶部」。
     LaunchedEffect(tab) {
         if (tab == Tab.Home) {
-            ruleCount = store.loadDispatch().size
+            val rules = store.loadDispatch()
+            ruleCount = rules.size
+            ruleEnabledCount = rules.count { it.enabled }
             rulesOn = store.loadRulesEnabled()
         }
     }
@@ -525,6 +528,7 @@ fun AppRoot() {
                                 moduleEnabled = moduleEnabled,
                                 enabledApps = apps.count { it.enabled && it.packageName in installedPkgSet },
                                 rulesCount = ruleCount,
+                                rulesEnabled = ruleEnabledCount,
                                 rulesOn = rulesOn,
                                 frameworkLine = frameworkLine,
                                 listState = homeListState,
@@ -534,7 +538,9 @@ fun AppRoot() {
                                         val info = withContext(Dispatchers.IO) { ModuleState.query() }
                                         moduleEnabled = if (!info.connected) null else info.runningTargets > 0
                                         frameworkLine = frameworkLineOf(info)
-                                        ruleCount = store.loadDispatch().size
+                                        val rules = store.loadDispatch()
+                                        ruleCount = rules.size
+                                        ruleEnabledCount = rules.count { it.enabled }
                                         rulesOn = store.loadRulesEnabled()
                                     }
                                 },

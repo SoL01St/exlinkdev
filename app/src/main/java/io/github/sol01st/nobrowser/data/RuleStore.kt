@@ -140,6 +140,7 @@ class RuleStore(context: Context) {
             RulesCodec.copyBlocklistOf(saved),
             RulesCodec.smallWindowModeOf(saved).value,
             RulesCodec.gesturesOf(saved),
+                RulesCodec.chooserFollowOf(saved),
         )
     }
 
@@ -167,6 +168,7 @@ class RuleStore(context: Context) {
                 RulesCodec.copyBlocklistOf(saved),
                 RulesCodec.smallWindowModeOf(saved).value,
                 RulesCodec.gesturesOf(saved),
+                RulesCodec.chooserFollowOf(saved),
             ),
         ).commit()
     }
@@ -195,6 +197,32 @@ class RuleStore(context: Context) {
                 RulesCodec.copyBlocklistOf(saved),
                 RulesCodec.smallWindowModeOf(saved).value,
                 config,
+                RulesCodec.chooserFollowOf(saved),
+            ),
+        ).commit()
+    }
+
+    /** 胶囊是否跟随点击位置，缺省 true（老配置没有这个字段时按跟随处理）。 */
+    fun loadChooserFollow(): Boolean =
+        RulesCodec.chooserFollowOf(sp.getString(Constants.PREFS_KEY_RULES, null))
+
+    fun saveChooserFollow(follow: Boolean) {
+        val apps = load()
+        val saved = sp.getString(Constants.PREFS_KEY_RULES, null)
+        sp.edit().putString(
+            Constants.PREFS_KEY_RULES,
+            RulesCodec.encode(
+                apps,
+                UiPrefs.logging(app),
+                loadDispatch(),
+                RulesCodec.fixBrowserOf(saved),
+                RulesCodec.browserPkgOf(saved),
+                RulesCodec.rulesEnabledOf(saved),
+                RulesCodec.rootBoostOf(saved),
+                RulesCodec.copyBlocklistOf(saved),
+                RulesCodec.smallWindowModeOf(saved).value,
+                RulesCodec.gesturesOf(saved),
+                follow,
             ),
         ).commit()
     }
@@ -215,6 +243,7 @@ class RuleStore(context: Context) {
                 RulesCodec.copyBlocklistOf(saved),
                 mode.value,
                 RulesCodec.gesturesOf(saved),
+                RulesCodec.chooserFollowOf(saved),
             ),
         ).commit()
     }
@@ -239,6 +268,7 @@ class RuleStore(context: Context) {
                 RulesCodec.copyBlocklistOf(saved),
                 RulesCodec.smallWindowModeOf(saved).value,
                 RulesCodec.gesturesOf(saved),
+                RulesCodec.chooserFollowOf(saved),
             ),
         ).commit()
     }
@@ -269,6 +299,7 @@ class RuleStore(context: Context) {
                 entries.distinctBy { it.pkg }.sortedBy { it.pkg },
                 RulesCodec.smallWindowModeOf(saved).value,
                 RulesCodec.gesturesOf(saved),
+                RulesCodec.chooserFollowOf(saved),
             ),
         ).commit()
     }

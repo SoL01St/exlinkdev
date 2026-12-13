@@ -56,6 +56,9 @@ fun GestureScreen(onBack: () -> Unit) {
     val store = remember { RuleStore(context) }
     val scope = rememberCoroutineScope()
     var config by remember { mutableStateOf(store.loadGestures()) }
+    /** 胶囊位置：跟随点击，或者固定住自己拖。 */
+    var chooserFollow by remember { mutableStateOf(store.loadChooserFollow()) }
+    val chooserPlaceItems = listOf("跟随点击", "固定可拖动")
     /** 正在为「指定浏览器打开」挑浏览器 */
     var pickingFixed by remember { mutableStateOf(false) }
     /** 这一轮挑浏览器是给哪个手势选的；取消时用它把动作回退成「其他浏览器打开」。 */
@@ -79,6 +82,17 @@ fun GestureScreen(onBack: () -> Unit) {
     fun commit(next: GestureConfig) {
         config = next
         store.saveGestures(next)
+        scope.launch {
+            val json = store.exportJson(store.load())
+            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
+            if (!ok) HintState.show("未下发：LSPosed 未连接，本机无 root")
+        }
+    }
+
+    /** 胶囊位置：落盘 + 下发。hook 读的是远程配置，只写 prefs 不会生效。 */
+    fun commitChooserFollow(follow: Boolean) {
+        chooserFollow = follow
+        store.saveChooserFollow(follow)
         scope.launch {
             val json = store.exportJson(store.load())
             val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
@@ -123,6 +137,18 @@ fun GestureScreen(onBack: () -> Unit) {
             ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            item {
+                GroupCard {
+                    GlassDropdownPreference(
+                        title = "胶囊位置",
+                        items = chooserPlaceItems,
+                        selectedIndex = if (chooserFollow) 0 else 1,
+                        backdrop = LocalGlassBackdrop.current,
+                        onSelectedIndexChange = { index -> commitChooserFollow(index == 0) },
+                    )
+                }
+            }
+
             item { SmallTitle("左侧") }
             item {
                 GroupCard {
@@ -274,6 +300,5 @@ private val GESTURE_HINTS = listOf(
     "直达规则目标：按规则跳目标应用，没命中用默认浏览器。",
     "复制链接：把链接复制到剪贴板。",
     "分享链接：调用系统分享面板。",
-    "无动作：这一边什么都不做，胶囊不消失，还能点另一边。",
     "拖动胶囊：按住中间的分隔线，可以移动位置。",
 )

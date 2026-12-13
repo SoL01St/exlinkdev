@@ -436,6 +436,12 @@ object RulesCodec {
     /** 胶囊四个手势的动作配置；老配置没有这个字段时按 5.1.0 的老手势处理。 */
     const val CONFIG_GESTURES = "gestures"
 
+    /**
+     * 胶囊位置：true = 跟随点击位置，false = 固定位置（可拖动并记住）。
+     * 缺省 true；老配置没有这个字段时按跟随处理。
+     */
+    const val CONFIG_CHOOSER_FOLLOW = "chooserFollow"
+
     fun encode(
         apps: List<TargetApp>,
         logging: Boolean = true,
@@ -447,6 +453,7 @@ object RulesCodec {
         copyBlocklist: List<CopyBlockEntry> = emptyList(),
         smallWindow: String = SmallWindowMode.OFF.value,
         gestures: GestureConfig = GestureConfig(),
+        chooserFollow: Boolean = true,
     ): String = JSONObject()
         .put("schemaVersion", SCHEMA_VERSION)
         .put("exportedAt", System.currentTimeMillis())
@@ -461,7 +468,16 @@ object RulesCodec {
         .put(CONFIG_COPY_BLOCKLIST, JSONArray().apply { copyBlocklist.forEach { put(it.toJson()) } })
         .put(CONFIG_SMALL_WINDOW, smallWindow)
         .put(CONFIG_GESTURES, gestures.toJson())
+        .put(CONFIG_CHOOSER_FOLLOW, chooserFollow)
         .toString()
+
+    /** 胶囊是否跟随点击位置，缺省 true（老配置没有这个字段时按跟随处理）。 */
+    fun chooserFollowOf(json: String?): Boolean {
+        if (json.isNullOrBlank()) return true
+        return runCatching {
+            JSONObject(json).optBoolean(CONFIG_CHOOSER_FOLLOW, true)
+        }.getOrDefault(true)
+    }
 
     /** 胶囊手势，缺省就是老手势（左长按仍是系统默认浏览器）。 */
     fun gesturesOf(json: String?): GestureConfig {

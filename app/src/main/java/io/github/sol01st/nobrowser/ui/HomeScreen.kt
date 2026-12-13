@@ -94,6 +94,7 @@ fun HomeScreen(
     moduleEnabled: Boolean?,
     enabledApps: Int,
     rulesCount: Int,
+    rulesEnabled: Int,
     rulesOn: Boolean,
     frameworkLine: String?,
     listState: LazyListState,
@@ -190,6 +191,7 @@ fun HomeScreen(
                         state = moduleEnabled,
                         enabledApps = enabledApps,
                         rulesCount = rulesCount,
+                        rulesEnabled = rulesEnabled,
                         rulesOn = rulesOn,
                         frameworkLine = frameworkLine,
                     )
@@ -278,6 +280,7 @@ private fun StatusHeroCard(
     state: Boolean?,
     enabledApps: Int,
     rulesCount: Int,
+    rulesEnabled: Int,
     rulesOn: Boolean,
     frameworkLine: String?,
 ) {
@@ -301,7 +304,7 @@ private fun StatusHeroCard(
     val clickLine = if (enabledApps > 0) "$enabledApps 个应用点击接管中" else "还没有应用点击接管"
     val copyLine = when {
         rulesCount == 0 -> "暂无规则"
-        rulesOn -> "$rulesCount 条规则启用中 · 复制对所有应用生效"
+        rulesOn -> "$rulesEnabled 条规则启用中 · 复制对所有应用生效"
         else -> "$rulesCount 条规则已暂停"
     }
     val onSurface = MiuixTheme.colorScheme.onSurface

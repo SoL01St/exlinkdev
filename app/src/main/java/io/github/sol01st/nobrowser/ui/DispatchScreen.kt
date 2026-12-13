@@ -903,6 +903,13 @@ fun DispatchScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             SmallTitle("规则")
+                            Spacer(Modifier.width(6.dp))
+                            // 已启用/总数，只给数字：小标题旁边一眼能看出有多少条在生效
+                            AppText(
+                                "(${rules.count { it.enabled }}/${rules.size})",
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
                             Spacer(Modifier.weight(1f))
                             // 全选贴着这个小标题放：不新增一行、不占高度，
                             // 只在选择模式下出现，只作用于当前搜索条件下可见的条目。
