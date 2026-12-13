@@ -46,7 +46,7 @@
 ## 安装
 
 1. 从 [Releases](https://github.com/SoL01St/exlinkdev/releases) 下载 APK 安装
-2. 在 LSPosed 中启用本模块，勾选所需应用作用域
+2. 在 LSPosed 中启用本模块，勾选所需应用作用域，系统框架需重启手机生效
 
 ## 致谢
 
