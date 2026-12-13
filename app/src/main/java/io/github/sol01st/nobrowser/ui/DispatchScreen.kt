@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -939,10 +940,11 @@ fun DispatchScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             SmallTitle("规则")
-                            Spacer(Modifier.width(6.dp))
-                            // 已启用/总数，只给数字：小标题旁边一眼能看出有多少条在生效
+                            // 已启用/总数，只给数字：小标题旁边一眼能看出有多少条在生效。
+                            // SmallTitle 自带 28dp 横向内边距，左移把数字拉回「规则」两个字后面
                             AppText(
                                 "(${rules.count { it.enabled }}/${rules.size})",
+                                modifier = Modifier.offset(x = (-24).dp),
                                 fontSize = 12.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
