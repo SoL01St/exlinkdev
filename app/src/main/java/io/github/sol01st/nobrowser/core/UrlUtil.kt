@@ -644,13 +644,47 @@ object UrlUtil {
         "(?i)(?:var|let|const)\\s+url\\s*=\\s*[\"'](https?://[^\"']+)[\"']",
     )
 
-    /** 从 HTML 里找 meta refresh / location 跳转目标。 */
+    /**
+     * 有些短链页不写 JS 跳转，而是塞一个「唤醒 App」的 iframe，例如 1688：
+     * <iframe src="wireless1688://ma.m.1688.com/plugin?url=https%3A%2F%2Fm.1688.com%2Foffer%2F722753693392.html">
+     * src 不是 http，直接交出去调用方会当成「没跳转」，把里面的 url 参数解出来才是真实页面。
+     */
+    private val IFRAME_SRC_RE = Regex("""(?i)<iframe[^>]*src\s*=\s*["']([^"']+)["']""")
+
+    /** 唤醒链接里的 `url=` 参数（已编码的跳转目标）。 */
+    private val EMBED_URL_RE = Regex("""(?i)[?&]url=([^&"'\s]+)""")
+
+    /** 从 HTML 里找 meta refresh / location / iframe 唤醒跳转目标。 */
     private fun parseHtmlRedirect(html: String): String? {
         if (html.isEmpty()) return null
         META_REFRESH_RE.find(html)?.groupValues?.getOrNull(1)?.let { return it }
         JS_LOCATION_RE.find(html)?.groupValues?.getOrNull(1)?.let { return it }
         JS_REPLACE_LITERAL_RE.find(html)?.groupValues?.getOrNull(1)?.let { return it }
         JS_URL_VAR_RE.find(html)?.groupValues?.getOrNull(1)?.let { return it }
+        IFRAME_SRC_RE.find(html)?.groupValues?.getOrNull(1)?.let { src ->
+            embeddedTarget(src)?.let { return it }
+        }
         return null
+    }
+
+    /**
+     * 把 App 唤醒链接里的真实页面解出来：`wireless1688://…/plugin?url=<编码地址>` → `https://m.1688.com/…`。
+     * 只认「src 本身不是 http」的那种，避免把普通网页 iframe（广告位、支付弹层）当成跳转。
+     */
+    private fun embeddedTarget(src: String): String? {
+        if (src.startsWith("http://", ignoreCase = true) ||
+            src.startsWith("https://", ignoreCase = true)
+        ) {
+            return null
+        }
+        val raw = EMBED_URL_RE.find(src)?.groupValues?.getOrNull(1) ?: return null
+        val decoded = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrNull() ?: return null
+        return if (decoded.startsWith("http://", ignoreCase = true) ||
+            decoded.startsWith("https://", ignoreCase = true)
+        ) {
+            decoded
+        } else {
+            null
+        }
     }
 }
