@@ -156,6 +156,7 @@ internal fun matchLabel(mode: String): String = when (mode) {
     DispatchRule.MATCH_EXACT -> "精确匹配"
     DispatchRule.MATCH_REGEX -> "正则表达式"
     DispatchRule.MATCH_TEXT -> "文本匹配"
+    DispatchRule.MATCH_KEYWORD -> "包含关键词"
     else -> "域名匹配"
 }
 
@@ -174,6 +175,7 @@ private fun precisionOf(rule: DispatchRule): Int {
     if (rule.matchMode == DispatchRule.MATCH_EXACT) return 5
     if (rule.matchMode == DispatchRule.MATCH_REGEX) return 3
     if (rule.matchMode == DispatchRule.MATCH_TEXT) return 1
+    if (rule.matchMode == DispatchRule.MATCH_KEYWORD) return 1
     val patterns = rule.match.split('\n')
         .flatMap { line -> line.split(',', '，', ' ', '\t', '、') }
         .map { it.trim() }
@@ -239,6 +241,7 @@ private fun matchDescription(mode: String): String = when (mode) {
     DispatchRule.MATCH_EXACT -> "整条链接完全一致才命中"
     DispatchRule.MATCH_REGEX -> "按正则表达式匹配完整链接"
     DispatchRule.MATCH_TEXT -> "对整段复制内容做正则；内容里没有网页链接时才生效，适合地址、ed2k 这类纯文本"
+    DispatchRule.MATCH_KEYWORD -> "只看整段复制内容里有没有这些词（多个用换行分隔，任意一个命中即算），带不带链接都生效；想避免「提一嘴品牌词」被误判，在下面加一条链接校验正则"
     else -> "按域名匹配，子域名一并命中；多个用空格分隔"
 }
 
@@ -1335,12 +1338,13 @@ private fun DispatchEditScreen(
         DispatchRule.OPEN_SCHEME,
         DispatchRule.OPEN_COPY,
     )
-    val matchItems = listOf("域名匹配", "精确匹配", "正则表达式", "文本匹配")
+    val matchItems = listOf("域名匹配", "精确匹配", "正则表达式", "文本匹配", "包含关键词")
     val matchValues = listOf(
         DispatchRule.MATCH_HOST,
         DispatchRule.MATCH_EXACT,
         DispatchRule.MATCH_REGEX,
         DispatchRule.MATCH_TEXT,
+        DispatchRule.MATCH_KEYWORD,
     )
 
     fun submit() {
@@ -1393,6 +1397,11 @@ private fun DispatchEditScreen(
                 .padding(top = 186.dp)
                 .padding(bottom = listBottomPadding(40.dp)),
         ) {
+            // extract 一个字段两处用：scheme 模式是「提取用正则」，keyword 模式是「链接校验正则」。
+            // 状态提到这一层，两个位置共用一个输入值，切换模式不会互相覆盖。
+            var extractValue by remember {
+                mutableStateOf(TextFieldValue(rule.extract, TextRange(rule.extract.length)))
+            }
             SmallTitle("规则名称")
             GroupCard {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -1430,12 +1439,14 @@ private fun DispatchEditScreen(
                         label = when (rule.matchMode) {
                             DispatchRule.MATCH_REGEX -> "正则表达式"
                             DispatchRule.MATCH_TEXT -> "文本正则，例如：省|市|区"
+                            DispatchRule.MATCH_KEYWORD -> "关键词，多个用换行分隔，例如：抖省省"
                             DispatchRule.MATCH_EXACT -> "完整链接，多个用空格分隔"
                             else -> "域名或关键词，多个用空格分隔"
                         },
                         useLabelAsPlaceholder = true,
                         singleLine = rule.matchMode != DispatchRule.MATCH_REGEX &&
-                            rule.matchMode != DispatchRule.MATCH_TEXT,
+                            rule.matchMode != DispatchRule.MATCH_TEXT &&
+                            rule.matchMode != DispatchRule.MATCH_KEYWORD,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(6.dp))
@@ -1465,6 +1476,46 @@ private fun DispatchEditScreen(
                         fontSize = 11.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
+                    // 关键词模式下 extract 是匹配条件而不是跳转参数，所以校验栏跟着关键词走；
+                    // 下面「自定义 scheme」卡片里就不再重复渲染同一个框。
+                    if (rule.matchMode == DispatchRule.MATCH_KEYWORD) {
+                        // 不用 GroupDivider：它自带 16dp 起始缩进，放进这个已经 16dp padding 的
+                        // Column 会缩成一半长度。这里自绘一条与文字左右对齐的细线。
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 14.dp)
+                                .height(0.5.dp)
+                                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f)),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        AppText(
+                            "链接校验正则",
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        TextField(
+                            value = extractValue,
+                            onValueChange = {
+                                extractValue = it
+                                rule = rule.copy(extract = it.text)
+                            },
+                            label = """
+                                可选，如 v\.douyin\.com/[A-Za-z0-9]{6,}
+                                链接匹配不上就不跳，留空则只看关键词
+                            """.trimIndent(),
+                            useLabelAsPlaceholder = true,
+                            singleLine = false,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        AppText(
+                            "只做校验，不改写最终地址；关键词模式下启动模板的 {1} 也不会由它填充",
+                            fontSize = 11.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
                 }
             }
 
@@ -1537,9 +1588,6 @@ private fun DispatchEditScreen(
                 var schemeValue by remember {
                     mutableStateOf(TextFieldValue(rule.scheme, TextRange(rule.scheme.length)))
                 }
-                var extractValue by remember {
-                    mutableStateOf(TextFieldValue(rule.extract, TextRange(rule.extract.length)))
-                }
                 // 变量插给谁：最近聚焦的那个框，默认模板
                 var editingField by remember { mutableStateOf(0) }
 
@@ -1608,31 +1656,35 @@ private fun DispatchEditScreen(
                                 }
                             }
                         }
-                        Spacer(Modifier.height(14.dp))
-                        // 提取正则紧跟模板：两者是配套的（一个抓捕获组、一个回填 {1}），
-                        // 分开放会让人以为「链接重写」是另一个独立功能。
-                        AppText(
-                            "提取用正则",
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        TextField(
-                            value = extractValue,
-                            onValueChange = {
-                                extractValue = it
-                                rule = rule.copy(extract = it.text)
-                            },
-                            label = """
-                                如 [?&]id=(\d+)
-                                留空取整条链接
-                            """.trimIndent(),
-                            useLabelAsPlaceholder = true,
-                            singleLine = false,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onFocusChanged { if (it.isFocused) editingField = 1 },
-                        )
+                        // 关键词模式下这一栏已经搬到「匹配条件」卡片（那里它属于匹配条件），
+                        // 这里只在 scheme 模式下渲染，避免同一个字段出现两个输入框。
+                        if (rule.matchMode != DispatchRule.MATCH_KEYWORD) {
+                            Spacer(Modifier.height(14.dp))
+                            // 提取正则紧跟模板：两者是配套的（一个抓捕获组、一个回填 {1}），
+                            // 分开放会让人以为「链接重写」是另一个独立功能。
+                            AppText(
+                                "提取用正则",
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            TextField(
+                                value = extractValue,
+                                onValueChange = {
+                                    extractValue = it
+                                    rule = rule.copy(extract = it.text)
+                                },
+                                label = """
+                                    如 [?&]id=(\d+)
+                                    留空取整条链接
+                                """.trimIndent(),
+                                useLabelAsPlaceholder = true,
+                                singleLine = false,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { if (it.isFocused) editingField = 1 },
+                            )
+                        }
                     }
                 }
             }
@@ -2547,6 +2599,9 @@ private fun matchCheck(match: String, mode: String): MatchCheck {
             MatchCheck(false, "正则语法错误：" + (err.message ?: "无法编译").take(80))
         }
     }
+    if (mode == DispatchRule.MATCH_KEYWORD) {
+        return MatchCheck(true, "文案里出现其中任意一个词就命中")
+    }
     val first = v.substringBefore(' ').trim()
     val host = UrlUtil.hostOf(first)
     if (mode == DispatchRule.MATCH_HOST) {
@@ -2582,6 +2637,7 @@ private fun selfCheck(sample: String, rule: DispatchRule, targetLabel: String): 
                 DispatchRule.MATCH_HOST -> "域名匹配只比主机名，链接里的路径和参数不参与"
                 DispatchRule.MATCH_EXACT -> "精确匹配要求整条链接完全一致"
                 DispatchRule.MATCH_REGEX, DispatchRule.MATCH_TEXT -> "正则没匹配上，先看匹配栏下面的语法提示"
+                DispatchRule.MATCH_KEYWORD -> "文案里没出现关键词，或链接没通过校验正则"
                 else -> "检查匹配模式与内容是否对得上"
             },
         )

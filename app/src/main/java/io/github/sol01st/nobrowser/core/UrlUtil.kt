@@ -323,7 +323,9 @@ object UrlUtil {
             if (source != DispatchRule.FROM_BOTH && source != from) continue
             if (!matchesDispatch(raw, uri, rule)) continue
             if (groupsFillable(rule, raw, uri)) return rule
-            if (fallback == null) fallback = rule
+            // 关键词规则的兜底没有意义：它不展开短链，校验不过就是真不该跳；
+            // 其余规则留着当兜底，是因为它们多半标了 resolve302，展开后还能重新匹配。
+            if (fallback == null && rule.matchMode != DispatchRule.MATCH_KEYWORD) fallback = rule
         }
         // 全都填不出来时仍返回第一条命中的：它多半标了 resolve302，
         // 调用方会先把短链展开、拿真实地址再匹配一次，到那时才知道该归谁。
@@ -333,9 +335,18 @@ object UrlUtil {
     /**
      * 规则的模板里写了 {n}，而这条链接上 extract 又匹配不上 —— 这条规则注定拼出空地址，
      * 交给它只会退回浏览器。先跳过，让列表后面「能填」的规则接手。
+     *
+     * 关键词规则额外多一道校验：只要填了 extract，就要求链接本身也能匹配上。
+     * 文案里提一嘴品牌词、链接却是别的站（或者短链被截断）都不算数——
+     * 这正是「关键词兜底」最容易误伤的两类情况。
      */
-    private fun groupsFillable(rule: DispatchRule, text: String, url: String): Boolean =
-        groupsAvailable(rule.template.ifBlank { rule.scheme }, rule.extract, text, url)
+    private fun groupsFillable(rule: DispatchRule, text: String, url: String): Boolean {
+        if (rule.matchMode == DispatchRule.MATCH_KEYWORD && rule.extract.isNotBlank()) {
+            val ok = findExtract(rule.extract, text) != null || findExtract(rule.extract, url) != null
+            if (!ok) return false
+        }
+        return groupsAvailable(rule.template.ifBlank { rule.scheme }, rule.extract, text, url)
+    }
 
     /**
      * 一条规则可以写多行，任一行命中即算命中。
@@ -347,7 +358,10 @@ object UrlUtil {
         val patterns = rule.match
             .split('\n')
             .flatMap { line ->
-                if (rule.matchMode == DispatchRule.MATCH_REGEX || rule.matchMode == DispatchRule.MATCH_TEXT) {
+                if (rule.matchMode == DispatchRule.MATCH_REGEX ||
+                    rule.matchMode == DispatchRule.MATCH_TEXT ||
+                    rule.matchMode == DispatchRule.MATCH_KEYWORD
+                ) {
                     listOf(line)
                 } else {
                     line.split(',', '，', ' ', '\t', '、')
@@ -361,11 +375,19 @@ object UrlUtil {
         // 明明是得物口令却跑去高德搜了一圈。
         // 只对 http(s) 短路：ed2k / magnet 串没有「标题 + 短链」那种误判风险，
         // 一律短路会让「匹配内容」写 ed2k 的文本规则永远失效。
+        // 关键词规则（MATCH_KEYWORD）不在这条短路里：它本来就是给「带链接的文案」用的，
+        // 靠品牌词分流同域名的不同 App，具体域名规则排在它前面优先。
         if (rule.matchMode == DispatchRule.MATCH_TEXT && findUri(text)?.let { isHttpUrl(it) } == true) {
             return false
         }
         // 文本匹配看原文（地址、口令），其余模式看抽出来的链接
-        val subject = if (rule.matchMode == DispatchRule.MATCH_TEXT) text else uri
+        val subject = if (rule.matchMode == DispatchRule.MATCH_TEXT ||
+            rule.matchMode == DispatchRule.MATCH_KEYWORD
+        ) {
+            text
+        } else {
+            uri
+        }
         return patterns.any { matchesOne(subject, rule.matchMode, it) }
     }
 
@@ -398,6 +420,9 @@ object UrlUtil {
 
             DispatchRule.MATCH_REGEX, DispatchRule.MATCH_TEXT ->
                 regexOf(pattern, ignoreCase = true)?.containsMatchIn(value) ?: false
+
+            DispatchRule.MATCH_KEYWORD ->
+                value.contains(pattern, ignoreCase = true)
 
             else -> {
                 // 磁力这类 opaque URI 没有 host，退化成用 scheme 当主机名，
@@ -448,6 +473,9 @@ object UrlUtil {
             // B站打开后自然落在首页。
             return fillTemplate(tpl, url, rule.extract, text).ifBlank { url }
         }
+        // 关键词规则的 extract 只当「链接校验」用（见 groupsFillable），不参与地址改写：
+        // 否则会把完整链接换成匹配到的那一小段，目标应用收到个没 scheme 的残串。
+        if (rule.matchMode == DispatchRule.MATCH_KEYWORD) return findUri(url) ?: url
         if (rule.extract.isNotBlank()) {
             val match = findExtract(rule.extract, text) ?: findExtract(rule.extract, url)
             if (match != null) {

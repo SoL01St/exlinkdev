@@ -223,6 +223,17 @@ data class DispatchRule(
          */
         const val MATCH_TEXT = "text"
 
+        /**
+         * 关键词匹配：只看整段复制内容里有没有这个词，不管里面有没有链接。
+         *
+         * [MATCH_TEXT] 遇到带链接的口令会主动让路（防止「标题 + 短链」被文字规则抢走），
+         * 但有些场景恰恰只能靠原文里的品牌词分流：抖省省和抖音的分享短链都是
+         * v.douyin.com，链接本身看不出区别，只有文案里的 App 名能区分。
+         *
+         * 列表顺序即优先级，关键词规则一般排在具体域名规则后面，前面没人接手时才兜底。
+         */
+        const val MATCH_KEYWORD = "keyword"
+
         /** 用目标应用直接打开这条链接。 */
         const val OPEN_VIEW = "view"
 
@@ -591,7 +602,8 @@ object RulesCodec {
                 // 非正则模式下换行没有意义：统一成空格，
                 // 否则单行的匹配内容输入框只会显示第一行，看着像丢了数据
                 if (rule.matchMode != DispatchRule.MATCH_REGEX &&
-                    rule.matchMode != DispatchRule.MATCH_TEXT
+                    rule.matchMode != DispatchRule.MATCH_TEXT &&
+                    rule.matchMode != DispatchRule.MATCH_KEYWORD
                 ) {
                     rule.match = rule.match.replace(Regex("[\\r\\n]+"), " ").trim()
                 }

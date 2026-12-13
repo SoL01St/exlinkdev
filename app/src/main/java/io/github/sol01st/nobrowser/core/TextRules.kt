@@ -183,6 +183,7 @@ object TextRules {
         "exact", "精确" -> DispatchRule.MATCH_EXACT
         "regex", "正则" -> DispatchRule.MATCH_REGEX
         "text", "文本" -> DispatchRule.MATCH_TEXT
+        "keyword", "关键词", "包含" -> DispatchRule.MATCH_KEYWORD
         else -> null
     }
 
