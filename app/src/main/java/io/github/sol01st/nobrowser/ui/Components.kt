@@ -259,6 +259,7 @@ fun SectionCard(
 @Composable
 fun GroupCard(
     modifier: Modifier = Modifier,
+    containerColor: Color = Color.Unspecified,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     NxbCard(
@@ -267,6 +268,7 @@ fun GroupCard(
             .padding(horizontal = 12.dp, vertical = 2.dp),
         cornerRadius = 18.dp,
         insideMargin = PaddingValues(vertical = 4.dp),
+        containerColor = containerColor,
         content = content,
     )
 }

@@ -2,45 +2,55 @@ package io.github.sol01st.nobrowser.ui
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.BlendMode as ComposeBlendMode
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sol01st.nobrowser.BuildConfig
-import io.github.sol01st.nobrowser.data.ModuleState
 import io.github.sol01st.nobrowser.data.UpdateChecker
+import io.github.sol01st.nobrowser.ui.effect.BgEffectBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurBlendMode
+import top.yukonga.miuix.kmp.blur.BlurDefaults
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.SmallTitle
 
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
@@ -100,41 +110,35 @@ fun AboutScreen(onBack: () -> Unit) {
         }
     }
 
-    val deviceName = remember {
-        runCatching { Settings.Global.getString(context.contentResolver, "device_name") }
-            .getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-            ?: Build.MODEL
-    }
-    val androidLine = "Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")"
-    // 完整系统版本号（HyperOS 上是 OSx.x.x.x.xxx 那一串），标准 API 读 ro.build.version.incremental
-    val systemVersion = remember {
-        Build.VERSION.INCREMENTAL?.takeIf { it.isNotBlank() }
-            ?: Build.DISPLAY?.takeIf { it.isNotBlank() }
-            ?: Build.ID
-    }
-
-    // 框架信息要问 binder，异步取一次即可：关于页不需要实时状态
-    var frameworkLine by remember { mutableStateOf("读取中…") }
-    LaunchedEffect(Unit) {
-        val info = withContext(Dispatchers.IO) { ModuleState.query() }
-        frameworkLine = if (!info.connected) {
-            "未连接"
+    // 深浅判断 + 流光背景采样层：logo 用 textureBlur 的 DstIn 把流光裁进字形，
+    // 字色随背景实时流动（照 HyperExtreme 关于页的做法，不再用固定的预设取色）。
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val shaderSupported = remember { isRuntimeShaderSupported() }
+    val surface = MiuixTheme.colorScheme.surface
+    // 先铺一层不透明表面再录背景，避免 shader 透明区被 textureBlur 采成半透明色块。
+    val logoBackdrop = rememberLayerBackdrop(onDrawUnderlay = { drawRect(surface) })
+    val logoBlend = remember(isDark) {
+        if (isDark) {
+            listOf(
+                BlendColorEntry(Color(0xe6a1a1a1), BlurBlendMode.ColorDodge),
+                BlendColorEntry(Color(0x4de6e6e6), BlurBlendMode.LinearLight),
+                BlendColorEntry(Color(0xff1af500), BlurBlendMode.Lab),
+            )
         } else {
-            val name = listOfNotNull(info.framework, info.version)
-                .filter { it.isNotBlank() }
-                .joinToString(" ")
-                .ifBlank { "框架" }
-            if (info.apiVersion > 0) "已连接 · $name · API ${info.apiVersion}" else "已连接 · $name"
+            listOf(
+                BlendColorEntry(Color(0xcc4a4a4a), BlurBlendMode.ColorBurn),
+                BlendColorEntry(Color(0xff4f4f4f), BlurBlendMode.LinearLight),
+                BlendColorEntry(Color(0xff1af200), BlurBlendMode.Lab),
+            )
         }
     }
 
-    val listState = rememberLazyListState()
-
-    // 和首页一致：大标题上滑折叠成中间小标题
+    // 对标 KSU：展开态大标题为空（只有返回箭头），上滑折叠后顶栏显示紧凑标题「版本信息」
     val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
     NxbPageScaffold(
-        title = "关于",
-        largeTitle = "关于",
+        title = "版本信息",
+        largeTitle = "",
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
@@ -142,59 +146,90 @@ fun AboutScreen(onBack: () -> Unit) {
             }
         },
     ) { barHeight ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                start = 0.dp,
-                end = 0.dp,
-                top = barHeight + 10.dp,
-                bottom = listBottomPadding(),
-            ),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        BgEffectBackground(
+            dynamicBackground = true,
+            modifier = Modifier.fillMaxSize(),
+            bgModifier = if (shaderSupported) Modifier.layerBackdrop(logoBackdrop) else Modifier,
+            isFullSize = true,
         ) {
-            item { SmallTitle("设备") }
-            item {
-                GroupCard {
-                    BasicComponent(title = "设备名称", summary = deviceName)
-                    GroupDivider()
-                    BasicComponent(title = "系统版本", summary = systemVersion)
-                    GroupDivider()
-                    BasicComponent(title = "Android 版本", summary = androidLine)
-                    GroupDivider()
-                    BasicComponent(title = "框架服务", summary = frameworkLine)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(
+                    start = 0.dp,
+                    end = 0.dp,
+                    top = barHeight + 10.dp,
+                    bottom = listBottomPadding(),
+                ),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                // 中部：英文应用名（字色跟随流光背景）+ 版本号；展开态稍微上移
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 132.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        AppText(
+                            text = "ExLink",
+                            fontSize = 48.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (shaderSupported) Color.White else MiuixTheme.colorScheme.onSurface,
+                            modifier = if (shaderSupported) {
+                                Modifier.textureBlur(
+                                    backdrop = logoBackdrop,
+                                    shape = RoundedCornerShape(0.dp),
+                                    blurRadius = 60f,
+                                    colors = BlurDefaults.blurColors(blendColors = logoBlend),
+                                    contentBlendMode = ComposeBlendMode.DstIn,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        AppText(
+                            text = "v" + BuildConfig.VERSION_NAME,
+                            fontSize = 15.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
                 }
-            }
 
-            item { SmallTitle("更新") }
-            item {
-                GroupCard {
-                    BasicComponent(
-                        title = "当前版本",
-                        summary = BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")",
-                    )
-                    GroupDivider()
-                    BasicComponent(
-                        title = if (checking) "正在检查…" else "检查更新",
-                        summary = note
-                            ?: if (latest != null) "发现新版本 $latest" else "从 GitHub 获取最新版本号",
-                        enabled = !checking,
-                        endActions = { NxbArrow() },
-                        onClick = { checkUpdate() },
-                    )
-                    GroupDivider(startIndent = 16.dp)
-                    BasicComponent(
-                        title = "GitHub 仓库",
-                        summary = "SoL01St/exlinkdev",
-                        endActions = { NxbArrow() },
-                        onClick = { openUrl("https://github.com/SoL01St/exlinkdev") },
-                    )
+                // 留白把磨砂卡片推到中部偏下（可继续上滑到顶）
+                item { Spacer(Modifier.height(150.dp)) }
+
+                // 底部：透明磨砂分区，无分区标题
+                item {
+                    GlassCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                    ) {
+                        BasicComponent(
+                            title = if (checking) "正在检查…" else "检查更新",
+                            summary = note
+                                ?: if (latest != null) "发现新版本 $latest" else "从 GitHub 获取最新版本号",
+                            enabled = !checking,
+                            endActions = { NxbArrow() },
+                            onClick = { checkUpdate() },
+                        )
+                        GroupDivider(startIndent = 16.dp)
+                        BasicComponent(
+                            title = "项目主页",
+                            summary = "SoL01St/exlinkdev",
+                            endActions = { NxbArrow() },
+                            onClick = { openUrl("https://github.com/SoL01St/exlinkdev") },
+                        )
+                    }
                 }
-            }
 
-            item { Spacer(Modifier.height(8.dp)) }
+                // 底部余量：让列表能继续上滑，把卡片推到顶栏下方
+                item { Spacer(Modifier.height(480.dp)) }
+            }
         }
     }
 

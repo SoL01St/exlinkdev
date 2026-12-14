@@ -19,7 +19,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleEventObserver
-import io.github.sol01st.nobrowser.BuildConfig
 import io.github.sol01st.nobrowser.data.KeepAlive
 import io.github.sol01st.nobrowser.data.LauncherIconManager
 import io.github.sol01st.nobrowser.data.RuleStore
@@ -50,7 +49,6 @@ fun SettingsScreen(
     store: RuleStore,
     listState: LazyListState,
     barState: TopAppBarState,
-    onOpenAbout: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenNotice: () -> Unit,
@@ -154,12 +152,11 @@ fun SettingsScreen(
                     BasicComponent(
                         title = "显示在其他应用上层",
                         summary = if (overlayAllowed) {
-                            "复制后可在其他应用上弹出气泡"
+                            "复制后可在其他应用上弹出气泡 • 已允许"
                         } else {
-                            "未授权，复制链接后右侧不会弹出跳转气泡"
+                            "复制链接后右侧不会弹出跳转气泡 • 未授权"
                         },
                         endActions = {
-                            StatusPill(overlayAllowed)
                             NxbArrow()
                         },
                         onClick = {
@@ -293,19 +290,6 @@ fun SettingsScreen(
                         summary = "规则自检 · 拦截 / 放行日志",
                         endActions = { NxbArrow() },
                         onClick = onOpenLogs,
-                    )
-                }
-            }
-
-            // ===== 关于 =====
-            item { SmallTitle("关于") }
-            item {
-                GroupCard {
-                    BasicComponent(
-                        title = "版本 ${BuildConfig.VERSION_NAME}",
-                        summary = "检查更新、GitHub 仓库",
-                        endActions = { NxbArrow() },
-                        onClick = onOpenAbout,
                     )
                 }
             }

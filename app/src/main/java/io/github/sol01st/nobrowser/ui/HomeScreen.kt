@@ -4,6 +4,8 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,18 +24,25 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.sol01st.nobrowser.data.ModuleState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TopAppBarState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -77,8 +86,38 @@ fun HomeScreen(
     frameworkLine: String?,
     listState: LazyListState,
     barState: TopAppBarState,
+    onOpenAboutApp: () -> Unit,
+    onOpenVersion: () -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior(state = barState)
+    val context = LocalContext.current
+    val deviceName = remember {
+        runCatching { Settings.Global.getString(context.contentResolver, "device_name") }
+            .getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: Build.MODEL
+    }
+    val androidLine = "Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")"
+    // 完整系统版本号（HyperOS 上是 OSx.x.x.x.xxx 那一串），标准 API 读 ro.build.version.incremental
+    val systemVersion = remember {
+        Build.VERSION.INCREMENTAL?.takeIf { it.isNotBlank() }
+            ?: Build.DISPLAY?.takeIf { it.isNotBlank() }
+            ?: Build.ID
+    }
+    // 框架信息要问 binder：binder 可能比界面晚到（moduleEnabled 从 null 变为 true/false），
+    // 那时 AppRoot 的 listener 会更新 moduleEnabled，这里跟着重查一次，避免一直停在「未连接」。
+    var deviceFrameworkLine by remember { mutableStateOf("读取中…") }
+    LaunchedEffect(moduleEnabled) {
+        val info = withContext(Dispatchers.IO) { ModuleState.query() }
+        deviceFrameworkLine = if (!info.connected) {
+            "未连接"
+        } else {
+            val name = listOfNotNull(info.framework, info.version)
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+                .ifBlank { "框架" }
+            if (info.apiVersion > 0) "已连接 · $name · API ${info.apiVersion}" else "已连接 · $name"
+        }
+    }
     NxbPageScaffold(
         title = "首页",
         largeTitle = "不用内置浏览器打开",
@@ -112,22 +151,34 @@ fun HomeScreen(
                 )
             }
 
-            item { SmallTitle("说明") }
+            item {
+                GroupCard {
+                    BasicComponent(title = "设备名称", summary = deviceName)
+                    GroupDivider()
+                    BasicComponent(title = "系统版本", summary = systemVersion)
+                    GroupDivider()
+                    BasicComponent(title = "Android 版本", summary = androidLine)
+                    GroupDivider()
+                    BasicComponent(title = "框架服务", summary = deviceFrameworkLine)
+                }
+            }
+
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "未命中的链接不受影响",
-                        summary = "按原方式打开，通常是系统浏览器",
+                        title = "版本信息",
+                        endActions = { NxbArrow() },
+                        onClick = onOpenVersion,
                     )
-                    GroupDivider()
+                }
+            }
+
+            item {
+                GroupCard {
                     BasicComponent(
-                        title = "规则与接管相互独立",
-                        summary = "「应用」页管拦截，「规则」页管去向",
-                    )
-                    GroupDivider()
-                    BasicComponent(
-                        title = "点击与复制相互独立",
-                        summary = "接管决定点击时是否弹胶囊，复制黑名单决定复制后是否弹气泡，两者独立。",
+                        title = "关于应用",
+                        endActions = { NxbArrow() },
+                        onClick = onOpenAboutApp,
                     )
                 }
             }

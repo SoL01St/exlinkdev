@@ -99,6 +99,7 @@ private fun Route.saveKey(): String = when (this) {
     Route.Root -> "root"
     Route.Add -> "add"
     Route.About -> "about"
+    Route.AboutApp -> "aboutApp"
     Route.Logs -> "logs"
     Route.Backup -> "backup"
     Route.BackupRecords -> "backupRecords"
@@ -123,6 +124,9 @@ sealed interface Route {
     data object Root : Route
     data object Add : Route
     data object About : Route
+    /** 关于应用：三条使用说明，从首页入口进入。 */
+    data object AboutApp : Route
+
     data class Edit(val pkg: String) : Route
 
     /** 日志页：规则自检 + HookEngine 判定日志，一个入口。 */
@@ -537,6 +541,8 @@ fun AppRoot() {
                                 frameworkLine = frameworkLine,
                                 listState = homeListState,
                                 barState = homeBarState,
+                                onOpenAboutApp = { route = Route.AboutApp },
+                                onOpenVersion = { route = Route.About },
                             )
                         } else if (currentTab == Tab.Apps) {
                             AppsScreen(
@@ -577,7 +583,6 @@ fun AppRoot() {
                                 store = store,
                                 listState = settingsListState,
                                 barState = settingsBarState,
-                                onOpenAbout = { route = Route.About },
                                 onOpenLogs = { route = Route.Logs },
                                 onOpenBackup = { route = Route.Backup },
                                 onOpenNotice = { route = Route.Notice },
@@ -639,6 +644,7 @@ fun AppRoot() {
                     )
 
                     is Route.About -> AboutScreen(onBack = { route = Route.Root })
+                    is Route.AboutApp -> AboutAppScreen(onBack = { route = Route.Root })
 
                     is Route.Backup -> BackupScreen(
                         apps = apps,
