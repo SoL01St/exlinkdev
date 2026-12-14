@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Handler
 import android.os.Looper
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,10 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -309,7 +304,7 @@ private fun StatusHeroCard(
     val clickLine = if (enabledApps > 0) "$enabledApps 个应用点击接管中" else "还没有应用点击接管"
     val copyLine = when {
         rulesCount == 0 -> "暂无规则"
-        rulesOn -> "$rulesEnabled 条规则启用中 · 复制对所有应用生效"
+        rulesOn -> "$rulesEnabled 条规则启用 · 复制全局生效"
         else -> "$rulesCount 条规则已暂停"
     }
     val onSurface = MiuixTheme.colorScheme.onSurface
@@ -381,36 +376,17 @@ private fun StatusHeroCard(
 }
 
 /**
- * 描边圆环 + 勾/叉，照抄 cardface 的 `BigCheckCircle`：
- * 线宽取边长的 6.5%，勾是 0.305/0.52 → 0.45/0.665 → 0.72/0.385 的三段折线。
+ * 状态卡大图标：Material Icons 矢量（check_circle_outline / error_outline），
+ * 24px 官方坐标缩到 110dp，右下角溢出被卡片裁掉一角。不再 Canvas 自绘粗圆环。
  */
 @Composable
 private fun StatusCircle(ok: Boolean, color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val sw = size.minDimension * 0.065f
-        val radius = size.minDimension / 2f - sw / 2f
-        drawCircle(color = color, radius = radius, style = Stroke(width = sw))
-
-        val w = size.width
-        val h = size.height
-        val path = Path().apply {
-            if (ok) {
-                moveTo(w * 0.305f, h * 0.52f)
-                lineTo(w * 0.45f, h * 0.665f)
-                lineTo(w * 0.72f, h * 0.385f)
-            } else {
-                moveTo(w * 0.34f, h * 0.34f)
-                lineTo(w * 0.66f, h * 0.66f)
-                moveTo(w * 0.66f, h * 0.34f)
-                lineTo(w * 0.34f, h * 0.66f)
-            }
-        }
-        drawPath(
-            path = path,
-            color = color,
-            style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-    }
+    top.yukonga.miuix.kmp.basic.Icon(
+        imageVector = if (ok) CheckCircleOutlineIcon else ErrorOutlineIcon,
+        contentDescription = null,
+        tint = color,
+        modifier = modifier,
+    )
 }
 
 /**
@@ -445,15 +421,16 @@ private fun StatusTag(label: String, color: Color, enabled: Boolean) {
 @Composable
 private fun StatusPill(ok: Boolean, okText: String = "已允许", badText: String = "未开启") {
     val dark = LocalDarkTheme.current
+    // 对齐状态卡的绿：字色用同一颗 #36D167，底用状态卡浅绿压淡（深色下加透明避免过艳）。
+    val accent = ToneOk.accent
     val fg = when {
-        ok && dark -> Color(0xFF4ADE80)
-        ok -> Color(0xFF1E9B4B)
+        ok -> accent
         dark -> Color(0xFFFBBF24)
         else -> Color(0xFFB26A00)
     }
     val bg = when {
-        ok && dark -> Color(0xFF17381F)
-        ok -> Color(0xFFE9F8EE)
+        ok && dark -> accent.copy(alpha = 0.20f)
+        ok -> accent.copy(alpha = 0.13f)
         dark -> Color(0xFF3A2A10)
         else -> Color(0xFFFFF2DA)
     }

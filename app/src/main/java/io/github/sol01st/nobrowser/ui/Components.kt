@@ -40,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -204,24 +203,13 @@ fun NxbCard(
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val interactive = onClick != null || onLongClick != null
-    // 浅色下给卡片一层很浅的外投影，让卡片从浅灰背景上「浮」起来；
-    // 深色主题不用，否则投影在暗底上会显脏。
-    val cardShadow = if (LocalDarkTheme.current) {
-        Modifier
-    } else {
-        Modifier.shadow(
-            elevation = 1.dp,
-            shape = shape,
-            clip = false,
-            ambientColor = Color.Black,
-            spotColor = Color.Black,
-        )
-    }
+    // HyperExtreme 观感：卡片靠「白卡 vs 浅灰底 + 圆角」区分，不画投影、浅色不描边。
+    // 深色下卡片与纯黑背景同色系，留一道极淡描边才分得开（HyperExtreme 深色同理）。
+    val outline = if (LocalDarkTheme.current) Modifier.border(0.5.dp, cardOutlineColor(), shape) else Modifier
     Box(
         modifier
-            .then(cardShadow)
             .clip(shape)
-            .border(0.5.dp, cardOutlineColor(), shape)
+            .then(outline)
             .then(
                 if (interactive) {
                     Modifier.combinedClickable(
