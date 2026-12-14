@@ -4,8 +4,6 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import android.content.Context
 import android.content.ContextWrapper
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,22 +22,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.LifecycleEventObserver
-import io.github.sol01st.nobrowser.data.KeepAlive
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -75,12 +66,7 @@ private val ToneBad = StatusTone(
     accent = Color(0xFFF72727),
 )
 
-/**
- * 首页：状态大卡 + 系统权限开关，下拉刷新。
- *
- * 状态卡整块照 cardface-miuix 的 `HomeScreen` 绿卡搬过来：16dp 圆角、20/18 内边距、
- * 24sp 粗体标题、13sp 两行说明，右下角一颗 84dp 的对勾圆环（溢出卡片一角被裁掉）。
- */
+/** 首页：模块状态卡与使用说明；后台运行建议已移至设置二级页。 */
 @Composable
 fun HomeScreen(
     moduleEnabled: Boolean?,
@@ -92,39 +78,6 @@ fun HomeScreen(
     listState: LazyListState,
     barState: TopAppBarState,
 ) {
-    val context = LocalContext.current
-
-    var ignoringBattery by remember { mutableStateOf(KeepAlive.ignoringBatteryOptimizations(context)) }
-    var autoStart by remember { mutableStateOf(KeepAlive.autoStartEnabled(context)) }
-
-    /** 两项都是系统状态，只能重读，不能在这里写。 */
-    fun readPermissions() {
-        ignoringBattery = KeepAlive.ignoringBatteryOptimizations(context)
-        autoStart = KeepAlive.autoStartEnabled(context)
-    }
-
-    // 从系统设置页返回时重读。HyperOS 写 doze 白名单是异步的，刚 resume 读到的往往还是旧值，
-    // 所以补一次 600ms 后的读取；分屏/多窗口只走 ON_START，两个事件都接。
-    val hostActivity = remember(context) { context.findHostActivity() }
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    DisposableEffect(hostActivity) {
-        val refresh = Runnable { readPermissions() }
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME ||
-                event == androidx.lifecycle.Lifecycle.Event.ON_START
-            ) {
-                refresh.run()
-                mainHandler.removeCallbacksAndMessages(null)
-                mainHandler.postDelayed(refresh, 600)
-            }
-        }
-        hostActivity?.lifecycle?.addObserver(observer)
-        onDispose {
-            hostActivity?.lifecycle?.removeObserver(observer)
-            mainHandler.removeCallbacksAndMessages(null)
-        }
-    }
-
     val scrollBehavior = MiuixScrollBehavior(state = barState)
     NxbPageScaffold(
         title = "首页",
@@ -138,13 +91,13 @@ fun HomeScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+                .fillMaxSize()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
-            start = 0.dp,
-            end = 0.dp,
-            top = barHeight + 10.dp,
-            bottom = listBottomPadding(110.dp),
+                start = 0.dp,
+                end = 0.dp,
+                top = barHeight + 10.dp,
+                bottom = listBottomPadding(110.dp),
             ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -159,64 +112,27 @@ fun HomeScreen(
                 )
             }
 
-            item { SmallTitle("权限") }
+            item { SmallTitle("说明") }
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "忽略电池优化",
-                        summary = if (ignoringBattery) {
-                            "省电策略不再限制复制气泡"
-                        } else {
-                            "点此行在系统设置中选择「无限制」"
-                        },
-                        onClick = {
-                            context.startActivity(KeepAlive.batteryOptimizationIntent(context))
-                        },
-                        endActions = {
-                            StatusPill(ignoringBattery)
-                            NxbArrow()
-                        },
+                        title = "未命中的链接不受影响",
+                        summary = "按原方式打开，通常是系统浏览器",
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "允许自启动",
-                        summary = if (autoStart) {
-                            "进程被清理后自动恢复，气泡与位置记忆保留"
-                        } else {
-                            "进程被清理后气泡不再弹出，胶囊位置也不再保留"
-                        },
-                        onClick = {
-                            context.startActivity(KeepAlive.appDetailsIntent(context))
-                        },
-                        endActions = {
-                            StatusPill(autoStart)
-                            NxbArrow()
-                        },
+                        title = "规则与接管相互独立",
+                        summary = "「应用」页管拦截，「规则」页管去向",
+                    )
+                    GroupDivider()
+                    BasicComponent(
+                        title = "点击与复制相互独立",
+                        summary = "接管决定点击时是否弹胶囊，复制黑名单决定复制后是否弹气泡，两者独立。",
                     )
                 }
             }
-
-            item { SmallTitle("说明") }
-            item {
-            GroupCard {
-                BasicComponent(
-                    title = "未命中的链接不受影响",
-                    summary = "按原方式打开，通常是系统浏览器",
-                )
-                GroupDivider()
-                BasicComponent(
-                    title = "规则与接管相互独立",
-                    summary = "「应用」页管拦截，「规则」页管去向",
-                )
-                GroupDivider()
-                BasicComponent(
-                    title = "点击与复制相互独立",
-                    summary = "接管决定点击时是否弹胶囊，复制黑名单决定复制后是否弹气泡，两者独立。",
-                )
-            }
         }
     }
-}
 }
 
 /**

@@ -56,6 +56,7 @@ fun SettingsScreen(
     onOpenNotice: () -> Unit,
     onOpenCopyBlocklist: () -> Unit,
     onOpenGesture: () -> Unit,
+    onOpenBackgroundRun: () -> Unit,
 ) {
     val context = LocalContext.current
 
@@ -255,6 +256,13 @@ fun SettingsScreen(
                                 },
                             )
                         },
+                    )
+                    GroupDivider()
+                    BasicComponent(
+                        title = "后台运行建议",
+                        summary = "电池优化与自启动设置",
+                        endActions = { NxbArrow() },
+                        onClick = onOpenBackgroundRun,
                     )
                 }
             }
