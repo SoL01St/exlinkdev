@@ -41,6 +41,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -158,6 +160,9 @@ fun AppsScreen(
         UiPrefs.setAppsOrder(context, order)
     }
 
+    // 拖动排序换位的轻震动反馈（可组合作用域取一次，供 pointerInput 闭包捕获）
+    val dragHaptics = LocalHapticFeedback.current
+
     /**
      * 排序模式下的行拖动手势。
      *
@@ -215,12 +220,14 @@ fun AppsScreen(
                             list[from + 1] = tmp
                             dragOrder = list
                             dragOffset -= h
+                            dragHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         } else if (dragOffset < -h / 2f && from > 0) {
                             val tmp = list[from]
                             list[from] = list[from - 1]
                             list[from - 1] = tmp
                             dragOrder = list
                             dragOffset += h
+                            dragHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                     }
                 }

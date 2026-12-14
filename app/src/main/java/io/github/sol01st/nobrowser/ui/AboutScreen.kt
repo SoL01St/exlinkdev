@@ -6,11 +6,13 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -25,7 +27,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.sol01st.nobrowser.BuildConfig
 import io.github.sol01st.nobrowser.data.ModuleState
 import io.github.sol01st.nobrowser.data.UpdateChecker
@@ -35,6 +39,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.SmallTitle
 
 @Composable
@@ -44,8 +49,15 @@ fun AboutScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     var checking by remember { mutableStateOf(false) }
-    var latest by remember { mutableStateOf<String?>(null) }
-    var note by remember { mutableStateOf<String?>(null) }
+    // 进页面时读回上次查到的新版本（已升级则自动为 null），退出再进仍显示
+    var latest by remember {
+        mutableStateOf(UpdateChecker.cachedLatest(context, BuildConfig.VERSION_NAME))
+    }
+    var note by remember {
+        mutableStateOf(latest?.let { "发现新版本 $it，点击查看" })
+    }
+    // 弹窗只在当次检查后弹，不持久化，避免每次进页面都弹
+    var pendingUpdate by remember { mutableStateOf<UpdateChecker.Result.Newer?>(null) }
 
     fun openUrl(url: String) {
         runCatching {
@@ -60,24 +72,29 @@ fun AboutScreen(onBack: () -> Unit) {
         if (checking) return
         checking = true
         note = null
+        pendingUpdate = null
         scope.launch {
             val result = withContext(Dispatchers.IO) { UpdateChecker.check() }
             checking = false
             when (result) {
                 is UpdateChecker.Result.Newer -> {
                     latest = result.version
-                    note = "发现新版本 ${result.version}，点击前往下载"
-                    openUrl(result.url)
+                    note = "发现新版本 ${result.version}，点击查看"
+                    UpdateChecker.saveLatest(context, result.version)
+                    // 不直接跳网页：先弹选择，用户决定去不去
+                    pendingUpdate = result
                 }
 
                 UpdateChecker.Result.Latest -> {
                     latest = null
                     note = "已是最新版本"
+                    UpdateChecker.clearLatest(context)
                 }
 
                 is UpdateChecker.Result.Failed -> {
                     latest = null
                     note = "检查失败：${result.reason}"
+                    UpdateChecker.clearLatest(context)
                 }
             }
         }
@@ -89,6 +106,12 @@ fun AboutScreen(onBack: () -> Unit) {
             ?: Build.MODEL
     }
     val androidLine = "Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")"
+    // 完整系统版本号（HyperOS 上是 OSx.x.x.x.xxx 那一串），标准 API 读 ro.build.version.incremental
+    val systemVersion = remember {
+        Build.VERSION.INCREMENTAL?.takeIf { it.isNotBlank() }
+            ?: Build.DISPLAY?.takeIf { it.isNotBlank() }
+            ?: Build.ID
+    }
 
     // 框架信息要问 binder，异步取一次即可：关于页不需要实时状态
     var frameworkLine by remember { mutableStateOf("读取中…") }
@@ -137,7 +160,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 GroupCard {
                     BasicComponent(title = "设备名称", summary = deviceName)
                     GroupDivider()
-                    BasicComponent(title = "设备型号", summary = Build.MODEL)
+                    BasicComponent(title = "系统版本", summary = systemVersion)
                     GroupDivider()
                     BasicComponent(title = "Android 版本", summary = androidLine)
                     GroupDivider()
@@ -158,12 +181,14 @@ fun AboutScreen(onBack: () -> Unit) {
                         summary = note
                             ?: if (latest != null) "发现新版本 $latest" else "从 GitHub 获取最新版本号",
                         enabled = !checking,
+                        endActions = { NxbArrow() },
                         onClick = { checkUpdate() },
                     )
                     GroupDivider(startIndent = 16.dp)
                     BasicComponent(
                         title = "GitHub 仓库",
                         summary = "SoL01St/exlinkdev",
+                        endActions = { NxbArrow() },
                         onClick = { openUrl("https://github.com/SoL01St/exlinkdev") },
                     )
                 }
@@ -172,5 +197,29 @@ fun AboutScreen(onBack: () -> Unit) {
             item { Spacer(Modifier.height(8.dp)) }
         }
     }
-}
 
+    pendingUpdate?.let { update ->
+        AppDialog(onDismiss = { pendingUpdate = null }) {
+            AppText("发现新版本", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(10.dp))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AppText("最新版本 ${update.version}", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                AppText("当前版本 ${BuildConfig.VERSION_NAME}", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Spacer(Modifier.height(4.dp))
+                AppText("下载慢或打不开时，试试「国内镜像」。", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
+            Spacer(Modifier.height(16.dp))
+            DialogActions {
+                DialogAction("取消", onClick = { pendingUpdate = null })
+                DialogAction("国内镜像", onClick = {
+                    pendingUpdate = null
+                    openUrl(UpdateChecker.MIRROR_PAGE)
+                })
+                DialogAction("前往下载", primary = true, onClick = {
+                    pendingUpdate = null
+                    openUrl(update.url)
+                })
+            }
+        }
+    }
+}

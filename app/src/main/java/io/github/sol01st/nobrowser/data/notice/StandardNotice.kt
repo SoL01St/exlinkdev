@@ -14,12 +14,12 @@ import io.github.sol01st.nobrowser.R
 /**
  * 标准通知：状态栏显示 ExLink 的小图标，下拉能看见「确定打开 XX」，点一下直接跳。
  *
- * 刻意用 IMPORTANCE_DEFAULT + 静音 + 不显示角标：复制一次链接就响一下会很烦，
- * 这条通知的作用只是「留一个入口」。
+ * 用 IMPORTANCE_HIGH + 静音 + 不显示角标：HIGH 是 MIUI 焦点通知上岛横幅的前提
+ * （canShowFloat 拿不到私有接口时按 importance>=4 判定）；声音仍然关掉，复制一次只浮一下、不响铃。
  */
 object StandardNotice {
 
-    const val CHANNEL_ID = "nxb_link_notice"
+    const val CHANNEL_ID = "nxb_link_notice_v2"
 
     /** 固定 id：新链接覆盖旧的，下拉列表里永远只有一条 ExLink 提醒。 */
     const val NOTICE_ID = 20110
@@ -27,11 +27,13 @@ object StandardNotice {
     fun ensureChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        // 旧 channel 是 IMPORTANCE_DEFAULT，MIUI 不让上岛横幅；importance 建后不可改，换 id 重建
+        runCatching { nm.deleteNotificationChannel("nxb_link_notice") }
         if (nm.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
             CHANNEL_ID,
             "链接提醒",
-            NotificationManager.IMPORTANCE_DEFAULT,
+            NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = "复制到链接时提醒可以直接跳到对应应用"
             setShowBadge(false)

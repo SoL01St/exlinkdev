@@ -97,6 +97,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -329,6 +331,8 @@ fun DispatchScreen(
     /** 下拉刷新中。 */
     var refreshing by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    // 拖动排序换位的轻震动反馈（在可组合作用域取一次，供 pointerInput 闭包捕获）
+    val dragHaptics = LocalHapticFeedback.current
     /**
      * 整理维度。弹窗回显、整理本身、新增规则找插入位置都用这一份：
      * 三处各存一套布尔值迟早会漂移。
@@ -1170,6 +1174,7 @@ fun DispatchScreen(
                                                                     dragOrder = list
                                                                     dragIndex = from + 1
                                                                     dragOffset -= h
+                                                                    dragHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                                 } else if (dragOffset < -h / 2f && from > 0) {
                                                                     val tmp = list[from]
                                                                     list[from] = list[from - 1]
@@ -1177,6 +1182,7 @@ fun DispatchScreen(
                                                                     dragOrder = list
                                                                     dragIndex = from - 1
                                                                     dragOffset += h
+                                                                    dragHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                                 }
                                                             }
                                                             while (true) {
