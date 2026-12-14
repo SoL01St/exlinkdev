@@ -189,7 +189,7 @@ fun AppRoot() {
     val installedPkgSet = remember(installed) { installed.mapTo(HashSet()) { it.pkg } }
     var moduleEnabled by remember { mutableStateOf<Boolean?>(null) }
     /** 卡片第三行：版本 + 框架名与版本，取不到框架时只留版本。 */
-    var frameworkLine by remember { mutableStateOf("v" + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")") }
+    var frameworkLine by remember { mutableStateOf(BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")") }
     var installedLoaded by remember { mutableStateOf(false) }
     // 提到这一层：进出二级页后返回时保留滚动位置
     val homeListState = rememberLazyListState()
@@ -533,17 +533,6 @@ fun AppRoot() {
                                 frameworkLine = frameworkLine,
                                 listState = homeListState,
                                 barState = homeBarState,
-                                onRefresh = {
-                                    scope.launch {
-                                        val info = withContext(Dispatchers.IO) { ModuleState.query() }
-                                        moduleEnabled = if (!info.connected) null else info.runningTargets > 0
-                                        frameworkLine = frameworkLineOf(info)
-                                        val rules = store.loadDispatch()
-                                        ruleCount = rules.size
-                                        ruleEnabledCount = rules.count { it.enabled }
-                                        rulesOn = store.loadRulesEnabled()
-                                    }
-                                },
                             )
                         } else if (currentTab == Tab.Apps) {
                             AppsScreen(
@@ -888,11 +877,5 @@ private fun AddAppFab(
 }
 
 /** 卡片第三行：`v5.0.6 (38) · LSPosed 2.2.1`，框架信息取不到时只留版本。 */
-private fun frameworkLineOf(info: FrameworkInfo): String {
-    val self = "v" + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")"
-    val fw = listOfNotNull(
-        info.framework?.takeIf { it.isNotBlank() },
-        info.version?.takeIf { it.isNotBlank() },
-    ).joinToString(" ")
-    return if (fw.isEmpty()) self else self + " · " + fw
-}
+private fun frameworkLineOf(info: FrameworkInfo): String =
+    BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")"

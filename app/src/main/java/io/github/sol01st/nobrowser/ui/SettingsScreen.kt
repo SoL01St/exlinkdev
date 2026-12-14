@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,7 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.LifecycleEventObserver
 import io.github.sol01st.nobrowser.BuildConfig
+import io.github.sol01st.nobrowser.data.KeepAlive
 import io.github.sol01st.nobrowser.data.LauncherIconManager
 import io.github.sol01st.nobrowser.data.RuleStore
 import io.github.sol01st.nobrowser.data.ScopeManager
@@ -67,6 +70,29 @@ fun SettingsScreen(
     val copyBlocklistCount = store.loadCopyBlocklist().size
     val coroutineScope = rememberCoroutineScope()
     var smallWindowMode by remember { mutableStateOf(store.loadSmallWindowMode()) }
+
+    /**
+     * 悬浮窗权限状态。
+     *
+     * 复制气泡是模块进程用 TYPE_APPLICATION_OVERLAY 弹的，没这个权限就不弹，
+     * 所以只有「复制直达」需要它；点击接管胶囊挂在宿主 Activity 上是 Dialog、
+     * 小窗是目标 App 的 freeform 任务，两者都不走 overlay 通道。
+     */
+    var overlayAllowed by remember { mutableStateOf(KeepAlive.canDrawOverlays(context)) }
+
+    // 从系统设置页返回时重读：授权页是另一个任务，回来只走 ON_RESUME，不会重组这个 Composable。
+    val hostActivity = remember(context) { context.findHostActivity() }
+    DisposableEffect(hostActivity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME ||
+                event == androidx.lifecycle.Lifecycle.Event.ON_START
+            ) {
+                overlayAllowed = KeepAlive.canDrawOverlays(context)
+            }
+        }
+        hostActivity?.lifecycle?.addObserver(observer)
+        onDispose { hostActivity?.lifecycle?.removeObserver(observer) }
+    }
 
     /** 小窗范围：落盘 + 下发。宿主进程读的是远程配置，只写 prefs 不会生效。 */
     fun commitSmallWindowMode(mode: SmallWindowMode) {
@@ -124,6 +150,22 @@ fun SettingsScreen(
             item { SmallTitle("复制直达") }
             item {
                 GroupCard {
+                    BasicComponent(
+                        title = "显示在其他应用上层",
+                        summary = if (overlayAllowed) {
+                            "复制后可在其他应用上弹出气泡"
+                        } else {
+                            "未授权，复制后不弹跳转气泡"
+                        },
+                        endActions = {
+                            StatusPill(overlayAllowed)
+                            NxbArrow()
+                        },
+                        onClick = {
+                            context.startActivity(KeepAlive.overlayPermissionIntent(context))
+                        },
+                    )
+                    GroupDivider()
                     BasicComponent(
                         title = "通知",
                         summary = "复制直达通知样式",
