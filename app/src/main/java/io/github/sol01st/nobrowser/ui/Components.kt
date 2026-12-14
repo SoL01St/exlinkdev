@@ -67,7 +67,6 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.RadioButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SearchBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -415,11 +414,9 @@ fun Modifier.pressScale(scaleDown: Float = 0.97f): Modifier {
 
 @Composable
 fun GroupDivider(startIndent: Dp = 16.dp) {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = startIndent, end = 16.dp),
-        thickness = 0.5.dp,
-        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-    )
+    // KSU 风格：栏目内多行之间用留白分隔，不画可见分隔线。
+    // startIndent 参数保留以兼容现有调用点（AboutScreen 传过 16.dp）。
+    Spacer(Modifier.height(8.dp))
 }
 
 /** 进程内图标缓存：LazyColumn 反复回收时不再重复走 PackageManager。 */

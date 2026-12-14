@@ -12,12 +12,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -274,7 +277,9 @@ fun HomeScreen(
     }
 }
 
-/** 绿卡：底色、字号、圆环尺寸与偏移全部照抄 cardface-miuix 的 SukiSU 风格状态卡。 */
+/**
+ * 状态大卡：KSU 风格（大勾溢出右下角 + 标题后彩色小徽章），三档配色沿用 cardface 的绿/橙/红。
+ */
 @Composable
 private fun StatusHeroCard(
     state: Boolean?,
@@ -319,14 +324,14 @@ private fun StatusHeroCard(
         containerColor = cardColor,
     ) {
         Box(Modifier.fillMaxWidth()) {
-            // cardface 原版让圆环溢出右下角被卡片裁掉一角；这里内缩 8dp，保证圆环和勾完整可见
+            // KSU 状态卡：110dp 大勾，右下角溢出被卡片裁掉一角（不再是内缩的完整小勾）。
             StatusCircle(
                 ok = state == true,
                 color = tone.accent,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .offset(x = (-4).dp, y = (-8).dp)
-                    .size(84.dp),
+                    .offset(x = 18.dp, y = 14.dp)
+                    .size(110.dp),
             )
             Column(
                 modifier = Modifier
@@ -336,10 +341,19 @@ private fun StatusHeroCard(
                 verticalArrangement = Arrangement.Top,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    AppText(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = onSurface)
+                    // KSU 状态卡：标题后跟彩色小徽章，概括两条通道的运行态（明细仍在下方文字行）。
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AppText(title, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = onSurface)
+                        Spacer(Modifier.width(8.dp))
+                        StatusTag("点击接管", tone.accent, enabledApps > 0)
+                        Spacer(Modifier.width(4.dp))
+                        StatusTag("复制直达", tone.accent, rulesOn && rulesEnabled > 0)
+                    }
                     // 点击接管和复制直达的作用范围完全不同：前者只在这几个应用里生效，
                     // 后者对所有应用都生效。合成一行用户会误以为只有这 7 个应用能用。
                     // 应用数 / 规则数变化时文案淡换，而不是瞬间改写：数字一动视线会跟着跳
+                    // 大勾溢出到右下角，右侧文字留出空间，避免被圆环盖住（KSU 原版文字更短不会碰到）。
+                    Column(modifier = Modifier.padding(end = 96.dp)) {
                     Crossfade(
                         targetState = clickLine,
                         animationSpec = Motion.Fade,
@@ -359,6 +373,7 @@ private fun StatusHeroCard(
                         fontSize = 13.sp,
                         color = summaryColor,
                     )
+                    }
                 }
             }
         }
@@ -395,6 +410,29 @@ private fun StatusCircle(ok: Boolean, color: Color, modifier: Modifier = Modifie
             color = color,
             style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
+    }
+}
+
+/**
+ * KSU 风格状态小徽章：低透明实底 + 加粗小字。
+ * enabled=false（通道未开启）时退化成中性灰，不抢主标题。
+ */
+@Composable
+private fun StatusTag(label: String, color: Color, enabled: Boolean) {
+    val dark = LocalDarkTheme.current
+    val bg = if (enabled) {
+        color.copy(alpha = if (dark) 0.24f else 0.13f)
+    } else {
+        MiuixTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.10f else 0.06f)
+    }
+    val fg = if (enabled) color else MiuixTheme.colorScheme.onSurfaceVariantSummary
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        AppText(label, fontSize = 10.sp, color = fg, fontWeight = FontWeight(700), maxLines = 1)
     }
 }
 
