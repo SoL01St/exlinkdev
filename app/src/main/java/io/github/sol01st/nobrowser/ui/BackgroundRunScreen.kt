@@ -99,7 +99,7 @@ fun BackgroundRunScreen(onBack: () -> Unit) {
                         summary = if (autoStart) {
                             "进程被清理后自动恢复，气泡与位置记忆保留"
                         } else {
-                            "进程被清理后气泡不再弹出，胶囊位置也不再保留"
+                            "进程可能被系统清理，重新打开即可恢复"
                         },
                         onClick = {
                             context.startActivity(KeepAlive.appDetailsIntent(context))

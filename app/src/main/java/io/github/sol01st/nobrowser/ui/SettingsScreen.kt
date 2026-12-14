@@ -156,7 +156,7 @@ fun SettingsScreen(
                         summary = if (overlayAllowed) {
                             "复制后可在其他应用上弹出气泡"
                         } else {
-                            "未授权，复制后不弹跳转气泡"
+                            "未授权，复制链接后右侧不会弹出跳转气泡"
                         },
                         endActions = {
                             StatusPill(overlayAllowed)
