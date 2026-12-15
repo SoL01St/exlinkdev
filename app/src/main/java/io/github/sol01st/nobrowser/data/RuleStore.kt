@@ -383,6 +383,49 @@ class RuleStore(context: Context) {
         return true
     }
 
+    /**
+     * 启动时兜底对齐「自动关闭」的规则。
+     *
+     * 装回应用时的 PACKAGE_ADDED 广播只有模块 App 进程活着才收得到；进程被系统回收后
+     * 那次广播就丢了，规则会一直卡在关闭状态（标记还留在集合里）。所以每次启动按当前
+     * 安装状态把集合里的规则重新过一遍：
+     * - target 已装、规则仍关 → 自动打开并清标记；
+     * - target 仍未装、但规则已被用户手动打开 → 清标记（用户接管了，别再自动关）；
+     * - 规则已删 → 清掉孤立标记。
+     */
+    @Synchronized
+    fun reconcileAutoDisabled(): Boolean {
+        val auto = autoDisabled()
+        if (auto.isEmpty()) return false
+        val rules = loadDispatch()
+        var changed = false
+        val iterator = auto.iterator()
+        while (iterator.hasNext()) {
+            val key = iterator.next()
+            val rule = rules.firstOrNull { RuleMerge.dispatchKey(it) == key }
+            if (rule == null) {
+                iterator.remove()
+                changed = true
+                continue
+            }
+            val installed = RuleInstaller.isInstalled(app, rule.target)
+            if (installed && !rule.enabled) {
+                rule.enabled = true
+                iterator.remove()
+                changed = true
+            } else if (!installed && rule.enabled) {
+                // 用户手动打开了这条（应用还没装回来）：视为他接管，清标记
+                iterator.remove()
+                changed = true
+            }
+        }
+        if (!changed) return false
+        writeAutoDisabled(auto)
+        saveDispatch(rules)
+        runCatching { ScopeManager.publishConfig(app, exportJson(load())) }
+        return true
+    }
+
     fun saveDispatch(rules: List<DispatchRule>) {
         val apps = load()
         sp.edit().putString(Constants.PREFS_KEY_RULES, configJson(apps, rules)).commit()

@@ -24,6 +24,9 @@ class App : Application() {
         // 之后作用域读写与配置下发都会退回需要 root 的老通道。
         XposedConnection.init()
         registerPackageWatcher()
+        // 装回应用时的 PACKAGE_ADDED 广播只有进程活着才收得到；进程被回收后那次广播
+        // 就丢了，规则会卡在关闭。启动时按当前安装状态把「自动关闭」的规则对齐一遍。
+        ioScope.launch { runCatching { RuleStore(this@App).reconcileAutoDisabled() } }
         // 自动检查更新放在 AppRoot（界面层）做：查到的结果要同时更新首页提示卡和通知，
         // 在这里做拿不到界面状态，会多查一遍网络。
     }
