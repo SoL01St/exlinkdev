@@ -50,7 +50,18 @@ class App : Application() {
                     val pkg = intent?.data?.schemeSpecificPart ?: return
                     // 自己升级由 ACTION_MY_PACKAGE_REPLACED 走不到这里，这里只处理别人
                     if (pkg == packageName) return
-                    ioScope.launch { runCatching { syncManagedScope() } }
+                    val action = intent.action ?: return
+                    // 覆盖安装会先发 REMOVED(replacing=true) 再发 ADDED：跳过中间那次 REMOVED，
+                    // 否则规则会被关一下又开一下（虽然结果对，但会多下发一次配置）。
+                    val replacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+                    if (action == Intent.ACTION_PACKAGE_REMOVED && replacing) return
+                    ioScope.launch {
+                        runCatching { syncManagedScope() }
+                        // 链接去向规则按目标应用安装状态联动开关：卸载关掉、装回来打开，
+                        // 只动系统自动关的那些，不碰用户手动关的。
+                        val installed = action != Intent.ACTION_PACKAGE_REMOVED
+                        runCatching { RuleStore(context!!).onPackageChanged(pkg, installed) }
+                    }
                 }
             }
             // minSdk 33：系统广播用三参版本注册，避免 Android 14 要求的显式 flag 缺失

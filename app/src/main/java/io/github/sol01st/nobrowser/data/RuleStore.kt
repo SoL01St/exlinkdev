@@ -311,6 +311,78 @@ class RuleStore(context: Context) {
         RulesCodec.decodeDispatch(sp.getString(Constants.PREFS_KEY_RULES, null))
 
     /** 只改链接去向，宿主应用那一半配置原样保留。 */
+    // ---------- 应用卸载 / 安装时自动开关「链接去向规则」 ----------
+
+    private val autoSp = app.getSharedPreferences("nxb_auto_disabled", Context.MODE_PRIVATE)
+
+    /**
+     * 因目标应用未安装而被「自动关闭」的规则业务键集合。
+     *
+     * 单独存，不写进 [Constants.PREFS_KEY_RULES]：那是用户配置、会被备份/导入整包替换，
+     * 而这个集合只是运行期的派生状态。用它区分「系统自动关的」和「用户手动关的」——
+     * 只有前者才允许在应用装回来时自动打开。
+     */
+    private fun autoDisabled(): MutableSet<String> =
+        autoSp.getStringSet(KEY_AUTO_DISABLED, emptySet())?.toMutableSet() ?: mutableSetOf()
+
+    private fun writeAutoDisabled(keys: Set<String>) {
+        autoSp.edit().putStringSet(KEY_AUTO_DISABLED, keys).apply()
+    }
+
+    /** 用户手动切换了某条规则：清掉它的自动关闭标记，之后应用重装不再替他打开。 */
+    fun clearAutoDisabled(key: String) {
+        val cur = autoDisabled()
+        if (key in cur) {
+            cur.remove(key)
+            writeAutoDisabled(cur)
+        }
+    }
+
+    /**
+     * 目标应用安装状态变化时联动规则开关，并落盘 + 下发。返回 true 表示规则有变动。
+     *
+     * - 卸载：把 target 命中该包、且当前开着的规则关掉，记入自动关闭集合。
+     * - 安装/重装：把集合里 target 命中该包、且仍是关闭的规则打开，并清除标记。
+     *
+     * 只碰「自动关的」那些：用户自己关掉的规则不在集合里，不会被自动打开。
+     */
+    @Synchronized
+    fun onPackageChanged(pkg: String, installed: Boolean): Boolean {
+        val rules = loadDispatch()
+        val auto = autoDisabled()
+        var changed = false
+        if (!installed) {
+            rules.forEach { rule ->
+                if (rule.target.equals(pkg, ignoreCase = true) && rule.enabled) {
+                    rule.enabled = false
+                    auto.add(RuleMerge.dispatchKey(rule))
+                    changed = true
+                }
+            }
+        } else {
+            val iterator = auto.iterator()
+            while (iterator.hasNext()) {
+                val key = iterator.next()
+                val rule = rules.firstOrNull { RuleMerge.dispatchKey(it) == key }
+                if (rule == null) {
+                    // 规则后来被删了，标记失效
+                    iterator.remove()
+                    changed = true
+                } else if (rule.target.equals(pkg, ignoreCase = true) && !rule.enabled) {
+                    rule.enabled = true
+                    iterator.remove()
+                    changed = true
+                }
+            }
+        }
+        if (!changed) return false
+        writeAutoDisabled(auto)
+        saveDispatch(rules)
+        // 必须下发，否则宿主进程读的还是旧配置，开关要等重启才生效
+        runCatching { ScopeManager.publishConfig(app, exportJson(load())) }
+        return true
+    }
+
     fun saveDispatch(rules: List<DispatchRule>) {
         val apps = load()
         sp.edit().putString(Constants.PREFS_KEY_RULES, configJson(apps, rules)).commit()
@@ -399,6 +471,7 @@ class RuleStore(context: Context) {
         private const val MAX_IMPORT_MARKS = 200
         private const val KEY_IMPORT_MARKS = "import_marks"
         private const val KEY_RULES_VERSION = "rulesVersion"
+        private const val KEY_AUTO_DISABLED = "auto_disabled_dispatch"
     }
 
     fun backupCount(): Int =

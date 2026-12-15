@@ -1088,6 +1088,9 @@ fun DispatchScreen(
                                                     val at = list.indexOfFirst { ruleKey(it) == k }
                                                     if (at >= 0) {
                                                         list[at] = list[at].copy(enabled = enabled)
+                                                        // 用户亲手改了这条，清掉「自动关闭」标记：
+                                                        // 应用装回来时不再替他自动打开。
+                                                        store.clearAutoDisabled(k)
                                                         commit(list)
                                                     }
                                                 },
