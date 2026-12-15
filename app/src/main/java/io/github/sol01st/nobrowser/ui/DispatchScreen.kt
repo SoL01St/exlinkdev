@@ -376,6 +376,14 @@ fun DispatchScreen(
 
     val scope = rememberCoroutineScope()
 
+    // 进规则页时按当前安装状态校正一次开关。
+    // HyperOS 不把 PACKAGE_ADDED/REMOVED 广播派发给第三方 App（静态/动态都收不到），
+    // 卸载后无法即时自动关；改为「用户打开规则页就对齐」——这里校正后重读一次列表。
+    LaunchedEffect(Unit) {
+        val changed = withContext(Dispatchers.IO) { store.reconcileAutoDisabled() }
+        if (changed) rules = store.loadDispatch()
+    }
+
     /**
      * 落盘 + 下发。
      *

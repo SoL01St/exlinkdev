@@ -17,9 +17,9 @@ class App : Application() {
         // 尽早注册：框架的 binder 通过 XposedProvider 送进来，注册晚了会错过绑定，
         // 之后作用域读写与配置下发都会退回需要 root 的老通道。
         XposedConnection.init()
-        // 包装卸时的作用域同步 + 规则联动已改由 PackageChangeReceiver 静态注册处理：
-        // 进程被系统回收时也能收到 PACKAGE_ADDED/REMOVED，不需要先打开 ExLink。
-        // 这里只保留启动时的一次兜底对齐，覆盖「广播在进程死亡期间丢失」的残留场景。
+        // 包装卸无法靠广播监听（HyperOS 不派发 PACKAGE_* 给第三方 App），
+        // 改为主动校正：启动时按当前安装状态对齐一次「自动关闭」的规则；
+        // 规则页每次进入时也会校正（见 DispatchScreen）。
         ioScope.launch { runCatching { RuleStore(this@App).reconcileAutoDisabled() } }
         // 自动检查更新放在 AppRoot（界面层）做：查到的结果要同时更新首页提示卡和通知，
         // 在这里做拿不到界面状态，会多查一遍网络。

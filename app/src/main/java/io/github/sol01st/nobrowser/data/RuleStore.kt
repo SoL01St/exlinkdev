@@ -339,56 +339,11 @@ class RuleStore(context: Context) {
     }
 
     /**
-     * 目标应用安装状态变化时联动规则开关，并落盘 + 下发。返回 true 表示规则有变动。
-     *
-     * - 卸载：把 target 命中该包、且当前开着的规则关掉，记入自动关闭集合。
-     * - 安装/重装：把集合里 target 命中该包、且仍是关闭的规则打开，并清除标记。
-     *
-     * 只碰「自动关的」那些：用户自己关掉的规则不在集合里，不会被自动打开。
-     */
-    @Synchronized
-    fun onPackageChanged(pkg: String, installed: Boolean): Boolean {
-        val rules = loadDispatch()
-        val auto = autoDisabled()
-        var changed = false
-        if (!installed) {
-            rules.forEach { rule ->
-                if (rule.target.equals(pkg, ignoreCase = true) && rule.enabled) {
-                    rule.enabled = false
-                    auto.add(RuleMerge.dispatchKey(rule))
-                    changed = true
-                }
-            }
-        } else {
-            val iterator = auto.iterator()
-            while (iterator.hasNext()) {
-                val key = iterator.next()
-                val rule = rules.firstOrNull { RuleMerge.dispatchKey(it) == key }
-                if (rule == null) {
-                    // 规则后来被删了，标记失效
-                    iterator.remove()
-                    changed = true
-                } else if (rule.target.equals(pkg, ignoreCase = true) && !rule.enabled) {
-                    rule.enabled = true
-                    iterator.remove()
-                    changed = true
-                }
-            }
-        }
-        if (!changed) return false
-        writeAutoDisabled(auto)
-        saveDispatch(rules)
-        // 必须下发，否则宿主进程读的还是旧配置，开关要等重启才生效
-        runCatching { ScopeManager.publishConfig(app, exportJson(load())) }
-        return true
-    }
-
-    /**
      * 判断包是否「已安装」，包括被禁用（enabled=0）的包。
      *
      * [RuleInstaller.isInstalled] 用 getApplicationInfo，对「已安装但被禁用」的包会抛
      * NameNotFoundException → 误判成没装。用户装回应用后如果又禁用了它（不少第三方
-     * 主题\/冻结工具会这么干），reconcile 就会以为没装、不把规则打开。
+     * 主题/冻结工具会这么干），reconcile 就会以为没装、不把规则打开。
      * getPackageInfo 对禁用包照常返回，用它判「装没装」才对。
      */
     private fun isPackagePresent(context: Context, pkg: String): Boolean {
@@ -397,40 +352,42 @@ class RuleStore(context: Context) {
     }
 
     /**
-     * 启动时兜底对齐「自动关闭」的规则。
+     * 按当前安装状态全量校正「链接去向规则」的开关。
      *
-     * 装回应用时的 PACKAGE_ADDED 广播只有模块 App 进程活着才收得到；进程被系统回收后
-     * 那次广播就丢了，规则会一直卡在关闭状态（标记还留在集合里）。所以每次启动按当前
-     * 安装状态把集合里的规则重新过一遍：
-     * - target 已装、规则仍关 → 自动打开并清标记；
-     * - target 仍未装、但规则已被用户手动打开 → 清标记（用户接管了，别再自动关）；
-     * - 规则已删 → 清掉孤立标记。
+     * HyperOS 不把 PACKAGE_ADDED/REMOVED 广播派发给第三方 App（静态/动态都实测收不到），
+     * 所以无法在装卸那一刻联动。改为主动校正：App 启动、规则页进入时各跑一次。
+     *
+     * 用「自动关闭集合」区分系统关的与用户手动关的：
+     * - target 没装 且 规则开着 → 关掉 + 记入集合（系统关的）
+     * - target 已装 且 规则关着 且 集合里有 → 打开 + 清标记（系统之前关的，装回来了）
+     * - target 已装 且 规则关着 且 集合里没有 → 用户手动关的，不动
+     * - 集合里的孤立 key（规则已删）→ 清掉
      */
     @Synchronized
     fun reconcileAutoDisabled(): Boolean {
         val auto = autoDisabled()
-        if (auto.isEmpty()) return false
         val rules = loadDispatch()
         var changed = false
-        val iterator = auto.iterator()
-        while (iterator.hasNext()) {
-            val key = iterator.next()
-            val rule = rules.firstOrNull { RuleMerge.dispatchKey(it) == key }
-            if (rule == null) {
-                iterator.remove()
-                changed = true
-                continue
-            }
+        val keysInRules = HashSet<String>()
+        rules.forEach { rule ->
+            val key = RuleMerge.dispatchKey(rule)
+            keysInRules.add(key)
             val installed = isPackagePresent(app, rule.target)
-            if (installed && !rule.enabled) {
-                rule.enabled = true
-                iterator.remove()
+            if (!installed && rule.enabled) {
+                rule.enabled = false
+                auto.add(key)
                 changed = true
-            } else if (!installed && rule.enabled) {
-                // 用户手动打开了这条（应用还没装回来）：视为他接管，清标记
-                iterator.remove()
+            } else if (installed && !rule.enabled && key in auto) {
+                rule.enabled = true
+                auto.remove(key)
                 changed = true
             }
+        }
+        // 清掉规则已删的孤立标记
+        val orphan = auto.filter { it !in keysInRules }.toSet()
+        if (orphan.isNotEmpty()) {
+            auto.removeAll(orphan)
+            changed = true
         }
         if (!changed) return false
         writeAutoDisabled(auto)
