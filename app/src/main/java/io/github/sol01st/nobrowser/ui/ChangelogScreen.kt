@@ -64,7 +64,10 @@ fun ChangelogScreen(onBack: () -> Unit) {
         ) {
             if (entries.isEmpty()) {
                 item {
-                    NxbCard(modifier = Modifier.fillMaxWidth()) {
+                    NxbCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    ) {
                         AppText("暂无更新日志", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     }
                 }
@@ -75,6 +78,9 @@ fun ChangelogScreen(onBack: () -> Unit) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 2.dp),
+                        // 必须留内边距：默认是 0，文字会直接贴到卡片边上，
+                        // 被 18dp 的圆角切掉首尾几个字（版本号和每条「·」都受影响）。
+                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                     ) {
                         AppText(
                             text = "v" + entry.version,
