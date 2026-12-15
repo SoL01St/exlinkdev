@@ -2452,6 +2452,11 @@ internal object HookEngine {
             // 右半边唯一的真相来源，刷新句柄只改它们。
             var resolvedUrl = url
             var resolvedDest = destination
+            // 目标确定型短链（先弹胶囊、后台展开补参数）：展开完成前 resolvedUrl 还是
+            // 短链原址，此时点「规则目标」会因提取不到 {1} 参数而跳不动。这类点击先挂起，
+            // 等 refreshCapsule 拿到真实深链再执行（见下方 pendingRuleClick）。
+            var expandPending = destination?.resolve302 == true && destination.extract.isNotBlank()
+            var pendingRuleClick = false
 
             // 把任意 Drawable（含 AdaptiveIcon）压成固定尺寸位图，ImageView 用 CENTER 就不会被放大
             fun rasterize(source: Drawable): android.graphics.Bitmap {
@@ -2722,6 +2727,13 @@ internal object HookEngine {
                         }
                     }
                     GestureAction.RULE -> {
+                        // 目标确定型短链展开完成前，resolvedUrl 还是短链原址（提取不到 {1}），
+                        // 这时跳目标 App 会因为 scheme 缺参数而没反应。挂起这次点击，等
+                        // refreshCapsule 拿到真实深链再执行。
+                        if (expandPending) {
+                            pendingRuleClick = true
+                            return
+                        }
                         // 命中规则跳目标 App，没命中退成系统默认浏览器（老行为）
                         val current = resolvedDest
                         if (current != null) openByRule(activity, resolvedUrl, browserUrl, current)
@@ -2761,6 +2773,14 @@ internal object HookEngine {
             val refreshCapsule: (DispatchRule?, String) -> Unit = { rule, newUrl ->
                 resolvedDest = rule
                 resolvedUrl = newUrl
+                expandPending = false
+                // 展开完成前用户点过「规则目标」：现在 URL 已带真实参数，补执行那次跳转。
+                // 注意此时胶囊可能正在 fadeOut（点击时调用的），不影响 startActivity。
+                if (pendingRuleClick) {
+                    pendingRuleClick = false
+                    if (rule != null) openByRule(activity, newUrl, browserUrl, rule)
+                    else openExternal(activity, browserUrl)
+                }
                 runCatching {
                     val pkg = rule?.target?.takeIf { it.isNotBlank() }
                     ruleLabel = pkg?.let { cachedLabel(it) } ?: "浏览器打开"
