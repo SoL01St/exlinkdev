@@ -117,7 +117,7 @@ fun AboutAppScreen(onBack: () -> Unit) {
                     GroupDivider()
                     BasicComponent(
                         title = "规则来源",
-                        summary = "跳转到 ExLink 规则仓库 · 规则数据 CC0 许可",
+                        summary = "内置规则取自公开仓库",
                         endActions = { NxbArrow() },
                         onClick = {
                             openUrl("https://github.com/SoL01St/exlink-rules")
@@ -126,7 +126,7 @@ fun AboutAppScreen(onBack: () -> Unit) {
                     GroupDivider()
                     BasicComponent(
                         title = "开源许可",
-                        summary = "ExLink 本体采用 MIT 许可",
+                        summary = "MIT，源码公开可审计",
                         endActions = { NxbArrow() },
                         onClick = {
                             openUrl("https://github.com/SoL01St/exlinkdev/blob/main/LICENSE")
