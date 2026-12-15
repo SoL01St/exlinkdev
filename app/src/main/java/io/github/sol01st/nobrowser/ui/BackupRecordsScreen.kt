@@ -16,9 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -242,7 +239,7 @@ fun BackupRecordsScreen(
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = "返回")
             }
         },
         actions = {
@@ -256,18 +253,19 @@ fun BackupRecordsScreen(
                     }
                 },
             ) {
-                Icon(Icons.Default.Refresh, contentDescription = "刷新")
+                Icon(NxbIcons.refresh, contentDescription = "刷新")
             }
         },
         overlay = { bd ->
+            // 组件常驻、只喂 show：退场动画要靠组件留在 composition 里才播得完
             val target = menu
-            if (target != null) {
-                GlassPopup(
-                    show = true,
-                    onDismissRequest = { menu = null },
-                    anchorBounds = menuBounds,
-                    backdrop = bd,
-                ) {
+            GlassPopup(
+                show = target != null,
+                onDismissRequest = { menu = null },
+                anchorBounds = menuBounds,
+                backdrop = bd,
+            ) {
+                if (target != null) {
                     GlassPopupItem(
                         text = "恢复这份备份",
                         onClick = {
@@ -465,23 +463,27 @@ fun BackupRecordsScreen(
 
     // ---------- 弹窗 ----------
 
-    pendingFull?.let { snap ->
-        RestoreDialog(
-            title = "恢复这份备份",
-            detail = "备份时间 ${recordTimeFromStamp(snap.time)} · 共 ${snap.entryCount} 项",
-            entryCount = snap.entryCount,
-            onDismiss = { pendingFull = null },
-            onConfirm = { groups ->
-                pendingFull = null
-                applyFull(snap, groups)
-            },
-        )
-    }
+    // show 交给弹窗组件：外层 let 会让组件当场被摘掉，退场动画播不出来。
+    // 退场期间 pendingFull 已被置空，用 rememberLastNonNull 留住最后一份快照。
+    val fullSnap = rememberLastNonNull(pendingFull)
+    RestoreDialog(
+        show = fullSnap != null,
+        title = "恢复这份备份",
+        detail = fullSnap?.let { "备份时间 ${recordTimeFromStamp(it.time)} · 共 ${it.entryCount} 项" } ?: "",
+        entryCount = fullSnap?.entryCount ?: 0,
+        onDismiss = { pendingFull = null },
+        onConfirm = { groups ->
+            val snap = fullSnap
+            pendingFull = null
+            if (snap != null) applyFull(snap, groups)
+        },
+    )
 
-    pendingApps?.let { parsed ->
-        SimpleDialog(
+    val appsParsed = rememberLastNonNull(pendingApps)
+    SimpleDialog(
+            show = appsParsed != null,
             title = "导入规则",
-            text = "文件里有 ${parsed.size} 个应用规则、${pendingDispatch.size} 条直达规则；" +
+            text = "文件里有 ${appsParsed?.size ?: 0} 个应用规则、${pendingDispatch.size} 条直达规则；" +
                 "应用规则按包名合并；直达规则只新增不覆盖，重名的自动补 ①②③。",
             confirmText = "导入",
             onDismiss = {
@@ -489,6 +491,7 @@ fun BackupRecordsScreen(
                 pendingDispatch = emptyList()
             },
             onConfirm = {
+                val parsed = appsParsed ?: return@SimpleDialog
                 pendingApps = null
                 val before = store.loadDispatch()
                 val applied = SnapshotApply.applyRules(store, parsed, pendingDispatch)
@@ -501,20 +504,24 @@ fun BackupRecordsScreen(
                 toast("导入完成，" + RuleMerge.hintOf(added, applied.ruleSkipped))
             },
         )
-    }
 
-    pendingDelete?.let { target ->
-        val label = when (target) {
+    // 退场期间 pendingDelete 已被置空，用 rememberLastNonNull 留住最后一份
+    val delTarget = rememberLastNonNull(pendingDelete)
+    val delLabel = delTarget?.let { target ->
+        when (target) {
             is RecordTarget.Local -> "本地备份 ${recordTime(target.file.name, target.file.lastModified())}"
             is RecordTarget.Cloud -> "云端备份 ${target.file.name}"
         }
-        SimpleDialog(
+    } ?: ""
+    SimpleDialog(
+            show = delTarget != null,
             title = "删除备份",
-            text = "确定删除 $label？删除后无法恢复。",
+            text = "确定删除 $delLabel？删除后无法恢复。",
             confirmText = "删除",
             cancelText = "取消",
             onDismiss = { pendingDelete = null },
             onConfirm = {
+                val target = delTarget ?: return@SimpleDialog
                 pendingDelete = null
                 when (target) {
                     is RecordTarget.Local -> {
@@ -545,7 +552,6 @@ fun BackupRecordsScreen(
                 }
             },
         )
-    }
 }
 
 /** 本地 / 云端切换：统一走 NxbSegmented，和对话框里的分段控件同一套观感。 */

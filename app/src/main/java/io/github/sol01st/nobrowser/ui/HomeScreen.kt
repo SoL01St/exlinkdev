@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -267,7 +265,7 @@ private fun UpdateBannerCard(
             // 关闭：只忽略这一个版本，出下一个版本还会重新提示
             IconButton(onClick = onDismiss) {
                 Icon(
-                    Icons.Default.Close,
+                    NxbIcons.close,
                     contentDescription = "忽略该版本",
                     modifier = Modifier.size(18.dp),
                     tint = summaryColor,
@@ -386,6 +384,11 @@ private fun StatusHeroCard(
 /**
  * 状态卡大图标：Material Icons 矢量（check_circle_outline / error_outline），
  * 24px 官方坐标缩到 110dp，右下角溢出被卡片裁掉一角。不再 Canvas 自绘粗圆环。
+ *
+ * 这两个刻意不跟 NxbIcons 走：Symbol 体系里没有「圆圈套对勾」这一件
+ * （Ok 是裸勾、Error1 是裸感叹号），硬套进来就丢了外圈，110dp 下变成一坨
+ * 悬在卡片外的粗勾。而且它是装饰性徽章、不是操作图标，本来也不参与
+ * 「所有图标同一套」的统一。
  */
 @Composable
 private fun StatusCircle(ok: Boolean, color: Color, modifier: Modifier = Modifier) {

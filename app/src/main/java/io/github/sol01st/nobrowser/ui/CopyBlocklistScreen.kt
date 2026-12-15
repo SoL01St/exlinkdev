@@ -22,10 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -116,7 +112,7 @@ fun CopyBlocklistScreen(store: RuleStore, onAddApps: () -> Unit, onBack: () -> U
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = "返回")
             }
         },
     ) { barHeight ->
@@ -257,7 +253,7 @@ fun CopyBlockPickerScreen(store: RuleStore, onBack: () -> Unit) {
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = "返回")
             }
         },
         actions = {
@@ -457,7 +453,7 @@ private fun AddFab(modifier: Modifier = Modifier, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            Icons.Default.Add,
+            NxbIcons.add,
             contentDescription = "添加应用",
             tint = Color.White,
             modifier = Modifier.size(28.dp),
@@ -503,7 +499,7 @@ private fun PickCircle(selected: Boolean) {
     ) {
         if (selected) {
             Icon(
-                Icons.Default.Check,
+                NxbIcons.check,
                 contentDescription = null,
                 modifier = Modifier.size(13.dp),
                 tint = Color.White,

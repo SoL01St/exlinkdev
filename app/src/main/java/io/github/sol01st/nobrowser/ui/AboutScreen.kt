@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -253,7 +251,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
         },
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = "返回")
             }
         },
     ) { barHeight ->
@@ -409,8 +407,10 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
         }
     }
 
-    pendingUpdate?.let { update ->
-        AppDialog(onDismiss = { pendingUpdate = null }) {
+    // show 交给 AppDialog：外层 let 会让组件当场被摘掉，退场动画播不出来
+    AppDialog(show = pendingUpdate != null, onDismiss = { pendingUpdate = null }) {
+        val update = pendingUpdate
+        if (update != null) {
             AppText("发现新版本", fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(10.dp))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {

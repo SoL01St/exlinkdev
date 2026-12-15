@@ -114,16 +114,17 @@ dependencies {
     implementation(compose.runtime)
     implementation(compose.foundation)
     implementation(compose.ui)
-    implementation("androidx.compose.material:material-icons-core:1.7.8")
+    // 图标全部换成 miuix-icons-symbol（HyperOS Symbols 可变字重），Material 图标不再需要
     implementation("androidx.activity:activity-compose:1.12.4")
     implementation("androidx.core:core-ktx:1.16.0")
-    // 0.9.5-rc02：icons 与其他模块同版本的最后一套；rc03 起图标体系改为 miuix-icons-symbol
-    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc02")
-    implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.5-rc02")
-    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.5-rc02")
-    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc02")
-    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc02")
-    implementation("top.yukonga.miuix.kmp:miuix-material:0.9.5-rc02")
+    // Miuix 0.9.5-rc06：整套统一版本。rc03 起图标体系换成 miuix-icons-symbol（可变字重符号），
+    // 旧的 miuix-icons（静态矢量）停更在 rc02，依赖已被删掉的 MiuixIcons$Medium 等嵌套类。
+    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-material:0.9.5-rc06")
     // 真毛玻璃：提示条采样自己下层的内容再模糊（Android 12+ 走 RenderEffect，低版本自动回退成半透明底）
     implementation("dev.chrisbanes.haze:haze:1.6.10")
 

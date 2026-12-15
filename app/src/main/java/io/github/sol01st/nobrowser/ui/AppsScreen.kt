@@ -20,10 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -268,20 +264,23 @@ fun AppsScreen(
                 },
             ) {
                 Icon(
-                    if (sortMode) Icons.Default.Check else Icons.Default.List,
+                    if (sortMode) NxbIcons.check else NxbIcons.sort,
                     contentDescription = if (sortMode) "完成排序" else "排序",
                 )
             }
         },
         overlay = { bd ->
+            // 组件常驻、只把 show 喂进去：官方 GlassPopup 的退场动画要靠组件留在
+            // composition 里才播得完。以前这里写成 `if (pkg != null) { GlassPopup(show = true) }`，
+            // 状态一变组件当场被摘掉，整块玻璃面板凭空消失、没有收回动画。
             val pkg = menuPkg
-            if (pkg != null) {
-                GlassPopup(
-                    show = true,
-                    onDismissRequest = { menuPkg = null },
-                    anchorBounds = menuBounds,
-                    backdrop = bd,
-                ) {
+            GlassPopup(
+                show = pkg != null,
+                onDismissRequest = { menuPkg = null },
+                anchorBounds = menuBounds,
+                backdrop = bd,
+            ) {
+                if (pkg != null) {
                     GlassPopupItem(
                         text = "从首页移除",
                         onClick = {
@@ -396,7 +395,7 @@ fun AppsScreen(
                                     if (sortMode) {
                                         // 排序模式里只留把手，避免误触开关或误入编辑页
                                         Icon(
-                                            Icons.Default.Menu,
+                                            NxbIcons.drag,
                                             contentDescription = "拖动排序",
                                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                         )

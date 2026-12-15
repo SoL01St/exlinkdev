@@ -28,6 +28,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  */
 @Composable
 fun RestoreDialog(
+    show: Boolean = true,
     title: String,
     detail: String,
     entryCount: Int,
@@ -45,7 +46,7 @@ fun RestoreDialog(
     val allChecked = checked.values.all { it }
     val warnColor = if (LocalDarkTheme.current) Color(0xFFFF6B60) else Color(0xFFD93A32)
 
-    AppDialog(onDismiss) {
+    AppDialog(show = show, onDismiss = onDismiss) {
         AppText(title, fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(4.dp))
         AppText(

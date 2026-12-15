@@ -12,9 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -98,7 +95,7 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
         imeAware = true,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = "返回")
             }
         },
     ) { barHeight ->
@@ -202,7 +199,7 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                                         )
                                         IconButton(onClick = { pendingDeleteRule = rule }) {
                                             Icon(
-                                                Icons.Default.Delete,
+                                                NxbIcons.delete,
                                                 contentDescription = "删除",
                                             )
                                         }
@@ -274,7 +271,7 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                                         )
                                         IconButton(onClick = { pendingDeleteHost = host }) {
                                             Icon(
-                                                Icons.Default.Delete,
+                                                NxbIcons.delete,
                                                 contentDescription = "删除",
                                             )
                                         }
@@ -315,63 +312,68 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
         }
     }
 
-    editingRule?.let { rule ->
-        RuleEditDialog(
-            initialActivity = rule.activityName,
-            initialKey = rule.extrasKey,
-            initialScope = rule.scope,
-            onDismiss = { editingRule = null },
-            onConfirm = { activity, key, scope ->
+    // show 交给弹窗组件：外层 let 会让组件当场被摘掉，退场动画播不出来
+    val editRule = rememberLastNonNull(editingRule)
+    RuleEditDialog(
+        show = editRule != null,
+        initialActivity = editRule?.activityName ?: "",
+        initialKey = editRule?.extrasKey ?: "ExAuto",
+        initialScope = editRule?.scope ?: LinkRule.SCOPE_TARGET,
+        onDismiss = { editingRule = null },
+        onConfirm = { activity, key, scope ->
+            val rule = editRule
+            if (rule != null) {
                 commit(
                     rulesNew = rules.map {
                         if (it === rule) it.copy(activityName = activity, extrasKey = key, scope = scope) else it
                     },
                 )
-                editingRule = null
-            },
-        )
-    }
+            }
+            editingRule = null
+        },
+    )
 
-    if (showRuleDialog) {
-        RuleEditDialog(
-            initialActivity = "",
-            initialKey = "ExAuto",
-            initialScope = LinkRule.SCOPE_CALLER,
-            onDismiss = { showRuleDialog = false },
-            onConfirm = { activity, key, scope ->
-                commit(rulesNew = rules + LinkRule(activity, key, scope = scope))
-                showRuleDialog = false
-            },
-        )
-    }
-    if (showWhiteDialog) {
-        InputDialog(
-            title = "添加白名单",
-            placeholder = "qq.com 或 =mail.qq.com",
-            onDismiss = { showWhiteDialog = false },
-            onConfirm = { value ->
-                showWhiteDialog = false
-                commit(whiteNew = white + value)
-            },
-        )
-    }
-    editingHost?.let { host ->
-        InputDialog(
+    RuleEditDialog(
+        show = showRuleDialog,
+        initialActivity = "",
+        initialKey = "ExAuto",
+        initialScope = LinkRule.SCOPE_CALLER,
+        onDismiss = { showRuleDialog = false },
+        onConfirm = { activity, key, scope ->
+            commit(rulesNew = rules + LinkRule(activity, key, scope = scope))
+            showRuleDialog = false
+        },
+    )
+    InputDialog(
+        show = showWhiteDialog,
+        title = "添加白名单",
+        placeholder = "qq.com 或 =mail.qq.com",
+        onDismiss = { showWhiteDialog = false },
+        onConfirm = { value ->
+            showWhiteDialog = false
+            commit(whiteNew = white + value)
+        },
+    )
+    val editHost = rememberLastNonNull(editingHost)
+    InputDialog(
+            show = editHost != null,
             title = "编辑白名单域名",
             placeholder = "qq.com 或 =mail.qq.com",
-            initial = host,
+            initial = editHost ?: "",
             onDismiss = { editingHost = null },
             onConfirm = { value ->
-                commit(
-                    whiteNew = white.map { if (it == host) value else it },
-                    whiteDisabledNew = if (host in whiteDisabled) (whiteDisabled - host) + value else whiteDisabled,
-                )
+                val host = editHost
+                if (host != null) {
+                    commit(
+                        whiteNew = white.map { if (it == host) value else it },
+                        whiteDisabledNew = if (host in whiteDisabled) (whiteDisabled - host) + value else whiteDisabled,
+                    )
+                }
                 editingHost = null
             },
         )
-    }
-    if (showResetConfirm) {
-        SimpleDialog(
+    SimpleDialog(
+            show = showResetConfirm,
             title = "重置规则",
             text = "将把「${app.appName}」的规则与白名单恢复为内置模板，当前自定义内容会被覆盖。",
             confirmText = "重置",
@@ -390,9 +392,8 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                 }
             },
         )
-    }
-    if (showTip) {
-        SimpleDialog(
+    SimpleDialog(
+            show = showTip,
             title = "规则说明",
             text = "匹配对象\n" +
                 "· 入口：只有这些页面发起的链接参与判定。未登记的入口" +
@@ -412,7 +413,6 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                 "规则与白名单右侧均有独立开关，关闭后立即不参与匹配。",
             onDismiss = { showTip = false },
         )
-    }
 
     DeleteConfirmDialogs(
         pendingRule = pendingDeleteRule,
@@ -441,24 +441,27 @@ private fun DeleteConfirmDialogs(
     onDismissHost: () -> Unit,
     onConfirmHost: () -> Unit,
 ) {
-    pendingRule?.let {
-        SimpleDialog(
+    // 退场期间 pending 已被置空，用 rememberLastNonNull 留住最后一份
+    val rule = rememberLastNonNull(pendingRule)
+    SimpleDialog(
+            show = rule != null,
             title = "删除规则",
-            text = "确定删除这条规则？\n\n${it.activityName}\n取值方式：${describeKey(it.extrasKey)}",
+            text = rule?.let {
+                "确定删除这条规则？\n\n${it.activityName}\n取值方式：${describeKey(it.extrasKey)}"
+            } ?: "",
             confirmText = "删除",
             onDismiss = onDismissRule,
             onConfirm = onConfirmRule,
         )
-    }
-    pendingHost?.let {
-        SimpleDialog(
+    val host = rememberLastNonNull(pendingHost)
+    SimpleDialog(
+            show = host != null,
             title = "删除白名单",
-            text = "确定删除白名单域名「$it」？",
+            text = host?.let { "确定删除白名单域名「$it」？" } ?: "",
             confirmText = "删除",
             onDismiss = onDismissHost,
             onConfirm = onConfirmHost,
         )
-    }
 }
 
 private fun describeKey(key: String): String = when (key) {

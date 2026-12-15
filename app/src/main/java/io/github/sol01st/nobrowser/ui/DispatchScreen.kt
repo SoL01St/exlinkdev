@@ -2,7 +2,6 @@ package io.github.sol01st.nobrowser.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.alpha
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.shadow
 import android.content.Context
@@ -51,16 +50,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -629,9 +618,8 @@ fun DispatchScreen(
             )
         } else {
 
-    if (deleteOpen) {
         val count = rules.count { ruleKey(it) in selected }
-        AppDialog({ deleteOpen = false }) {
+    AppDialog(show = deleteOpen, onDismiss = { deleteOpen = false }) {
             AppText("删除规则", fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(8.dp))
             AppText("已选中的 $count 条规则会被删除。", fontSize = 14.sp)
@@ -650,10 +638,8 @@ fun DispatchScreen(
                 )
             }
         }
-    }
 
-    if (sortOpen) {
-        AppDialog({ sortOpen = false }) {
+    AppDialog(show = sortOpen, onDismiss = { sortOpen = false }) {
             AppText("整理规则", fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(6.dp))
             AppText(
@@ -698,7 +684,6 @@ fun DispatchScreen(
                 )
             }
         }
-    }
 
     if (testOpen) {
         TestDialog(
@@ -709,8 +694,7 @@ fun DispatchScreen(
         )
     }
 
-    if (menuOpen) {
-        AppDialog({ menuOpen = false }) {
+    AppDialog(show = menuOpen, onDismiss = { menuOpen = false }) {
             AppText("规则管理", fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(10.dp))
             BasicComponent(
@@ -744,7 +728,6 @@ fun DispatchScreen(
                 DialogAction("关闭", onClick = { menuOpen = false })
             }
         }
-    }
 
     if (cloudOpen) {
         CloudImportDialog(
@@ -785,7 +768,7 @@ fun DispatchScreen(
     val selectClose: (@Composable () -> Unit)? = if (selecting) {
         {
             GlassIconButton(onClick = { exitSelect() }) {
-                Icon(Icons.Default.Close, contentDescription = "退出选择")
+                Icon(NxbIcons.close, contentDescription = "退出选择")
             }
         }
     } else {
@@ -826,11 +809,11 @@ fun DispatchScreen(
                         )
                     }
                 }) {
-                    Icon(Icons.Default.Lock, contentDescription = "锁定位次")
+                    Icon(NxbIcons.lock, contentDescription = "锁定位次")
                 }
                 // 整理与删除都收到顶栏：底部工具栏会压住列表，也不符合 Miuix 的观感
                 GlassIconButton(onClick = { sortOpen = true }) {
-                    Icon(Icons.Default.List, contentDescription = "整理规则")
+                    Icon(NxbIcons.sort, contentDescription = "整理规则")
                 }
                 GlassIconButton(onClick = {
                     // 允许「已选 0」停在选择模式里，这时删除不该弹一个「0 条会被删除」的框
@@ -840,14 +823,14 @@ fun DispatchScreen(
                         deleteOpen = true
                     }
                 }) {
-                    Icon(Icons.Default.Delete, contentDescription = "删除选中")
+                    Icon(NxbIcons.delete, contentDescription = "删除选中")
                 }
             } else {
                 GlassIconButton(onClick = { testOpen = true }) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = "测试规则")
+                    Icon(NxbIcons.play, contentDescription = "测试规则")
                 }
                 GlassIconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "导入导出")
+                    Icon(NxbIcons.more, contentDescription = "导入导出")
                 }
             }
         },
@@ -1373,7 +1356,7 @@ private fun DispatchEditScreen(
         imeAware = true,
         navigationIcon = {
             GlassIconButton(onClick = onCancel) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = "返回")
             }
         },
         actions = {
@@ -1777,8 +1760,7 @@ private fun DispatchEditScreen(
         }
     }
 
-    if (entryOpen) {
-        AppDialog({ entryOpen = false }) {
+    AppDialog(show = entryOpen, onDismiss = { entryOpen = false }) {
             AppText("指定入口页面", fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(6.dp))
             AppText(
@@ -1823,7 +1805,6 @@ private fun DispatchEditScreen(
                 DialogAction("关闭", onClick = { entryOpen = false })
             }
         }
-    }
 
     if (pickerOpen) {
         AppPickerDialog(
@@ -1871,7 +1852,7 @@ private fun AppPickerDialog(
         }
     }
 
-    AppDialog(onDismiss) {
+    AppDialog(onDismiss = onDismiss) {
         AppText("选择目标应用", fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(10.dp))
         NxbFilterChips(
@@ -2018,7 +1999,7 @@ private fun CloudImportDialog(
             " · 可新增 ${merged?.added ?: 0} · 已存在 ${merged?.skipped ?: 0}"
     }
 
-    AppDialog(onDismiss) {
+    AppDialog(onDismiss = onDismiss) {
         AppText("从云端仓库恢复", fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(6.dp))
         AppText(
@@ -2308,7 +2289,7 @@ private fun CompactRuleRow(
             ) {
                 if (selected) {
                     Icon(
-                        Icons.Default.Check,
+                        NxbIcons.check,
                         contentDescription = null,
                         modifier = Modifier.size(13.dp),
                         tint = Color.White,
@@ -2326,7 +2307,7 @@ private fun CompactRuleRow(
                     Spacer(Modifier.width(6.dp))
                     // 小锁只表示状态，点行本身还是走选中/编辑，别把手势抢走
                     Icon(
-                        Icons.Default.Lock,
+                        NxbIcons.lock,
                         contentDescription = "位置已锁定",
                         modifier = Modifier.size(13.dp),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -2389,7 +2370,7 @@ private fun CompactRuleRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.Default.Menu,
+                    NxbIcons.drag,
                     contentDescription = "拖动排序",
                     modifier = Modifier.size(18.dp),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -2537,7 +2518,7 @@ private fun TestDialog(
         }
     }
 
-    AppDialog(onDismiss) {
+    AppDialog(onDismiss = onDismiss) {
         AppText("测试规则", fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(6.dp))
         AppText(

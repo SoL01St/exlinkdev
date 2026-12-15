@@ -12,9 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -169,7 +166,7 @@ internal fun SelfCheckBar(
                 )
             }
             Icon(
-                if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                if (expanded) NxbIcons.expandLess else NxbIcons.expandMore,
                 contentDescription = if (expanded) "收起" else "展开",
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(start = 8.dp),
@@ -214,7 +211,7 @@ internal fun SelfCheckDetails(summary: SelfCheckSummary) {
                 startAction = { AppIcon(app.packageName, size = 36.dp) },
                 endActions = {
                     Icon(
-                        if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        if (open) NxbIcons.expandLess else NxbIcons.expandMore,
                         contentDescription = if (open) "收起" else "展开",
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )

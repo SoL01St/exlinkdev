@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -116,7 +114,7 @@ fun AddAppScreen(
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = "返回")
             }
         },
     ) { barHeight ->
@@ -182,11 +180,14 @@ fun AddAppScreen(
         }
     }
 
-    if (showAppListTip) {
-        AppDialog(onDismiss = {
+    // show 交给 AppDialog：外层用 if 包的话，状态一变组件当场被摘掉，退场动画播不出来
+    AppDialog(
+        show = showAppListTip,
+        onDismiss = {
             showAppListTip = false
             markTipShown()
-        }) {
+        },
+    ) {
             AppText("授权读取应用", fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(10.dp))
             AppText(
@@ -215,5 +216,4 @@ fun AddAppScreen(
                 })
             }
         }
-    }
 }

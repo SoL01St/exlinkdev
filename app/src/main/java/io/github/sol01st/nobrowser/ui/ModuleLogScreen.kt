@@ -24,9 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -322,7 +319,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = "返回")
             }
         },
         actions = {
@@ -332,17 +329,17 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                 onClick = { menuShow = true },
                 modifier = Modifier.onGloballyPositioned { menuBounds = it.boundsInWindow() },
             ) {
-                Icon(Icons.Default.MoreVert, contentDescription = "更多")
+                Icon(NxbIcons.more, contentDescription = "更多")
             }
         },
         overlay = { bd ->
-            if (menuShow) {
-                GlassPopup(
-                    show = true,
-                    onDismissRequest = { menuShow = false },
-                    anchorBounds = menuBounds,
-                    backdrop = bd,
-                ) {
+            // 组件常驻、只喂 show：退场动画要靠组件留在 composition 里才播得完
+            GlassPopup(
+                show = menuShow,
+                onDismissRequest = { menuShow = false },
+                anchorBounds = menuBounds,
+                backdrop = bd,
+            ) {
                     GlassPopupItem(
                         text = "复制到剪贴板",
                         summary = "当前 ${shown.size} 条",
@@ -375,7 +372,6 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                             clearLog()
                         },
                     )
-                }
             }
             detail?.let { entry ->
                 GlassDialog(

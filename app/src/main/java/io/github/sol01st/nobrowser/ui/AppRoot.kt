@@ -7,11 +7,6 @@ import androidx.compose.ui.draw.alpha
 import io.github.sol01st.nobrowser.BuildConfig
 import androidx.compose.animation.core.animateFloatAsState
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.GridView
-import top.yukonga.miuix.kmp.icon.extended.Home
-import top.yukonga.miuix.kmp.icon.extended.Link
-import top.yukonga.miuix.kmp.icon.extended.Settings
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -23,7 +18,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.pager.HorizontalPager
@@ -48,7 +42,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -540,10 +533,10 @@ fun AppRoot() {
     val shaderOk = remember { isRuntimeShaderSupported() }
     val pageBg = MiuixTheme.colorScheme.background
     val barBackdrop = if (shaderOk) {
-        rememberLayerBackdrop {
-            drawRect(pageBg)
-            drawContent()
-        }
+        // rc03 起 rememberLayerBackdrop 不再收 onDraw 块：底色走 backgroundColor 参数，
+        // 被录内容由组件自己 drawContent 录进去。不铺不透明底的话，
+        // 玻璃会把透明区采成半透明色块（官方指南要求）。
+        rememberLayerBackdrop(backgroundColor = pageBg)
     } else {
         null
     }
@@ -893,22 +886,22 @@ private fun BottomBar(
     GlassNavigationBar(
         items = listOf(
             GlassNavigationItem(
-                icon = MiuixIcons.Medium.Home,
+                icon = NxbIcons.home,
                 label = "首页",
                 contentDescription = "首页",
             ),
             GlassNavigationItem(
-                icon = MiuixIcons.Medium.GridView,
+                icon = NxbIcons.grid,
                 label = "应用",
                 contentDescription = "应用",
             ),
             GlassNavigationItem(
-                icon = MiuixIcons.Medium.Link,
+                icon = NxbIcons.link,
                 label = "规则",
                 contentDescription = "规则",
             ),
             GlassNavigationItem(
-                icon = MiuixIcons.Medium.Settings,
+                icon = NxbIcons.settings,
                 label = "设置",
                 contentDescription = "设置",
             ),
@@ -969,7 +962,7 @@ private fun AddAppFab(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            Icons.Default.Add,
+            NxbIcons.add,
             contentDescription = contentDescription,
             modifier = Modifier.size(24.dp),
             tint = Color.White,

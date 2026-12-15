@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -99,7 +97,7 @@ internal fun DispatchPasteDialog(
     /** 重名时按编辑页那套规则补（1）（2），只动这次新增的条目。 */
 
     val pick = picking
-    AppDialog(onDismiss) {
+    AppDialog(onDismiss = onDismiss) {
         if (pick != null) {
             // ---------- 同名应用：让用户挑一个 ----------
             AppText("选择应用", fontSize = 18.sp, fontWeight = FontWeight.Medium)
@@ -326,7 +324,7 @@ internal fun DispatchExportScreen(
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = "返回")
             }
         },
         actions = {
@@ -439,8 +437,9 @@ internal fun DispatchExportScreen(
         }
     }
 
-    preview?.let { body ->
-        AppDialog({ preview = null }) {
+    AppDialog(show = preview != null, onDismiss = { preview = null }) {
+        val body = preview ?: ""
+        if (preview != null) {
             AppText("导出预览", fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(6.dp))
             AppText(
@@ -479,8 +478,8 @@ internal fun DispatchExportScreen(
                 )
             }
         }
+        }
     }
-}
 
 private fun copyText(context: Context, text: String) {
     runCatching {

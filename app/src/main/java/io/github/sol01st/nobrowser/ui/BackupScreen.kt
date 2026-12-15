@@ -20,8 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -241,7 +239,7 @@ fun BackupScreen(
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = "返回")
             }
         },
     ) { barHeight ->
@@ -459,27 +457,30 @@ fun BackupScreen(
         }
     }
 
-    if (dialogOpen) {
-        DavConfigDialog(
-            initial = dav,
-            onDismiss = { dialogOpen = false },
-            onSave = { cfg ->
-                dialogOpen = false
-                CloudBackupPrefs.save(context, cfg)
-                dav = cfg
-                testResult = ""
-                toast("连接设置已保存")
-            },
-        )
-    }
+    // show 交给弹窗组件：外层 if 会让组件当场被摘掉，退场动画播不出来
+    DavConfigDialog(
+        show = dialogOpen,
+        initial = dav,
+        onDismiss = { dialogOpen = false },
+        onSave = { cfg ->
+            dialogOpen = false
+            CloudBackupPrefs.save(context, cfg)
+            dav = cfg
+            testResult = ""
+            toast("连接设置已保存")
+        },
+    )
 
-    pendingFull?.let { snap ->
-        RestoreDialog(
+    // 退场期间 pendingFull 已被置空，用 rememberLastNonNull 留住最后一份快照
+    val fullSnap = rememberLastNonNull(pendingFull)
+    RestoreDialog(
+            show = fullSnap != null,
             title = "恢复完整配置",
-            detail = "备份时间 ${timeFull(snap.time)} · 共 ${snap.entryCount} 项",
-            entryCount = snap.entryCount,
+            detail = fullSnap?.let { "备份时间 ${timeFull(it.time)} · 共 ${it.entryCount} 项" } ?: "",
+            entryCount = fullSnap?.entryCount ?: 0,
             onDismiss = { pendingFull = null },
             onConfirm = { groups ->
+                val snap = fullSnap ?: return@RestoreDialog
                 pendingFull = null
                 // 分组/整包恢复在合并处不逐条报结果，用恢复前后的 key 差集算出新增了哪几条
                 val before = store.loadDispatch()
@@ -510,10 +511,9 @@ fun BackupScreen(
                 }
             },
         )
-    }
 
-    if (confirmClearCloud) {
-        SimpleDialog(
+    SimpleDialog(
+            show = confirmClearCloud,
             title = "移除云端配置",
             text = "会清掉 WebDAV 地址、账号、密码和「创建后自动上云」开关。\n\n" +
                 "云端目录里已有的备份文件不会被删除，下次重新填好连接还能继续用。",
@@ -530,12 +530,12 @@ fun BackupScreen(
                 toast("已移除")
             },
         )
-    }
 
-    pendingApps?.let { parsed ->
-        SimpleDialog(
+    val appsParsed = rememberLastNonNull(pendingApps)
+    SimpleDialog(
+            show = appsParsed != null,
             title = "导入规则",
-            text = "文件里有 ${parsed.size} 个应用规则、${pendingDispatch.size} 条规则；" +
+            text = "文件里有 ${appsParsed?.size ?: 0} 个应用规则、${pendingDispatch.size} 条规则；" +
                 "应用规则按包名合并；规则只新增不覆盖，重名自动补 ①②③。",
             confirmText = "导入",
             onDismiss = {
@@ -543,6 +543,7 @@ fun BackupScreen(
                 pendingDispatch = emptyList()
             },
             onConfirm = {
+                val parsed = appsParsed ?: return@SimpleDialog
                 pendingApps = null
                 val before = store.loadDispatch()
                 val applied = SnapshotApply.applyRules(store, parsed, pendingDispatch)
@@ -558,11 +559,11 @@ fun BackupScreen(
             },
         )
     }
-}
 
 /** WebDAV 连接设置：一个对话框四行输入，密码掩码可切换。 */
 @Composable
 private fun DavConfigDialog(
+    show: Boolean,
     initial: DavConfig,
     onDismiss: () -> Unit,
     onSave: (DavConfig) -> Unit,
@@ -572,7 +573,7 @@ private fun DavConfigDialog(
     var pass by remember { mutableStateOf(initial.pass) }
     var dir by remember { mutableStateOf(initial.dir) }
 
-    AppDialog(onDismiss) {
+    AppDialog(show = show, onDismiss = onDismiss) {
         AppText("WebDAV 连接", fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(6.dp))
         AppText(
