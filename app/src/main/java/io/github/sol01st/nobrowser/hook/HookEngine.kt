@@ -2455,7 +2455,10 @@ internal object HookEngine {
             // 目标确定型短链（先弹胶囊、后台展开补参数）：展开完成前 resolvedUrl 还是
             // 短链原址，此时点「规则目标」会因提取不到 {1} 参数而跳不动。这类点击先挂起，
             // 等 refreshCapsule 拿到真实深链再执行（见下方 pendingRuleClick）。
-            var expandPending = destination?.resolve302 == true && destination.extract.isNotBlank()
+            // 缓存命中时 url 已是展开好的深链（能提取到参数），不挂起——那条路没有 refresh 回调。
+            var expandPending = destination?.resolve302 == true &&
+                destination.extract.isNotBlank() &&
+                UrlUtil.expandDispatch(url, destination).isBlank()
             var pendingRuleClick = false
 
             // 把任意 Drawable（含 AdaptiveIcon）压成固定尺寸位图，ImageView 用 CENTER 就不会被放大
