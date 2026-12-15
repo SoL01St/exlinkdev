@@ -59,7 +59,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.TabRow
+import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 日志页每项最多显示多少条（新的在前）。 */
@@ -419,7 +419,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
             item {
                 // 两项分段：点击（被接管应用里拦了什么）、复制（气泡直达成没成）。
                 // 放列表里跟着滚，不跟顶栏折叠抢位置。
-                TabRow(
+                TabRowWithContour(
                     tabs = listOf("点击", "复制"),
                     selectedTabIndex = tab,
                     onTabSelected = { tab = it },

@@ -58,6 +58,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
@@ -335,10 +336,10 @@ fun BackupRecordsScreen(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             item {
-                SegmentedSwitch(
-                    options = listOf("本地", "云端"),
-                    selected = tab,
-                    onSelect = { index ->
+                TabRowWithContour(
+                    tabs = listOf("本地", "云端"),
+                    selectedTabIndex = tab,
+                    onTabSelected = { index ->
                         if (index != tab) {
                             tab = index
                             // 状态行属于刚离开的那一侧（比如「云端 3 份备份」），
@@ -351,6 +352,7 @@ fun BackupRecordsScreen(
                             }
                         }
                     },
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
             item { Spacer(Modifier.height(6.dp)) }
@@ -551,21 +553,6 @@ fun BackupRecordsScreen(
                 }
             }
         },
-    )
-}
-
-/** 本地 / 云端切换：统一走 NxbSegmented，和对话框里的分段控件同一套观感。 */
-@Composable
-private fun SegmentedSwitch(
-    options: List<String>,
-    selected: Int,
-    onSelect: (Int) -> Unit,
-) {
-    NxbSegmented(
-        options = options,
-        selected = selected,
-        onSelect = onSelect,
-        modifier = Modifier.padding(horizontal = 16.dp),
     )
 }
 

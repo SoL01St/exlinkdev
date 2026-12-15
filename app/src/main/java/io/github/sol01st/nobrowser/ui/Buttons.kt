@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -144,58 +143,6 @@ fun NxbIconAction(
             },
             modifier = Modifier.size(size * 0.55f),
         )
-    }
-}
-
-/**
- * 分段切换：胶囊轨道 + 选中块，选中底色补间。
- *
- * 备份记录页原来自己画了一套，日志页用的是官方 TabRow（页面级切换，语义不同，保留）。
- */@Composable
-fun NxbSegmented(
-    options: List<String>,
-    selected: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val dark = LocalDarkTheme.current
-    val track = if (dark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f)
-    val thumb = if (dark) Color(0xFF3C3C3C) else Color.White
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(50))
-            .background(track)
-            .padding(3.dp),
-    ) {
-        options.forEachIndexed { index, label ->
-            val on = index == selected
-            val bg by animateColorAsState(
-                targetValue = if (on) thumb else Color.Transparent,
-                animationSpec = Motion.color(),
-                label = "segThumb",
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(50))
-                    .background(bg)
-                    .clickable { onSelect(index) }
-                    .padding(vertical = 7.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                AppText(
-                    label,
-                    fontSize = 13.sp,
-                    fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                    color = if (on) {
-                        MiuixTheme.colorScheme.onSurface
-                    } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    },
-                )
-            }
-        }
     }
 }
 
