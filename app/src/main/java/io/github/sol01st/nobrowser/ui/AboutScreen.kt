@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -167,17 +169,39 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
     // 对标 KSU：展开态大标题为空（只有返回箭头），上滑折叠后顶栏显示紧凑标题「版本信息」
     val scrollBehavior = MiuixScrollBehavior()
     /**
-     * 顶栏折叠进度：驱动应用名淡出、紧凑标题出现、渐进模糊带渐变。
+     * 滚动进度：应用名/版本号的淡出、顶栏紧凑标题的淡入、背景变暗，全部由它驱动。
      *
-     * 用 miuix 的 `collapsedFraction`（顶栏自身算的），不另算一套 —— 两套进度
-     * 分母不同就会对不齐，表现为「标题先出现、应用名还在」或反之。
+     * ⚠️ 之前用的是 miuix 的 `collapsedFraction`（顶栏折叠进度），踩了坑：
+     * 它的分母 `heightOffsetLimit` 是**大标题实测高度**，而这页的大标题是
+     * 一行不可见占位 ⇒ 行程只有一行文字那么长 ⇒ 手指一滑进度直接冲到 1，
+     * 表现为「应用名一滑就没」。所以进度必须来自**实际滚动量**，与顶栏折叠解耦
+     * （这是 KernelSU 关于页 `AboutMiuix.kt` 的做法）。
      *
-     * `derivedStateOf` 保证只在折叠进度变化时通知读它的图层，不会每帧重组整页。
+     * `travel` = 卡片已滚距离 + 顶栏折叠吃掉的那部分 = 手指走过的总距离。
      */
-    val progress: State<Float> = remember(scrollBehavior) {
-        derivedStateOf { scrollBehavior.state.collapsedFraction }
+    val travel: State<Float> = remember(cardScroll, scrollBehavior) {
+        derivedStateOf {
+            cardScroll.value + (-scrollBehavior.state.heightOffset)
+        }
+    }
+    /** 版本号淡出进度：先走一段（标题区高度的一部分），版本号淡完。 */
+    val versionFade: State<Float> = remember(travel) {
+        derivedStateOf {
+            val stage = (titleHeightPx * 0.55f).coerceAtLeast(1f)
+            (travel.value / stage).coerceIn(0f, 1f)
+        }
     }
     /**
+     * 应用名淡出进度：版本号淡完后开始。
+     * 顶栏紧凑标题用同一个进度反向淡入 ⇒ 应用名淡完时标题刚好淡入，无缝交接。
+     */
+    val nameFade: State<Float> = remember(travel) {
+        derivedStateOf {
+            val stage1 = (titleHeightPx * 0.55f).coerceAtLeast(1f)
+            val stage2 = (titleHeightPx * 0.80f).coerceAtLeast(1f)
+            ((travel.value - stage1) / stage2).coerceIn(0f, 1f)
+        }
+    }    /**
      * 流光背景是否正在跑动画。
      *
      * 这一页同时叠了两层每帧全屏 AGSL：流光背景 + 顶栏渐进模糊（后者还要采前者）。
@@ -221,6 +245,12 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
         // 按不同分母 coerce，滚动增量被吃掉，表现为「一滑只能滑一点」。
         largeTitle = " ",
         scrollBehavior = scrollBehavior,
+        // 顶栏标题跟着应用名淡出的进度**反向淡入**：
+        // 应用名完全淡出时标题刚好完全出现，两者无缝交接，不再是「突然蹦出来」。
+        titleAlpha = {
+            val k = nameFade.value
+            k.coerceIn(0f, 1f)
+        },
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
                 Icon(Icons.Default.ArrowBack, contentDescription = "返回")
@@ -236,12 +266,22 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
             modifier = Modifier.fillMaxSize(),
             bgModifier = if (shaderSupported) Modifier.layerBackdrop(logoBackdrop) else Modifier,
             isFullSize = true,
+            // 背景随滚动进度变暗（照 KSU 关于页 `alpha = { 1f - scrollProgress }`）：
+            // 应用名淡出的同时流光背景也退到后面去，标题区不会一直抢眼。
+            alpha = { (1f - nameFade.value * 0.45f).coerceIn(0f, 1f) },
         ) {
             // 底部留白：让卡片能滑到**顶栏下沿**就停住（不越过折叠标题）。
-            // 留白 = 视口高 - 卡片高 - 顶栏高，于是 maxScroll = 标题区总高，
-            // 滚到底时卡片顶正好压在顶栏下面，顶栏的渐进模糊带能采到它的顶部。
+            //
+            // ⚠️ 这里要用**折叠态**的顶栏高度，不是展开态的：
+            // 卡片最终停在 viewport - cardHeight - bottomFill 处，用展开态高度算的话
+            // 卡片会停在展开顶栏的高度上（比折叠态高一大截），底下空出一片。
+            //
+            // 折叠态顶栏 = 状态栏高度 + miuix 的 CollapsedHeight(52dp)。
+            val collapsedBarPx = with(density) {
+                WindowInsets.systemBars.getTop(density).toDp().toPx() + 52.dp.toPx()
+            }
             val bottomFill = with(density) {
-                (viewportPx - cardHeightPx - barHeight.toPx()).coerceAtLeast(0f).toDp()
+                (viewportPx - cardHeightPx - collapsedBarPx).coerceAtLeast(0f).toDp()
             }
             Box(Modifier.fillMaxSize()) {
                 // 固定标题区：位置不动，只按进度渐隐缩小
@@ -268,10 +308,8 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                         } else {
                             Modifier
                         }).graphicsLayer {
-                            // 大标题：0.10 → 0.30 淡出 + 缩到 95%
-                            // （紧凑标题在 collapsedFraction * 3 >= 1 即 1/3 处出现，
-                            //   0.30 早于 1/3，所以标题出现时应用名已经淡完了）
-                            val k = ((progress.value - 0.10f) / 0.20f).coerceIn(0f, 1f)
+                            // 应用名：在「版本号淡完」之后开始淡出，同时缩到 95%
+                            val k = nameFade.value
                             alpha = 1f - k
                             scaleX = 1f - k * 0.05f
                             scaleY = 1f - k * 0.05f
@@ -283,8 +321,8 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                         fontSize = 15.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.graphicsLayer {
-                            // 版本号比大标题更早淡出（0.02 → 0.12）
-                            val k = ((progress.value - 0.02f) / 0.10f).coerceIn(0f, 1f)
+                            // 版本号：最先淡出
+                            val k = versionFade.value
                             alpha = 1f - k
                             scaleX = 1f - k * 0.05f
                             scaleY = 1f - k * 0.05f

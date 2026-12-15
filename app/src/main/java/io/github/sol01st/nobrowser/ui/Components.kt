@@ -767,6 +767,16 @@ fun NxbPageScaffold(
      * 大标题一起上移、在同一时刻淡出，折叠后什么都不剩。
      */
     floatingSubtitle: String = "",
+    /**
+     * 顶栏文字（紧凑标题）的额外透明度系数，供调用方做「淡入」。
+     *
+     * miuix 自带的紧凑标题是**突然出现**（折叠进度过 1/3 就弹出来）。
+     * 想让它跟着自己的滚动进度渐现，就传一个随进度变化的 lambda：
+     * 返回 0 完全透明、返回 1 完全不透明。
+     *
+     * 读取发生在绘制阶段，不会触发重组。
+     */
+    titleAlpha: () -> Float = { 1f },
     fallbackBarHeight: Dp = 186.dp,
     /** 页面里有输入框就传 true：给键盘让出底部空间，聚焦的输入框才滚得进可见区 */
     imeAware: Boolean = false,
@@ -847,6 +857,7 @@ fun NxbPageScaffold(
                 backdrop = backdrop,
                 progressiveBlur = true,
                 scrollBehavior = scrollBehavior,
+                titleAlpha = titleAlpha,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth(),
