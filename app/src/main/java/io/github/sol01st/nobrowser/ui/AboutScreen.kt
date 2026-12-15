@@ -365,7 +365,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                                 GroupDivider(startIndent = 16.dp)
                                 BasicComponent(
                                     title = "自动检查更新",
-                                    summary = "启动时检查，有新版本在首页提示",
+                                    summary = "启动时检查 GitHub 最新版本",
                                     endActions = {
                                         Switch(
                                             checked = autoCheck,
