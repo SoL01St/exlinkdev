@@ -370,7 +370,7 @@ class RuleStore(context: Context) {
         var changed = false
         val keysInRules = HashSet<String>()
         rules.forEach { rule ->
-            val key = RuleMerge.dispatchKey(rule)
+            val key = rule.identityKey()
             keysInRules.add(key)
             val installed = isPackagePresent(app, rule.target)
             if (!installed && rule.enabled) {

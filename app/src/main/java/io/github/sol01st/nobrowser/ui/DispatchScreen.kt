@@ -344,9 +344,7 @@ fun DispatchScreen(
      * 那样它们会共用一个 key —— 选择模式点一条会亮两条、计数只算一条，
      * 开关按 key 现查也永远只改到列表里的第一条。
      */
-    fun ruleKey(r: DispatchRule): String =
-        r.target + "|" + r.match + "|" + r.name + "|" + r.action + "|" + r.scheme +
-            "|" + r.template + "|" + r.activity
+    fun ruleKey(r: DispatchRule): String = r.identityKey()
 
     /** 屏幕高度（px），拖动时判断「手指是否到了上下边缘」。 */
     val viewportHeightPx = with(LocalDensity.current) {

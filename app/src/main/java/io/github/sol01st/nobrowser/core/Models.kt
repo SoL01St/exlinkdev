@@ -179,6 +179,17 @@ data class DispatchRule(
     var clearClipboardBeforeJump: Boolean = false,
 ) {
     /**
+     * 规则的完整身份键：用于需要逐条区分的场景（选择、拖动、自动关闭标记）。
+     *
+     * 不能用 RuleMerge.dispatchKey（只有 target|matchMode|match）：同一应用同一域名的
+     * 多条规则（如「喜马拉雅」与「喜马拉雅·专辑」）dispatchKey 相同，会被当成一条，
+     * 导致自动关闭标记只记一份、装回时只恢复其中一条。这里把 name/action/scheme 等
+     * 一并算进来，和 UI 的 ruleKey 保持一致。
+     */
+    fun identityKey(): String =
+        target + "|" + match + "|" + name + "|" + action + "|" + scheme + "|" + template + "|" + activity
+
+    /**
      * 序列化。[compact] = true 时只写与默认值不同的字段，专供「导出为文本」。
      *
      * 缺失字段在 [fromJson] 里一律回落到默认值，所以精简后的 JSON 读回来完全等价；
