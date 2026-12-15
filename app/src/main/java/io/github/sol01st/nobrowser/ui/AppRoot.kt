@@ -175,6 +175,13 @@ fun AppRoot() {
     var tab by remember { mutableStateOf(Tab.Home) }
     /** 规则页进入编辑态时收起底栏，编辑页要给表单留出整屏。 */
     var dispatchEditing by remember { mutableStateOf(false) }
+    // 应用页排序模式：提到这一层，返回键 / 离开 tab 时统一退出，避免切回来还停在排序态。
+    var appsSorting by remember { mutableStateOf(false) }
+    // 离开应用页（返回键回首页 / 底栏切换 / 手指滑页）就退出排序模式，
+    // 否则 Pager 连续组合会保留 AppsScreen 的排序态，切回来还停在排序里。
+    LaunchedEffect(tab) {
+        if (tab != Tab.Apps) appsSorting = false
+    }
     // 共用加号的计数：应用页直接跳 Route.Add，规则页靠这个值通知 DispatchScreen 进入新建态
     var ruleAddTick by remember { mutableStateOf(0) }
     var route by remember { mutableStateOf<Route>(Route.Root) }
@@ -645,6 +652,8 @@ fun AppRoot() {
                                     tap()
                                     route = Route.Add
                                 },
+                                sorting = appsSorting,
+                                onSortingChange = { appsSorting = it },
                             )
                         } else if (currentTab == Tab.Rules) {
                             DispatchScreen(
@@ -764,14 +773,19 @@ fun AppRoot() {
             }
             }
 
-            // 返回键：不在首页时先回到首页，首页再按才退到桌面。
+            // 返回键：应用页排序态下只退出排序（留在应用页），不跳首页、也不保存拖动；
+            // 其它情况不在首页时先回到首页，首页再按才退到桌面。
             // 二级页各自有 BackHandler（层级更深、注册更晚，会优先命中），这里只管底栏那四个页面；
             // 规则页的编辑态也交给 DispatchScreen 自己处理，不然一按就跳到首页会丢掉正在改的规则。
             BackHandler(
                 enabled = route is Route.Root && tab != Tab.Home &&
                     !(tab == Tab.Rules && dispatchEditing),
             ) {
-                tab = Tab.Home
+                if (tab == Tab.Apps && appsSorting) {
+                    appsSorting = false
+                } else {
+                    tab = Tab.Home
+                }
             }
 
             // 首页底栏：0.9.4 的 FloatingNavigationBar，浮层压在内容上，不影响任何页面的可用高度

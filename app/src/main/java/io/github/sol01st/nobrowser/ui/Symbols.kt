@@ -3,6 +3,7 @@ package io.github.sol01st.nobrowser.ui
 import androidx.compose.ui.graphics.vector.ImageVector
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.AppSettings
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Close2
@@ -10,15 +11,14 @@ import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.DrawerListHandle
 import top.yukonga.miuix.kmp.icon.symbol.ExpandLess
 import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
-import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
-import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.icon.symbol.Lock
+import top.yukonga.miuix.kmp.icon.symbol.Merge
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.OuterScreenApps
 import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
-import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
@@ -110,11 +110,12 @@ object NxbIcons {
     val home: ImageVector get() = vec(MiuixIcons.Symbol.HomeScreen, WeightNav)
 
     /** 底栏：应用。 */
-    val grid: ImageVector get() = vec(MiuixIcons.Symbol.GridView, WeightNav)
+    val grid: ImageVector get() = vec(MiuixIcons.Symbol.OuterScreenApps, WeightNav)
 
     /** 底栏：规则。 */
-    val link: ImageVector get() = vec(MiuixIcons.Symbol.Link, WeightNav)
+    val link: ImageVector get() = vec(MiuixIcons.Symbol.Merge, WeightNav)
 
     /** 底栏：设置。 */
-    val settings: ImageVector get() = vec(MiuixIcons.Symbol.Settings, WeightNav)
+    val settings: ImageVector get() = vec(MiuixIcons.Symbol.AppSettings, WeightNav)
 }
+

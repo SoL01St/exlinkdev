@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -86,6 +87,9 @@ fun AppsScreen(
     onRemoveApp: (String) -> Unit,
     onBuiltInLongPress: () -> Unit,
     onAdd: () -> Unit,
+    /** 排序模式状态由 AppRoot 持有：返回键 / 切 tab 离开时统一重置，切回来不会残留。 */
+    sorting: Boolean,
+    onSortingChange: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val installedMap = installed.associateBy { it.pkg }
@@ -116,11 +120,19 @@ fun AppsScreen(
 
     /** 手动排过的顺序（排序模式拖出来的）；空表示按默认规则排。 */
     var customOrder by remember { mutableStateOf(UiPrefs.appsOrder(context)) }
-    var sortMode by remember { mutableStateOf(false) }
-    /** 拖动期间的临时顺序（包名）。松手才落盘。 */
+    /** 拖动期间的临时顺序（包名）。点「完成排序」才落盘。 */
     var dragOrder by remember { mutableStateOf<List<String>?>(null) }
     var dragKey by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
+    // 排序模式被关掉（按返回只退出排序 / 切 tab 离开）时，丢弃未完成的拖动顺序：
+    // dragOrder 是临时顺序，不落盘；清掉后列表回到已保存的 customOrder。
+    LaunchedEffect(sorting) {
+        if (!sorting) {
+            dragOrder = null
+            dragKey = null
+            dragOffset = 0f
+        }
+    }
     /** 实测行高：交换判定用半行高，写死 dp 会在不同字号下失准。 */
     var rowHeightPx by remember { mutableIntStateOf(0) }
 
@@ -228,9 +240,8 @@ fun AppsScreen(
                     }
                 }
             } finally {
-                val order = dragOrder
-                if (order != null) saveOrder(order)
-                dragOrder = null
+                // 松手只留临时顺序在 dragOrder，不落盘：只有点右上角「完成排序」才保存。
+                // 这样排序模式里按返回 / 切 tab 放弃时，顺序不会被拖到一半的改动污染。
                 dragKey = null
                 dragOffset = 0f
             }
@@ -245,27 +256,27 @@ fun AppsScreen(
         title = "应用",
         largeTitle = ScreenTitle,
         // 副标题只在展开态显示：折叠态只留「应用」两个字
-        floatingSubtitle = if (sortMode) "拖动调整顺序，完成后点右上角" else "点击链接时选择用浏览器或应用打开",
+        floatingSubtitle = if (sorting) "拖动调整顺序，完成后点右上角" else "点击链接时选择用浏览器或应用打开",
         fallbackBarHeight = 196.dp,
         scrollBehavior = scrollBehavior,
         actions = {
             GlassIconButton(
                 onClick = {
-                    if (sortMode) {
-                        // 退出排序模式：把当前临时顺序（若还在拖）也存下来
+                    if (sorting) {
+                        // 完成排序：把临时顺序落盘
                         dragOrder?.let { saveOrder(it) }
                         dragOrder = null
                         dragKey = null
                         dragOffset = 0f
-                        sortMode = false
+                        onSortingChange(false)
                     } else {
-                        sortMode = true
+                        onSortingChange(true)
                     }
                 },
             ) {
                 Icon(
-                    if (sortMode) NxbIcons.check else NxbIcons.sort,
-                    contentDescription = if (sortMode) "完成排序" else "排序",
+                    if (sorting) NxbIcons.check else NxbIcons.sort,
+                    contentDescription = if (sorting) "完成排序" else "排序",
                 )
             }
         },
@@ -323,7 +334,7 @@ fun AppsScreen(
                         )
                     }
                 }
-                if (sortMode) {
+                if (sorting) {
                     item {
                         AppText(
                             "长按任意一行后拖动调整顺序；顺序只影响本页显示，不影响拦截判定。",
@@ -344,24 +355,24 @@ fun AppsScreen(
                     val dragging = dragKey == pkg
                     Box(
                         Modifier
-                            .then(if (sortMode) Modifier.zIndex(if (dragging) 1f else 0f) else Modifier.animateItem())
+                            .then(if (sorting) Modifier.zIndex(if (dragging) 1f else 0f) else Modifier.animateItem())
                             // 普通态补一个按下回缩；排序模式已经有拖动位移，别再叠一层缩放
-                            .then(if (sortMode) Modifier else Modifier.pressScale())
+                            .then(if (sorting) Modifier else Modifier.pressScale())
                             .graphicsLayer { translationY = if (dragging) dragOffset else 0f }
                             .onGloballyPositioned { co ->
                                 coords[0] = co
                                 rowBounds.value = co.boundsInWindow()
                                 if (rowHeightPx == 0 && co.size.height > 0) rowHeightPx = co.size.height
                             }
-                            .then(if (sortMode) dragModifier(pkg, coords) else Modifier),
+                            .then(if (sorting) dragModifier(pkg, coords) else Modifier),
                     ) {
                         NxbCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp),
                             cornerRadius = 18.dp,
-                            onClick = if (sortMode) null else ({ if (isInstalled) onOpen(pkg) }),
-                            onLongClick = if (sortMode) {
+                            onClick = if (sorting) null else ({ if (isInstalled) onOpen(pkg) }),
+                            onLongClick = if (sorting) {
                                 null
                             } else {
                                 ({
@@ -392,7 +403,7 @@ fun AppsScreen(
                                 },
                                 startAction = { AppIcon(pkg, size = 36.dp) },
                                 endActions = {
-                                    if (sortMode) {
+                                    if (sorting) {
                                         // 排序模式里只留把手，避免误触开关或误入编辑页
                                         Icon(
                                             NxbIcons.drag,
