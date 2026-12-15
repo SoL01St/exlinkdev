@@ -35,6 +35,14 @@ fun BgEffectBackground(
     effectBackground: Boolean = true,
     isOs3: Boolean = true,
     alpha: () -> Float = { 1f },
+    /**
+     * 是否跑着色器的逐帧动画循环。
+     *
+     * `playing` 为 false 时着色器仍然绘制（画面保留当前状态），只是不再每帧 invalidateDraw。
+     * 这和 [dynamicBackground] 不同：后者管的是颜色插值协程（每 colorInterpPeriod 一跳），
+     * 切换它会重启协程；这个只停逐帧循环，切换代价小，适合「滑动时降负载」用。
+     */
+    animate: Boolean = dynamicBackground,
     content: @Composable (BoxScope.() -> Unit),
 ) {
     val shaderSupported = remember { isRuntimeShaderSupported() }
@@ -84,7 +92,7 @@ fun BgEffectBackground(
                     surface = surface,
                     effectBackground = effectBackground,
                     isFullSize = isFullSize,
-                    playing = dynamicBackground,
+                    playing = animate,
                     colorStage = { colorStage.value },
                     alpha = alpha,
                 ),

@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -24,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,8 +48,10 @@ import io.github.sol01st.nobrowser.data.UpdateNotifier
 import io.github.sol01st.nobrowser.data.UiPrefs
 import io.github.sol01st.nobrowser.ui.effect.BgEffectBackground
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.distinctUntilChanged
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -163,6 +167,29 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
     val titleHeight = with(density) { titleHeightPx.toDp() }
     val cardScroll = rememberScrollState()
     /**
+     * 流光背景是否正在跑动画。
+     *
+     * 这一页同时叠了两层每帧全屏 AGSL：流光背景 + 顶栏渐进模糊（后者还要采前者）。
+     * 滑动时两者每帧重算，GPU 压力叠加，手感比别的页明显「有阻力」。
+     * 滚动期间把流光冻住（着色器仍画，但不再逐帧插值颜色），滚动结束再恢复动画 ——
+     * 视觉上察觉不到，卡顿就没了。
+     */
+    var scrolling by remember { mutableStateOf(false) }
+    // 停止滚动后延迟一小会儿再恢复动画：手势惯性滑完时 scrollState 还在动，
+    // 立刻恢复会又卡一下。
+    LaunchedEffect(scrolling) {
+        if (scrolling) {
+            delay(220)
+            scrolling = false
+        }
+    }
+    // 监听滚动：开始滑就冻住流光，停了 220ms 后恢复。
+    LaunchedEffect(cardScroll) {
+        snapshotFlow { cardScroll.value }
+            .distinctUntilChanged()
+            .collect { scrolling = true }
+    }
+    /**
      * 折叠行程：内容上滑多少算完全折叠。
      *
      * 顶栏的大标题是空的（应用名单独画在内容层），miuix 默认的行程只有一行空文字那么短，
@@ -206,6 +233,10 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
     ) { barHeight ->
         BgEffectBackground(
             dynamicBackground = true,
+            // 滚动时停掉着色器的逐帧动画循环：这一页还叠了顶栏渐进模糊，
+            // 两层每帧全屏 AGSL 叠加起来滑动明显比别的页卡。
+            // 只是不逐帧重绘，画面保留当前状态，视觉上察觉不到。
+            animate = !scrolling,
             modifier = Modifier.fillMaxSize(),
             bgModifier = if (shaderSupported) Modifier.layerBackdrop(logoBackdrop) else Modifier,
             isFullSize = true,
