@@ -19,11 +19,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.background
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.border
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -83,12 +80,10 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.Backdrop
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.clickable
 
 enum class Tab { Home, Apps, Rules, Settings }
 
@@ -964,24 +959,21 @@ private fun AddAppFab(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    // 自绘圆钮：官方 FloatingActionButton 是 Surface，外面加 border 会被它的背景盖住，
-    // 这里直接用 Box 画「底色 + 0.5dp 描边」，深色下才不会和同色的卡片融成一片。
-    Box(
-        modifier = modifier
-            .size(52.dp)
-            .shadow(4.dp, CircleShape, clip = false)
-            .clip(CircleShape)
-            .background(MiuixTheme.colorScheme.primary)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            NxbIcons.add,
-            contentDescription = contentDescription,
-            modifier = Modifier.size(24.dp),
-            tint = Color.White,
-        )
-    }
+    // 官方玻璃 FAB：默认 fill=primary、stroke=高光边、shape=正圆，正好替代原来手画的
+    // 「底色 + 描边 + 阴影」。GlassFAB 没有 enabled 参数，滚动禁点用 onClick 守卫保留。
+    GlassFloatingActionButton(
+        onClick = { if (enabled) onClick() },
+        modifier = modifier,
+        size = 52.dp,
+        content = {
+            Icon(
+                NxbIcons.add,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(24.dp),
+                tint = Color.White,
+            )
+        },
+    )
 }
 
 /** 卡片第三行：`v5.0.6 (38) · LSPosed 2.2.1`，框架信息取不到时只留版本。 */

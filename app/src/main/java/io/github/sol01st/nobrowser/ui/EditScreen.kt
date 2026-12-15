@@ -315,7 +315,7 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
     // show 交给弹窗组件：外层 let 会让组件当场被摘掉，退场动画播不出来
     val editRule = rememberLastNonNull(editingRule)
     RuleEditDialog(
-        show = editRule != null,
+        show = editingRule != null,
         initialActivity = editRule?.activityName ?: "",
         initialKey = editRule?.extrasKey ?: "ExAuto",
         initialScope = editRule?.scope ?: LinkRule.SCOPE_TARGET,
@@ -356,7 +356,7 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
     )
     val editHost = rememberLastNonNull(editingHost)
     InputDialog(
-        show = editHost != null,
+        show = editingHost != null,
         title = "编辑白名单域名",
         placeholder = "qq.com 或 =mail.qq.com",
         initial = editHost ?: "",
@@ -444,7 +444,7 @@ private fun DeleteConfirmDialogs(
     // 退场期间 pending 已被置空，用 rememberLastNonNull 留住最后一份
     val rule = rememberLastNonNull(pendingRule)
     SimpleDialog(
-        show = rule != null,
+        show = pendingRule != null,
         title = "删除规则",
         text = rule?.let {
             "确定删除这条规则？\n\n${it.activityName}\n取值方式：${describeKey(it.extrasKey)}"
@@ -455,7 +455,7 @@ private fun DeleteConfirmDialogs(
     )
     val host = rememberLastNonNull(pendingHost)
     SimpleDialog(
-        show = host != null,
+        show = pendingHost != null,
         title = "删除白名单",
         text = host?.let { "确定删除白名单域名「$it」？" } ?: "",
         confirmText = "删除",

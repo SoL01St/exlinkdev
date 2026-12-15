@@ -469,7 +469,7 @@ fun BackupRecordsScreen(
     // 退场期间 pendingFull 已被置空，用 rememberLastNonNull 留住最后一份快照。
     val fullSnap = rememberLastNonNull(pendingFull)
     RestoreDialog(
-        show = fullSnap != null,
+        show = pendingFull != null,
         title = "恢复这份备份",
         detail = fullSnap?.let { "备份时间 ${recordTimeFromStamp(it.time)} · 共 ${it.entryCount} 项" } ?: "",
         entryCount = fullSnap?.entryCount ?: 0,
@@ -483,7 +483,7 @@ fun BackupRecordsScreen(
 
     val appsParsed = rememberLastNonNull(pendingApps)
     SimpleDialog(
-        show = appsParsed != null,
+        show = pendingApps != null,
         title = "导入规则",
         text = "文件里有 ${appsParsed?.size ?: 0} 个应用规则、${pendingDispatch.size} 条直达规则；" +
             "应用规则按包名合并；直达规则只新增不覆盖，重名的自动补 ①②③。",
@@ -516,7 +516,7 @@ fun BackupRecordsScreen(
         }
     } ?: ""
     SimpleDialog(
-        show = delTarget != null,
+        show = pendingDelete != null,
         title = "删除备份",
         text = "确定删除 $delLabel？删除后无法恢复。",
         confirmText = "删除",

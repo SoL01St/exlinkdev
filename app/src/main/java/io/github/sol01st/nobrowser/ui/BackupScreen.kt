@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -474,7 +475,7 @@ fun BackupScreen(
     // 退场期间 pendingFull 已被置空，用 rememberLastNonNull 留住最后一份快照
     val fullSnap = rememberLastNonNull(pendingFull)
     RestoreDialog(
-        show = fullSnap != null,
+        show = pendingFull != null,
         title = "恢复完整配置",
         detail = fullSnap?.let { "备份时间 ${timeFull(it.time)} · 共 ${it.entryCount} 项" } ?: "",
         entryCount = fullSnap?.entryCount ?: 0,
@@ -533,7 +534,7 @@ fun BackupScreen(
 
     val appsParsed = rememberLastNonNull(pendingApps)
     SimpleDialog(
-        show = appsParsed != null,
+        show = pendingApps != null,
         title = "导入规则",
         text = "文件里有 ${appsParsed?.size ?: 0} 个应用规则、${pendingDispatch.size} 条规则；" +
             "应用规则按包名合并；规则只新增不覆盖，重名自动补 ①②③。",
@@ -572,6 +573,15 @@ private fun DavConfigDialog(
     var user by remember { mutableStateOf(initial.user) }
     var pass by remember { mutableStateOf(initial.pass) }
     var dir by remember { mutableStateOf(initial.dir) }
+    // 组件常驻，remember 只初始化一次；每次打开把字段刷成本次配置。
+    LaunchedEffect(show) {
+        if (show) {
+            server = initial.server
+            user = initial.user
+            pass = initial.pass
+            dir = initial.dir
+        }
+    }
 
     AppDialog(show = show, onDismiss = onDismiss) {
         AppText("WebDAV 连接", fontSize = 18.sp, fontWeight = FontWeight.Medium)

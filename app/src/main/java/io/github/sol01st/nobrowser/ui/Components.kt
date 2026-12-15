@@ -61,9 +61,9 @@ import androidx.core.graphics.drawable.toBitmap
 import io.github.sol01st.nobrowser.core.LinkRule
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.RadioButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.basic.InputField
@@ -588,6 +588,9 @@ fun InputDialog(
     onConfirm: (String) -> Unit,
 ) {
     var text by remember { mutableStateOf(initial) }
+    // 弹窗组件常驻（退场动画要靠它留在 composition 里），remember 只初始化一次；
+    // 每次重新打开时把字段刷成最新的 initial，否则第二次打开还是上一次的内容。
+    LaunchedEffect(show) { if (show) text = initial }
     AppDialog(show = show, onDismiss = onDismiss) {
         AppText(title, fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(12.dp))
@@ -617,6 +620,15 @@ fun RuleEditDialog(
     var activity by remember { mutableStateOf(initialActivity) }
     var key by remember { mutableStateOf(initialKey) }
     var scope by remember { mutableStateOf(initialScope) }
+    // 组件常驻，remember 只初始化一次；每次打开把字段刷成本次规则的值，
+    // 否则第二次编辑别的规则时输入框还是空的、保存守卫直接吞掉点击。
+    LaunchedEffect(show) {
+        if (show) {
+            activity = initialActivity
+            key = initialKey
+            scope = initialScope
+        }
+    }
     AppDialog(show = show, onDismiss = onDismiss) {
         AppText("编辑规则", fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(12.dp))
@@ -670,68 +682,15 @@ fun RuleEditDialog(
     }
 }
 
-/** 规则作用域的单选项：RadioButton + 文字，整行可点。 */
+/** 规则作用域的单选项：入口 / 目标，走官方 [TabRowWithContour] 的分段控件。 */
 @Composable
 private fun ScopeSelector(caller: Boolean, onSelect: (Boolean) -> Unit) {
-    // 整条一个浅底轨道：单选组原本没有任何底色，直接铺在弹窗面上会和背景连成一片。
-    val track = if (LocalDarkTheme.current) {
-        Color.White.copy(alpha = 0.06f)
-    } else {
-        Color.Black.copy(alpha = 0.05f)
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(track)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        ScopeChoice("入口", caller, Modifier.weight(1f)) { onSelect(true) }
-        ScopeChoice("目标", !caller, Modifier.weight(1f)) { onSelect(false) }
-    }
-}
-
-@Composable
-private fun ScopeChoice(
-    text: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(9.dp)
-    // 选中那块要比轨道亮一档，浅色用纯白、深色用 #3C3C3C，靠亮度差代替描边
-    val thumb = if (LocalDarkTheme.current) Color(0xFF3C3C3C) else Color.White
-    Row(
-        modifier
-            .clip(shape)
-            .then(
-                if (selected) {
-                    Modifier
-                        .background(thumb)
-                        .border(0.5.dp, MiuixTheme.colorScheme.outline, shape)
-                } else {
-                    Modifier
-                },
-            )
-            .clickable(onClick = onClick)
-            .padding(vertical = 7.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null)
-        Spacer(Modifier.width(6.dp))
-        AppText(
-            text,
-            fontSize = 14.sp,
-            color = if (selected) {
-                MiuixTheme.colorScheme.onSurface
-            } else {
-                MiuixTheme.colorScheme.onSurfaceVariantSummary
-            },
-            maxLines = 1,
-        )
-    }
+    TabRowWithContour(
+        tabs = listOf("入口", "目标"),
+        selectedTabIndex = if (caller) 0 else 1,
+        onTabSelected = { index -> onSelect(index == 0) },
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** 紧凑确认框：一行说明 + 一个确认按钮，不占屏。 */
