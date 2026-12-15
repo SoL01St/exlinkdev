@@ -384,6 +384,19 @@ class RuleStore(context: Context) {
     }
 
     /**
+     * 判断包是否「已安装」，包括被禁用（enabled=0）的包。
+     *
+     * [RuleInstaller.isInstalled] 用 getApplicationInfo，对「已安装但被禁用」的包会抛
+     * NameNotFoundException → 误判成没装。用户装回应用后如果又禁用了它（不少第三方
+     * 主题\/冻结工具会这么干），reconcile 就会以为没装、不把规则打开。
+     * getPackageInfo 对禁用包照常返回，用它判「装没装」才对。
+     */
+    private fun isPackagePresent(context: Context, pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        return runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
+    }
+
+    /**
      * 启动时兜底对齐「自动关闭」的规则。
      *
      * 装回应用时的 PACKAGE_ADDED 广播只有模块 App 进程活着才收得到；进程被系统回收后
@@ -408,7 +421,7 @@ class RuleStore(context: Context) {
                 changed = true
                 continue
             }
-            val installed = RuleInstaller.isInstalled(app, rule.target)
+            val installed = isPackagePresent(app, rule.target)
             if (installed && !rule.enabled) {
                 rule.enabled = true
                 iterator.remove()
