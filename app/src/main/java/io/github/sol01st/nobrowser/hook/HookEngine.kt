@@ -735,10 +735,16 @@ internal object HookEngine {
                 deliver(activity, app, activity.intent ?: Intent(), resolved, cached, rule, openInside = openInsideAction)
                 return true
             }
-            // 未命中缓存时先展开短链，确认最终目标后再显示胶囊并允许启动。
-            // 避免初始泛域名规则（如 m.tb.cn -> 淘宝）在识别期间造成误导或触发宿主确认弹窗。
-            expandInBackground(activity, openUrl, hit, null) { rule, resolved, expanded ->
-                deliver(activity, app, activity.intent ?: Intent(), resolved, expanded, rule, openInside = openInsideAction)
+            // 目标确定型（extract 非空，展开只为取参数）：先弹胶囊，后台展开只补参数、就地刷新，
+            // 图标从头到尾都对，用户不必干等网络。
+            // 目标待定型（extract 为空，如 m.tb.cn -> 淘宝或闲鱼）：仍先展开后再弹，避免图标跳变
+            // 与宿主确认弹窗。
+            if (app.askEachTime && isTargetFixedShortcut(hit)) {
+                deliverThenExpand(activity, app, activity.intent ?: Intent(), openUrl, hit, openInsideAction)
+            } else {
+                expandInBackground(activity, openUrl, hit, null) { rule, resolved, expanded ->
+                    deliver(activity, app, activity.intent ?: Intent(), resolved, expanded, rule, openInside = openInsideAction)
+                }
             }
             return true
         }
@@ -1121,12 +1127,17 @@ internal object HookEngine {
                 deliver(host, app, intent, finalUrl, cached, rule)
                 return null
             }
-            // 未命中缓存时先展开短链，确认最终目标后再显示胶囊并允许启动。
-            // 解析期间不启动初始匹配目标，避免 m.tb.cn 暂时指向淘宝并触发 QQ 等宿主确认。
-            // QQ 的 Delegation 壳会在短链展开期间 finish；后台回调必须以 resolveHost 得到的
-            // 稳定页面为锚点，否则会走 openExternalDetached，绕过胶囊直接启动闲鱼并触发 QQ 确认。
-            expandInBackground(host, openUrl, hit, null) { rule, resolvedUrl, expanded ->
-                deliver(host, app, intent, resolvedUrl, expanded, rule)
+            // 目标确定型（extract 非空，展开只为取参数）：先弹胶囊，后台展开只补参数、就地刷新，
+            // 图标从头到尾都对，用户不必干等网络。
+            // QQ 的 Delegation 壳会在后台展开期间 finish；deliverThenExpand 已用 resolveHost 得到的
+            // 稳定页面为锚点，且启动统一走 ATM 直调，不会再弹「即将离开 QQ」。
+            // 目标待定型（extract 为空，如 m.tb.cn -> 淘宝或闲鱼）：仍先展开后再弹，避免图标跳变。
+            if (app.askEachTime && isTargetFixedShortcut(hit)) {
+                deliverThenExpand(host, app, intent, openUrl, hit, null)
+            } else {
+                expandInBackground(host, openUrl, hit, null) { rule, resolvedUrl, expanded ->
+                    deliver(host, app, intent, resolvedUrl, expanded, rule)
+                }
             }
             return null
         }
@@ -1231,6 +1242,41 @@ internal object HookEngine {
                 null
             }
         }
+    }
+
+    /**
+     * resolve302 短链分两类，弹胶囊的时机必须区别对待：
+     * - 目标待定型（extract 为空，如淘宝短链 m.tb.cn → 淘宝或闲鱼）：必须展开完才知道去哪个 App，
+     *   否则会先显示淘宝图标再跳闲鱼，并在 QQ 里误触发宿主确认。保持「先展开后弹」。
+     * - 目标确定型（extract 非空，如汽水音乐/喜马拉雅/皮皮虾，展开只为取 track_id 等参数）：
+     *   目标 App 从短链域名就已经定了，展开不会换 target（rematch 即便命中同 target 的兄弟规则，
+     *   图标也还是那一个）。可以「先弹胶囊、后台只补深链参数」，用户不必干等网络那一下。
+     */
+    private fun isTargetFixedShortcut(rule: DispatchRule): Boolean = rule.extract.isNotBlank()
+
+    /**
+     * 目标确定型短链的「先弹胶囊、后台补参数」入口。
+     *
+     * deliver 在非主线程会 runOnUiThread 并返回 null——那样刷新句柄就丢了，展开完成后
+     * onUnrefreshed 再 deliver 一次会弹出第二颗胶囊。所以这里自己保证在 UI 线程调用，
+     * 拿到真实句柄再交给 expandInBackground 就地刷新。
+     */
+    private fun deliverThenExpand(
+        activity: Activity,
+        app: TargetApp,
+        intent: Intent,
+        openUrl: String,
+        hit: DispatchRule,
+        openInside: (() -> Unit)?,
+    ) {
+        val start: () -> Unit = {
+            val initialUrl = UrlUtil.expandDispatch(openUrl, hit).ifBlank { openUrl }
+            val refresh = deliver(activity, app, intent, initialUrl, openUrl, hit, openInside = openInside)
+            expandInBackground(activity, openUrl, hit, refresh) { rule, resolved, expanded ->
+                deliver(activity, app, intent, resolved, expanded, rule, openInside = openInside)
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) start() else activity.runOnUiThread(start)
     }
 
     /**
