@@ -773,6 +773,14 @@ fun NxbPageScaffold(
     actions: (@Composable RowScope.() -> Unit)? = null,
     /** 玻璃弹层槽位：画在采样层**外面**，否则弹层会把自己录进背景（自采样发白）。参数是页面采样源。 */
     overlay: (@Composable BoxScope.(Backdrop?) -> Unit)? = null,
+    /**
+     * 顶栏标题的整体透明度（0 隐藏 / 1 正常），在绘制阶段读取。
+     *
+     * miuix 的紧凑标题由 `collapsedFraction * 3 >= 1` 触发，而折叠行程由大标题高度决定：
+     * 大标题为空时行程几乎为 0，紧凑标题一进页面就亮。要让它晚点出现
+     * （比如「标题区淡出之后才显示」），就自己算进度传进来。
+     */
+    titleAlpha: (() -> Float)? = null,
     content: @Composable (Dp) -> Unit,
 ) {
     // 顶栏自己的采样源：只录内容层（不含顶栏自身，否则玻璃会把自己录进去成鬼影）
@@ -846,6 +854,7 @@ fun NxbPageScaffold(
                 backdrop = backdrop,
                 progressiveBlur = true,
                 scrollBehavior = scrollBehavior,
+                titleAlpha = titleAlpha ?: { 1f },
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth(),

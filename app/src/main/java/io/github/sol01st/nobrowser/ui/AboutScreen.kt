@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -142,12 +143,47 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
         }
     }
 
+    /**
+     * 滚动相关的状态提到 scaffold 外面：顶栏标题的透明度也要读滚动进度。
+     *
+     * 照 HyperExtreme 关于页的布局：**标题区在滚动容器之外**。
+     * 应用名 + 版本号固定不动，卡片区自己滚动；卡片滚到顶时停在顶栏下方。
+     * 标题区随滚动进度渐隐并轻微缩小，免得被卡片盖住。
+     */
+    val density = LocalDensity.current
+    // 顶栏下到标题区、标题区到卡片的两段留白
+    val topGap = 80.dp
+    val bottomGap = 110.dp
+    var titleHeightPx by remember { mutableIntStateOf(0) }
+    var viewportPx by remember { mutableIntStateOf(0) }
+    var cardHeightPx by remember { mutableIntStateOf(0) }
+    val titleHeight = with(density) { titleHeightPx.toDp() }
+    val cardScroll = rememberScrollState()
+    // 滚动进度：卡片从初始位置走到顶的总距离。
+    // derivedStateOf 只通知读它的图层 / 标题透明度，不会每帧重组整页。
+    val progress = remember(density) {
+        derivedStateOf {
+            val fade = topGap + with(density) { titleHeightPx.toDp() } + bottomGap
+            val px = with(density) { fade.toPx() }
+            if (px <= 0f) 0f else (cardScroll.value / px).coerceIn(0f, 1f)
+        }
+    }
+
     // 对标 KSU：展开态大标题为空（只有返回箭头），上滑折叠后顶栏显示紧凑标题「版本信息」
     val scrollBehavior = MiuixScrollBehavior()
     NxbPageScaffold(
         title = "版本信息",
         largeTitle = "",
         scrollBehavior = scrollBehavior,
+        /**
+         * 顶栏紧凑标题的显示时机。
+         *
+         * miuix 里紧凑标题由 `collapsedFraction * 3 >= 1` 触发，而折叠行程取自**大标题高度**；
+         * 本页大标题为空，行程几乎为 0，于是紧凑标题一进页面就亮出来（用户反馈：出现太早）。
+         * 这里改用自己的进度：应用名完全淡出（progress 到 0.35）之后，紧凑标题才淡入。
+         * titleAlpha 在绘制阶段读取，滚动时不会触发重组。
+         */
+        titleAlpha = { ((progress.value - 0.35f) / 0.10f).coerceIn(0f, 1f) },
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
                 Icon(Icons.Default.ArrowBack, contentDescription = "返回")
@@ -160,28 +196,6 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
             bgModifier = if (shaderSupported) Modifier.layerBackdrop(logoBackdrop) else Modifier,
             isFullSize = true,
         ) {
-            /**
-             * 照 HyperExtreme 关于页的布局：**标题区在滚动容器之外**。
-             *
-             * 应用名 + 版本号固定不动，卡片区自己滚动；卡片滚到顶时停在折叠标题
-             * 「版本信息」下方。标题区随滚动进度渐隐并轻微缩小，免得被卡片盖住。
-             */
-            val density = LocalDensity.current
-            // 顶栏下到标题区、标题区到卡片的两段留白
-            val topGap = 80.dp
-            val bottomGap = 110.dp
-            var titleHeightPx by remember { mutableIntStateOf(0) }
-            var viewportPx by remember { mutableIntStateOf(0) }
-            var cardHeightPx by remember { mutableIntStateOf(0) }
-            val titleHeight = with(density) { titleHeightPx.toDp() }
-            val cardScroll = rememberScrollState()
-            // 滚动进度：卡片从初始位置走到顶的总距离
-            val fadeDistance = topGap + titleHeight + bottomGap
-            val progress = if (fadeDistance <= 0.dp) {
-                0f
-            } else {
-                (cardScroll.value / with(density) { fadeDistance.toPx() }).coerceIn(0f, 1f)
-            }
             // 底部留白：让滚动区刚好能滚到「卡片顶 = 视口顶」。
             // 留白 = 视口高 - 卡片高，于是 maxScroll = 占位高度，
             // 滚到底时卡片正好停在顶栏（折叠标题）下方，不会再往上。
@@ -215,7 +229,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                             Modifier
                         }).graphicsLayer {
                             // 大标题：0.20 → 0.35 淡出 + 缩到 95%
-                            val k = ((progress - 0.20f) / 0.15f).coerceIn(0f, 1f)
+                            val k = ((progress.value - 0.20f) / 0.15f).coerceIn(0f, 1f)
                             alpha = 1f - k
                             scaleX = 1f - k * 0.05f
                             scaleY = 1f - k * 0.05f
@@ -228,7 +242,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.graphicsLayer {
                             // 版本号比大标题更早淡出（0.05 → 0.20）
-                            val k = ((progress - 0.05f) / 0.15f).coerceIn(0f, 1f)
+                            val k = ((progress.value - 0.05f) / 0.15f).coerceIn(0f, 1f)
                             alpha = 1f - k
                             scaleX = 1f - k * 0.05f
                             scaleY = 1f - k * 0.05f
