@@ -4,20 +4,21 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,9 +27,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.BlendMode as ComposeBlendMode
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -140,7 +144,6 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
 
     // 对标 KSU：展开态大标题为空（只有返回箭头），上滑折叠后顶栏显示紧凑标题「版本信息」
     val scrollBehavior = MiuixScrollBehavior()
-    val listState = rememberLazyListState()
     NxbPageScaffold(
         title = "版本信息",
         largeTitle = "",
@@ -157,114 +160,156 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
             bgModifier = if (shaderSupported) Modifier.layerBackdrop(logoBackdrop) else Modifier,
             isFullSize = true,
         ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
-                contentPadding = PaddingValues(
-                    start = 0.dp,
-                    end = 0.dp,
-                    top = barHeight + 10.dp,
-                    bottom = listBottomPadding(),
-                ),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                // 中部：英文应用名（字色跟随流光背景）+ 版本号；展开态稍微上移
-                item {
+            /**
+             * 照 HyperExtreme 关于页的布局：**标题区在滚动容器之外**。
+             *
+             * 应用名 + 版本号固定不动，卡片区自己滚动；卡片滚到顶时停在折叠标题
+             * 「版本信息」下方。标题区随滚动进度渐隐并轻微缩小，免得被卡片盖住。
+             */
+            val density = LocalDensity.current
+            // 顶栏下到标题区、标题区到卡片的两段留白
+            val topGap = 80.dp
+            val bottomGap = 110.dp
+            var titleHeightPx by remember { mutableIntStateOf(0) }
+            var viewportPx by remember { mutableIntStateOf(0) }
+            var cardHeightPx by remember { mutableIntStateOf(0) }
+            val titleHeight = with(density) { titleHeightPx.toDp() }
+            val cardScroll = rememberScrollState()
+            // 滚动进度：卡片从初始位置走到顶的总距离
+            val fadeDistance = topGap + titleHeight + bottomGap
+            val progress = if (fadeDistance <= 0.dp) {
+                0f
+            } else {
+                (cardScroll.value / with(density) { fadeDistance.toPx() }).coerceIn(0f, 1f)
+            }
+            // 底部留白：让滚动区刚好能滚到「卡片顶 = 视口顶」。
+            // 留白 = 视口高 - 卡片高，于是 maxScroll = 占位高度，
+            // 滚到底时卡片正好停在顶栏（折叠标题）下方，不会再往上。
+            val bottomFill = with(density) {
+                (viewportPx - cardHeightPx).coerceAtLeast(0).toFloat().toDp()
+            }
+
+            Box(Modifier.fillMaxSize()) {
+                // 固定标题区：位置不动，只按进度渐隐缩小
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = barHeight + topGap)
+                        .onSizeChanged { titleHeightPx = it.height },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    AppText(
+                        text = "ExLink",
+                        fontSize = 48.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (shaderSupported) Color.White else MiuixTheme.colorScheme.onSurface,
+                        modifier = (if (shaderSupported) {
+                            Modifier.textureBlur(
+                                backdrop = logoBackdrop,
+                                shape = RoundedCornerShape(0.dp),
+                                blurRadius = 60f,
+                                colors = BlurDefaults.blurColors(blendColors = logoBlend),
+                                contentBlendMode = ComposeBlendMode.DstIn,
+                            )
+                        } else {
+                            Modifier
+                        }).graphicsLayer {
+                            // 大标题：0.20 → 0.35 淡出 + 缩到 95%
+                            val k = ((progress - 0.20f) / 0.15f).coerceIn(0f, 1f)
+                            alpha = 1f - k
+                            scaleX = 1f - k * 0.05f
+                            scaleY = 1f - k * 0.05f
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    AppText(
+                        text = "v" + BuildConfig.VERSION_NAME,
+                        fontSize = 15.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.graphicsLayer {
+                            // 版本号比大标题更早淡出（0.05 → 0.20）
+                            val k = ((progress - 0.05f) / 0.15f).coerceIn(0f, 1f)
+                            alpha = 1f - k
+                            scaleX = 1f - k * 0.05f
+                            scaleY = 1f - k * 0.05f
+                        },
+                    )
+                }
+
+                // 卡片区：独立滚动，滚到底就停在顶栏下方
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = barHeight)
+                        .onSizeChanged { viewportPx = it.height },
+                ) {
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 80.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                            .fillMaxSize()
+                            // 连接器必须包在滚动容器**外面**：verticalScroll 会吃掉滚动增量，
+                            // 放在内侧的话顶栏收不到任何滚动量，永远不会折叠。
+                            .nestedScroll(scrollBehavior.nestedScrollConnection)
+                            .verticalScroll(cardScroll),
                     ) {
-                        AppText(
-                            text = "ExLink",
-                            fontSize = 48.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (shaderSupported) Color.White else MiuixTheme.colorScheme.onSurface,
-                            modifier = if (shaderSupported) {
-                                Modifier.textureBlur(
-                                    backdrop = logoBackdrop,
-                                    shape = RoundedCornerShape(0.dp),
-                                    blurRadius = 60f,
-                                    colors = BlurDefaults.blurColors(blendColors = logoBlend),
-                                    contentBlendMode = ComposeBlendMode.DstIn,
+                        // 占位：让卡片初始位置在标题区下方
+                        Spacer(Modifier.height(topGap + titleHeight + bottomGap))
+                        Box(Modifier.onSizeChanged { cardHeightPx = it.height }) {
+                            GlassCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                            ) {
+                                BasicComponent(
+                                    title = if (checking) "正在检查…" else "检查更新",
+                                    summary = note
+                                        ?: if (latest != null) "发现新版本 $latest" else "从 GitHub 获取最新版本号",
+                                    enabled = !checking,
+                                    endActions = { NxbArrow() },
+                                    onClick = { checkUpdate() },
                                 )
-                            } else {
-                                Modifier
-                            },
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        AppText(
-                            text = "v" + BuildConfig.VERSION_NAME,
-                            fontSize = 15.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                }
-
-                // 留白把磨砂卡片推到中部偏下（可继续上滑到顶）
-                item { Spacer(Modifier.height(110.dp)) }
-
-                // 底部：透明磨砂分区，无分区标题
-                item {
-                    GlassCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp),
-                    ) {
-                        BasicComponent(
-                            title = if (checking) "正在检查…" else "检查更新",
-                            summary = note
-                                ?: if (latest != null) "发现新版本 $latest" else "从 GitHub 获取最新版本号",
-                            enabled = !checking,
-                            endActions = { NxbArrow() },
-                            onClick = { checkUpdate() },
-                        )
-                        GroupDivider(startIndent = 16.dp)
-                        BasicComponent(
-                            title = "自动检查更新",
-                            summary = "启动时检查 GitHub 最新版本",
-                            endActions = {
-                                Switch(
-                                    checked = autoCheck,
-                                    onCheckedChange = { on ->
-                                        autoCheck = on
-                                        UiPrefs.setAutoCheckUpdate(context, on)
-                                        if (on) {
-                                            // 刚打开就查一次，省得等下次冷启动
-                                            scope.launch {
-                                                val result = withContext(Dispatchers.IO) { UpdateChecker.check() }
-                                                if (result is UpdateChecker.Result.Newer) {
-                                                    UpdateChecker.saveLatest(context, result.version)
-                                                    UpdateNotifier.notifyNewVersion(context, result.version)
+                                GroupDivider(startIndent = 16.dp)
+                                BasicComponent(
+                                    title = "自动检查更新",
+                                    summary = "启动时检查 GitHub 最新版本",
+                                    endActions = {
+                                        Switch(
+                                            checked = autoCheck,
+                                            onCheckedChange = { on ->
+                                                autoCheck = on
+                                                UiPrefs.setAutoCheckUpdate(context, on)
+                                                if (on) {
+                                                    // 刚打开就查一次，省得等下次冷启动
+                                                    scope.launch {
+                                                        val result = withContext(Dispatchers.IO) { UpdateChecker.check() }
+                                                        if (result is UpdateChecker.Result.Newer) {
+                                                            UpdateChecker.saveLatest(context, result.version)
+                                                            UpdateNotifier.notifyNewVersion(context, result.version)
+                                                        }
+                                                    }
                                                 }
-                                            }
-                                        }
+                                            },
+                                        )
                                     },
                                 )
-                            },
-                        )
-                        GroupDivider(startIndent = 16.dp)
-                        BasicComponent(
-                            title = "更新日志",
-                            summary = "查看历史版本的更新内容",
-                            endActions = { NxbArrow() },
-                            onClick = onOpenChangelog,
-                        )
-                        GroupDivider(startIndent = 16.dp)
-                        BasicComponent(
-                            title = "项目主页",
-                            summary = "SoL01St/exlinkdev",
-                            endActions = { NxbArrow() },
-                            onClick = { openUrl("https://github.com/SoL01St/exlinkdev") },
-                        )
+                                GroupDivider(startIndent = 16.dp)
+                                BasicComponent(
+                                    title = "更新日志",
+                                    summary = "查看历史版本的更新内容",
+                                    endActions = { NxbArrow() },
+                                    onClick = onOpenChangelog,
+                                )
+                                GroupDivider(startIndent = 16.dp)
+                                BasicComponent(
+                                    title = "项目主页",
+                                    summary = "SoL01St/exlinkdev",
+                                    endActions = { NxbArrow() },
+                                    onClick = { openUrl("https://github.com/SoL01St/exlinkdev") },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(bottomFill))
                     }
                 }
-
-                // 底部余量：让列表能继续上滑，把卡片推到顶栏下方
-                item { Spacer(Modifier.height(480.dp)) }
             }
         }
     }
