@@ -40,7 +40,12 @@ class App : Application() {
         if (!UiPrefs.autoCheckUpdate(this)) return
         ioScope.launch {
             when (val result = UpdateChecker.check()) {
-                is UpdateChecker.Result.Newer -> UpdateNotifier.notifyNewVersion(this@App, result.version)
+                is UpdateChecker.Result.Newer -> {
+                    // 记进缓存：首页提示卡靠它显示（系统通知可能被用户关掉，不可靠）
+                    UpdateChecker.saveLatest(this@App, result.version)
+                    UpdateNotifier.notifyNewVersion(this@App, result.version)
+                }
+
                 else -> Unit
             }
         }

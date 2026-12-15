@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,10 +41,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.sol01st.nobrowser.BuildConfig
 import io.github.sol01st.nobrowser.data.ModuleState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.TopAppBarState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -88,6 +94,10 @@ fun HomeScreen(
     barState: TopAppBarState,
     onOpenAboutApp: () -> Unit,
     onOpenVersion: () -> Unit,
+    /** 有新版本时的顶部提示卡；null 表示没有可提示的新版本。 */
+    updateVersion: String?,
+    onUpdateClick: (String) -> Unit,
+    onUpdateDismiss: (String) -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior(state = barState)
     val context = LocalContext.current
@@ -140,6 +150,18 @@ fun HomeScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            // 新版本提示卡：放在状态卡上方，用户打开 App 一定看得到。
+            // 系统通知可能被用户在系统里关掉，这里是兜底 —— 通知只是补充手段。
+            if (updateVersion != null) {
+                item(key = "updateBanner") {
+                    UpdateBannerCard(
+                        version = updateVersion,
+                        onClick = { onUpdateClick(updateVersion) },
+                        onDismiss = { onUpdateDismiss(updateVersion) },
+                    )
+                }
+            }
+
             item {
                 StatusHeroCard(
                     state = moduleEnabled,
@@ -182,6 +204,76 @@ fun HomeScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * 新版本提示卡：首页顶部的一条醒目卡片。
+ *
+ * 为什么不用系统通知当主要手段：很多 ROM 的「通知管理」默认把这个 App 关掉，
+ * 通知发了也看不见。用户主动打开模块 App 是最可靠的时机，这里常驻一张卡，
+ * 通知只是多发一条的补充。
+ *
+ * 右上角 × 记住「已忽略这个版本」，以后出更新版本还会再出现。
+ */
+@Composable
+private fun UpdateBannerCard(
+    version: String,
+    onClick: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val dark = LocalDarkTheme.current
+    // 橙色系（状态卡里的「未生效」档同源），一眼看出这是要处理的提示而不是普通信息
+    val accent = Color(0xFFF59E0B)
+    val cardBg = if (dark) Color(0xFF2A2113) else Color(0xFFFFF6E5)
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    val summaryColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+
+    NxbCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp),
+        cornerRadius = 16.dp,
+        insideMargin = PaddingValues(0.dp),
+        containerColor = cardBg,
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 76.dp)
+                .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusTag("新版本", accent, true)
+                    Spacer(Modifier.width(6.dp))
+                    AppText(
+                        "发现新版本 $version",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = onSurface,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                AppText(
+                    "点击前往下载，当前版本 ${BuildConfig.VERSION_NAME}",
+                    fontSize = 13.sp,
+                    color = summaryColor,
+                )
+            }
+            // 关闭：只忽略这一个版本，出下一个版本还会重新提示
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = "忽略该版本",
+                    modifier = Modifier.size(18.dp),
+                    tint = summaryColor,
+                )
+            }
+            NxbArrow()
         }
     }
 }

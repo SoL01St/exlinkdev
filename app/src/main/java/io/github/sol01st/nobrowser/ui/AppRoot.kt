@@ -1,6 +1,8 @@
 package io.github.sol01st.nobrowser.ui
 
 import androidx.activity.compose.BackHandler
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.draw.alpha
 import io.github.sol01st.nobrowser.BuildConfig
 import androidx.compose.animation.core.animateFloatAsState
@@ -72,6 +74,9 @@ import io.github.sol01st.nobrowser.data.FrameworkInfo
 import io.github.sol01st.nobrowser.data.ModuleState
 import io.github.sol01st.nobrowser.data.RuleStore
 import io.github.sol01st.nobrowser.data.ScopeManager
+import io.github.sol01st.nobrowser.data.UiPrefs
+import io.github.sol01st.nobrowser.data.UpdateChecker
+import io.github.sol01st.nobrowser.data.UpdateNotifier
 import io.github.sol01st.nobrowser.data.XposedConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -228,6 +233,44 @@ fun AppRoot() {
     var ruleCount by remember { mutableStateOf(0) }
     var ruleEnabledCount by remember { mutableStateOf(0) }
     var rulesOn by remember { mutableStateOf(store.loadRulesEnabled()) }
+
+    /**
+     * 有新版本时首页顶部显示提示卡。
+     *
+     * 系统通知可能被用户在系统设置里关掉（很多 ROM 默认关），所以应用内提示才是主手段，
+     * 通知只是补充。这里在进 App 时读一次缓存：自动检查发现新版本会把它写进
+     * `update_cached_new_version`，用户忽略的版本记在 `update_ignored_version`。
+     */
+    var updateVersion by remember {
+        mutableStateOf(
+            UpdateChecker.cachedLatest(context, BuildConfig.VERSION_NAME)
+                ?.takeIf { it != UiPrefs.updateIgnoredVersion(context) },
+        )
+    }
+
+    /** 打开下载页：官方打不开就退到国内镜像。 */
+    fun openUpdate(version: String) {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.RELEASES_PAGE))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure {
+            runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.MIRROR_PAGE))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
+    }
+
+    /** 重新读一遍缓存里的新版本，决定首页提示卡要不要显示。 */
+    fun syncUpdateCard() {
+        val cached = UpdateChecker.cachedLatest(context, BuildConfig.VERSION_NAME)
+        val ignored = UiPrefs.updateIgnoredVersion(context)
+        updateVersion = cached?.takeIf { it != ignored }
+    }
     // 路由切换时把每个页面的可保存状态（顶栏折叠量、列表位置、滚动位置…）存起来，
     // 返回时原样恢复。AnimatedContent 默认会直接销毁旧页面，rememberSaveable 也就没了。
     val routeStates = rememberSaveableStateHolder()
@@ -241,7 +284,33 @@ fun AppRoot() {
             ruleCount = rules.size
             ruleEnabledCount = rules.count { it.enabled }
             rulesOn = store.loadRulesEnabled()
+            // 顺带同步新版本提示：在「版本信息」页手动查过、或后台自动检查刚跑完，
+            // 回到首页都要能看到提示卡
+            syncUpdateCard()
         }
+    }
+
+    /**
+     * 自动检查更新：开关打开时，进 App 后台查一次版本号。
+     *
+     * 放在这里而不是 Application 里，是为了拿到结果能直接更新首页的提示卡状态。
+     * （Application.onCreate 那次检查只能发通知，用户看不到界面上的变化。）
+     * 检查走网络，放在 IO 线程，不挡界面。
+     */
+    LaunchedEffect(Unit) {
+        if (!UiPrefs.autoCheckUpdate(context)) return@LaunchedEffect
+        val result = withContext(Dispatchers.IO) { UpdateChecker.check() }
+        if (result is UpdateChecker.Result.Newer) {
+            UpdateChecker.saveLatest(context, result.version)
+            UpdateNotifier.notifyNewVersion(context, result.version)
+            syncUpdateCard()
+        }
+    }
+
+    // 从「版本信息」页退回首页时也要同步：在那儿手动查过更新，卡片得跟着出现。
+    // （上面那个 LaunchedEffect(tab) 只在切 tab 时触发，从二级页返回不算切 tab。）
+    LaunchedEffect(route) {
+        if (route is Route.Root) syncUpdateCard()
     }
     val tap = rememberTapHaptics()
 
@@ -552,6 +621,12 @@ fun AppRoot() {
                                 barState = homeBarState,
                                 onOpenAboutApp = { route = Route.AboutApp },
                                 onOpenVersion = { route = Route.About },
+                                updateVersion = updateVersion,
+                                onUpdateClick = { v -> openUpdate(v) },
+                                onUpdateDismiss = { v ->
+                                    UiPrefs.setUpdateIgnoredVersion(context, v)
+                                    updateVersion = null
+                                },
                             )
                         } else if (currentTab == Tab.Apps) {
                             AppsScreen(

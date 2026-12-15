@@ -95,6 +95,30 @@ object UiPrefs {
             .commit()
     }
 
+    private const val KEY_UPDATE_IGNORED = "update_ignored_version"
+
+    /**
+     * 用户关掉「发现新版本」提示时记住的版本号。
+     *
+     * 记版本号而不是一个布尔开关：以后出了更新版本（5.1.3 ≠ 5.1.2）提示会重新出现，
+     * 不用用户再去手动开一次。
+     */
+    fun updateIgnoredVersion(context: Context): String? =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getString(KEY_UPDATE_IGNORED, null)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+    fun setUpdateIgnoredVersion(context: Context, version: String?) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit()
+            .apply {
+                if (version.isNullOrBlank()) remove(KEY_UPDATE_IGNORED)
+                else putString(KEY_UPDATE_IGNORED, version)
+            }
+            .commit()
+    }
+
     private const val KEY_APPS_ORDER = "apps_order"
 
     /**
