@@ -26,15 +26,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.BlendMode as ComposeBlendMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -166,12 +164,25 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
     var cardHeightPx by remember { mutableIntStateOf(0) }
     val titleHeight = with(density) { titleHeightPx.toDp() }
     val cardScroll = rememberScrollState()
+    // 对标 KSU：展开态大标题为空（只有返回箭头），上滑折叠后顶栏显示紧凑标题「版本信息」
+    val scrollBehavior = MiuixScrollBehavior()
+    /**
+     * 顶栏折叠进度：驱动应用名淡出、紧凑标题出现、渐进模糊带渐变。
+     *
+     * 用 miuix 的 `collapsedFraction`（顶栏自身算的），不另算一套 —— 两套进度
+     * 分母不同就会对不齐，表现为「标题先出现、应用名还在」或反之。
+     *
+     * `derivedStateOf` 保证只在折叠进度变化时通知读它的图层，不会每帧重组整页。
+     */
+    val progress: State<Float> = remember(scrollBehavior) {
+        derivedStateOf { scrollBehavior.state.collapsedFraction }
+    }
     /**
      * 流光背景是否正在跑动画。
      *
      * 这一页同时叠了两层每帧全屏 AGSL：流光背景 + 顶栏渐进模糊（后者还要采前者）。
      * 滑动时两者每帧重算，GPU 压力叠加，手感比别的页明显「有阻力」。
-     * 滚动期间把流光冻住（着色器仍画，但不再逐帧插值颜色），滚动结束再恢复动画 ——
+     * 滚动期间把流光冻住（着色器仍画，但不再逐帧重绘），滚动结束再恢复动画 ——
      * 视觉上察觉不到，卡顿就没了。
      */
     var scrolling by remember { mutableStateOf(false) }
@@ -189,29 +200,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
             .distinctUntilChanged()
             .collect { scrolling = true }
     }
-    /**
-     * 折叠行程：内容上滑多少算完全折叠。
-     *
-     * 顶栏的大标题是空的（应用名单独画在内容层），miuix 默认的行程只有一行空文字那么短，
-     * 紧凑标题会立刻出现、渐进模糊带也来不及渐变。这里给一个固定行程，
-     * 并让**顶栏折叠进度与标题淡出进度用同一个分母**，两者严格对应：
-     *   · 顶栏折叠进度 = 卡片已滚距离 / foldTravel
-     *   · 应用名淡出   = 同一个进度，0.05 → 0.20 淡完
-     *   · 紧凑标题     = miuix 的 collapsedFraction * 3 >= 1，即进度到 1/3 才出现
-     * 1/3 在 0.20 之后，所以紧凑标题出现时应用名已经淡出了。
-     */
-    val foldTravel = 280.dp
-    // 滚动进度：与顶栏折叠同一个分母。
-    // derivedStateOf 只通知读它的图层，不会每帧重组整页。
-    val progress = remember(density, foldTravel) {
-        derivedStateOf {
-            val px = with(density) { foldTravel.toPx() }
-            if (px <= 0f) 0f else (cardScroll.value / px).coerceIn(0f, 1f)
-        }
-    }
 
-    // 对标 KSU：展开态大标题为空（只有返回箭头），上滑折叠后顶栏显示紧凑标题「版本信息」
-    val scrollBehavior = MiuixScrollBehavior()
     /**
      * 顶栏折叠进度**跟着卡片滚动走**，而不是各走各的。
      *
@@ -222,9 +211,16 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
      */
     NxbPageScaffold(
         title = "版本信息",
-        largeTitle = "",
+        // 大标题留一个**不可见的占位**：miuix 的折叠行程取自大标题实测高度，
+        // 大标题为空时行程只有一行空文字那么短 ⇒ 折叠进度一滚就满，
+        // 紧凑标题立刻出现、渐进模糊带也来不及渐变。
+        // 占位不可见，但高度就是折叠行程，紧凑标题与渐进模糊随它自然变化。
+        //
+        // ⚠️ 不要用「覆写 heightOffsetLimit」的办法改行程：miuix 在大标题测量时
+        // （onSizeChanged）会写这个值，两边每帧互相覆写 ⇒ heightOffset 被反复
+        // 按不同分母 coerce，滚动增量被吃掉，表现为「一滑只能滑一点」。
+        largeTitle = " ",
         scrollBehavior = scrollBehavior,
-        foldTravel = foldTravel,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
                 Icon(Icons.Default.ArrowBack, contentDescription = "返回")
@@ -272,8 +268,10 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                         } else {
                             Modifier
                         }).graphicsLayer {
-                            // 大标题：0.20 → 0.35 淡出 + 缩到 95%
-                            val k = ((progress.value - 0.20f) / 0.15f).coerceIn(0f, 1f)
+                            // 大标题：0.10 → 0.30 淡出 + 缩到 95%
+                            // （紧凑标题在 collapsedFraction * 3 >= 1 即 1/3 处出现，
+                            //   0.30 早于 1/3，所以标题出现时应用名已经淡完了）
+                            val k = ((progress.value - 0.10f) / 0.20f).coerceIn(0f, 1f)
                             alpha = 1f - k
                             scaleX = 1f - k * 0.05f
                             scaleY = 1f - k * 0.05f
@@ -285,8 +283,8 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                         fontSize = 15.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.graphicsLayer {
-                            // 版本号比大标题更早淡出（0.05 → 0.20）
-                            val k = ((progress.value - 0.05f) / 0.15f).coerceIn(0f, 1f)
+                            // 版本号比大标题更早淡出（0.02 → 0.12）
+                            val k = ((progress.value - 0.02f) / 0.10f).coerceIn(0f, 1f)
                             alpha = 1f - k
                             scaleX = 1f - k * 0.05f
                             scaleY = 1f - k * 0.05f
@@ -303,29 +301,11 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            // 顶栏折叠进度跟卡片滚动走：卡片先滚，顶栏的 heightOffset
-                            // 再按已滚距离等比推进。这里用自定义连接器而不是 miuix 的
-                            // —— 默认连接器会先吃掉上滑量去折叠顶栏，卡片反而不动。
-                            .nestedScroll(
-                                remember(cardScroll, scrollBehavior) {
-                                    object : NestedScrollConnection {
-                                        override fun onPostScroll(
-                                            consumed: Offset,
-                                            available: Offset,
-                                            source: NestedScrollSource,
-                                        ): Offset {
-                                            val state = scrollBehavior.state
-                                            val limit = state.heightOffsetLimit
-                                            if (limit == 0f) return Offset.Zero
-                                            // 卡片已滚的距离 → 顶栏折叠量
-                                            val ratio = (cardScroll.value / -limit).coerceIn(0f, 1f)
-                                            val old = state.heightOffset
-                                            state.heightOffset = limit * ratio
-                                            return Offset(0f, state.heightOffset - old)
-                                        }
-                                    }
-                                },
-                            )
+                            // 用 miuix 官方的连接器：它先把上滑量吃掉去折叠顶栏，
+                            // 卡片再滚剩下的量 —— 这就是别的页面「一滑到底」的关键。
+                            // 连接器必须包在滚动容器**外面**：verticalScroll 会吃掉滚动增量，
+                            // 放在内侧的话顶栏收不到任何滚动量，永远不会折叠。
+                            .nestedScroll(scrollBehavior.nestedScrollConnection)
                             .verticalScroll(cardScroll),
                     ) {
                         // 占位：让卡片初始位置在标题区下方（顶栏高度 + 两段留白）

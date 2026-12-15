@@ -774,17 +774,6 @@ fun NxbPageScaffold(
     actions: (@Composable RowScope.() -> Unit)? = null,
     /** 玻璃弹层槽位：画在采样层**外面**，否则弹层会把自己录进背景（自采样发白）。参数是页面采样源。 */
     overlay: (@Composable BoxScope.(Backdrop?) -> Unit)? = null,
-    /**
-     * 顶栏的折叠行程：内容向上滑多少算完全折叠。
-     *
-     * miuix 的折叠行程默认取自**大标题的实测高度**。本页的大标题是空的（应用名单独画在内容层），
-     * 行程只剩一行空文字那么短 ⇒ `collapsedFraction` 一滚就满，紧凑标题立刻出现、
-     * 顶栏渐进模糊带也来不及渐变（`bandProgress` 用的就是 `collapsedFraction`）。
-     *
-     * 这里显式指定行程，紧凑标题的出现时机与渐进模糊的渐变长度就都能按页面需要控制。
-     * 传 0 表示沿用 miuix 默认。
-     */
-    foldTravel: Dp = 0.dp,
     content: @Composable (Dp) -> Unit,
 ) {
     // 顶栏自己的采样源：只录内容层（不含顶栏自身，否则玻璃会把自己录进去成鬼影）
@@ -866,23 +855,6 @@ fun NxbPageScaffold(
                 navigationIcon = { navigationIcon?.invoke() },
                 actions = { actions?.invoke(this) },
             )
-            /**
-             * 折叠行程覆写。
-             *
-             * miuix 在大标题测量完成后把 `heightOffsetLimit` 写成大标题高度，
-             * 这里必须排在 [GlassTopAppBar] 之后才能覆盖它。
-             * 覆写后 `collapsedFraction` 的分母是我们给的值，紧凑标题的出现时机
-             * 和顶栏渐进模糊带的渐变长度都跟着变。
-             */
-            if (foldTravel > 0.dp) {
-                val limitPx = with(LocalDensity.current) { foldTravel.toPx() }
-                val appBarState = scrollBehavior.state
-                SideEffect {
-                    if (appBarState.heightOffsetLimit != -limitPx) {
-                        appBarState.heightOffsetLimit = -limitPx
-                    }
-                }
-            }
             // 弹层在 layerBackdrop 之外：采样的是页面内容，不是它自己
             overlay?.invoke(this, backdrop)
         }
