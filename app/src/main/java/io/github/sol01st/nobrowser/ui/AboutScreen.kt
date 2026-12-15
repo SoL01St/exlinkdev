@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sol01st.nobrowser.BuildConfig
 import io.github.sol01st.nobrowser.data.UpdateChecker
+import io.github.sol01st.nobrowser.data.UpdateNotifier
+import io.github.sol01st.nobrowser.data.UiPrefs
 import io.github.sol01st.nobrowser.ui.effect.BgEffectBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -41,6 +43,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurDefaults
@@ -53,7 +56,7 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-fun AboutScreen(onBack: () -> Unit) {
+fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -68,6 +71,8 @@ fun AboutScreen(onBack: () -> Unit) {
     }
     // 弹窗只在当次检查后弹，不持久化，避免每次进页面都弹
     var pendingUpdate by remember { mutableStateOf<UpdateChecker.Result.Newer?>(null) }
+    // 自动检查更新：默认关，打开时模块 App 启动后会自己查一次
+    var autoCheck by remember { mutableStateOf(UiPrefs.autoCheckUpdate(context)) }
 
     fun openUrl(url: String) {
         runCatching {
@@ -216,6 +221,41 @@ fun AboutScreen(onBack: () -> Unit) {
                             enabled = !checking,
                             endActions = { NxbArrow() },
                             onClick = { checkUpdate() },
+                        )
+                        GroupDivider(startIndent = 16.dp)
+                        BasicComponent(
+                            title = "自动检查更新",
+                            summary = if (autoCheck) {
+                                "启动时检查 GitHub 最新版本"
+                            } else {
+                                "启动时检查 GitHub 最新版本 • 已关闭"
+                            },
+                            endActions = {
+                                Switch(
+                                    checked = autoCheck,
+                                    onCheckedChange = { on ->
+                                        autoCheck = on
+                                        UiPrefs.setAutoCheckUpdate(context, on)
+                                        if (on) {
+                                            // 刚打开就查一次，省得等下次冷启动
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) { UpdateChecker.check() }
+                                                if (result is UpdateChecker.Result.Newer) {
+                                                    UpdateChecker.saveLatest(context, result.version)
+                                                    UpdateNotifier.notifyNewVersion(context, result.version)
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                            },
+                        )
+                        GroupDivider(startIndent = 16.dp)
+                        BasicComponent(
+                            title = "更新日志",
+                            summary = "查看历史版本的更新内容",
+                            endActions = { NxbArrow() },
+                            onClick = onOpenChangelog,
                         )
                         GroupDivider(startIndent = 16.dp)
                         BasicComponent(

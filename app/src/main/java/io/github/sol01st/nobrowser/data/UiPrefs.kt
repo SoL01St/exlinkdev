@@ -75,6 +75,26 @@ object UiPrefs {
             .commit()
     }
 
+    private const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
+
+    /**
+     * 自动检查更新：默认关。
+     *
+     * 关着的时候只有用户手动点「检查更新」才会联网查版本号；
+     * 开着之后模块 App 每次启动都会在后台查一次，发现新版本发一条通知。
+     * 只影响模块 App 自己，不参与 Xposed 侧的规则判定。
+     */
+    fun autoCheckUpdate(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUTO_CHECK_UPDATE, false)
+
+    fun setAutoCheckUpdate(context: Context, value: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_AUTO_CHECK_UPDATE, value)
+            .commit()
+    }
+
     private const val KEY_APPS_ORDER = "apps_order"
 
     /**

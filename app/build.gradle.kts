@@ -7,6 +7,14 @@ plugins {
     id("org.jetbrains.compose")
 }
 
+// 更新日志：应用内「更新日志」页读 assets/changelog.md。
+// 内容直接取仓库根目录的 CHANGELOG.md，构建时复制过去，避免两份内容各改各的。
+val syncChangelog by tasks.registering(Copy::class) {
+    from(rootProject.file("CHANGELOG.md"))
+    into(layout.projectDirectory.dir("src/main/assets"))
+    rename { "changelog.md" }
+}
+
 android {
     namespace = "io.github.sol01st.nobrowser"
     compileSdk = 37
@@ -89,6 +97,11 @@ android {
         abortOnError = false
         checkReleaseBuilds = false
     }
+}
+
+// 打包前先把更新日志同步进 assets
+tasks.matching { it.name.startsWith("merge") && it.name.contains("Assets") }.configureEach {
+    dependsOn(syncChangelog)
 }
 
 kotlin {

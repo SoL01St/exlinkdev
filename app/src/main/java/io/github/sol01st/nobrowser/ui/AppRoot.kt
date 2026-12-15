@@ -100,6 +100,7 @@ private fun Route.saveKey(): String = when (this) {
     Route.Add -> "add"
     Route.About -> "about"
     Route.AboutApp -> "aboutApp"
+    Route.Changelog -> "changelog"
     Route.Logs -> "logs"
     Route.Backup -> "backup"
     Route.BackupRecords -> "backupRecords"
@@ -126,6 +127,9 @@ sealed interface Route {
     data object About : Route
     /** 关于应用：三条使用说明，从首页入口进入。 */
     data object AboutApp : Route
+
+    /** 更新日志：查看历史版本的更新内容。 */
+    data object Changelog : Route
 
     data class Edit(val pkg: String) : Route
 
@@ -643,7 +647,11 @@ fun AppRoot() {
                         onBack = { route = Route.CopyBlocklist },
                     )
 
-                    is Route.About -> AboutScreen(onBack = { route = Route.Root })
+                    is Route.About -> AboutScreen(
+                        onBack = { route = Route.Root },
+                        onOpenChangelog = { route = Route.Changelog },
+                    )
+                    is Route.Changelog -> ChangelogScreen(onBack = { route = Route.About })
                     is Route.AboutApp -> AboutAppScreen(onBack = { route = Route.Root })
 
                     is Route.Backup -> BackupScreen(

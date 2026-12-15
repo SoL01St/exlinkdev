@@ -8,6 +8,9 @@ import android.content.IntentFilter
 import io.github.sol01st.nobrowser.data.InstalledApps
 import io.github.sol01st.nobrowser.data.RuleStore
 import io.github.sol01st.nobrowser.data.ScopeManager
+import io.github.sol01st.nobrowser.data.UiPrefs
+import io.github.sol01st.nobrowser.data.UpdateChecker
+import io.github.sol01st.nobrowser.data.UpdateNotifier
 import io.github.sol01st.nobrowser.data.XposedConnection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +27,23 @@ class App : Application() {
         // 之后作用域读写与配置下发都会退回需要 root 的老通道。
         XposedConnection.init()
         registerPackageWatcher()
+        autoCheckUpdate()
+    }
+
+    /**
+     * 自动检查更新：开关打开时，模块 App 启动后在后台查一次版本号。
+     *
+     * 只查「远端版本号 > 本机版本号」，不发请求到别的接口；命中新版本才发一条通知。
+     * 关着的时候（默认）这里什么都不做，只有用户手动点「检查更新」才会联网。
+     */
+    private fun autoCheckUpdate() {
+        if (!UiPrefs.autoCheckUpdate(this)) return
+        ioScope.launch {
+            when (val result = UpdateChecker.check()) {
+                is UpdateChecker.Result.Newer -> UpdateNotifier.notifyNewVersion(this@App, result.version)
+                else -> Unit
+            }
+        }
     }
 
     /**
