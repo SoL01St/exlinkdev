@@ -78,15 +78,22 @@ object UiPrefs {
     private const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
 
     /**
-     * 自动检查更新：默认关。
+     * 自动检查更新：默认开。
      *
      * 关着的时候只有用户手动点「检查更新」才会联网查版本号；
-     * 开着之后模块 App 每次启动都会在后台查一次，发现新版本发一条通知。
+     * 开着之后模块 App 每次启动都会在后台查一次，发现新版本时：
+     *   - 首页顶部出现提示卡（主要手段，系统通知可能被用户关掉）
+     *   - 同时发一条通知作为补充
+     *
      * 只影响模块 App 自己，不参与 Xposed 侧的规则判定。
+     *
+     * 注意：改这里的默认值**不会**改写已经存进 prefs 的旧值 ——
+     * 装过老版本的用户本地存着 false 还是 false。想让所有人统一变成开，
+     * 得单独做一次「老版本迁移」。
      */
     fun autoCheckUpdate(context: Context): Boolean =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            .getBoolean(KEY_AUTO_CHECK_UPDATE, false)
+            .getBoolean(KEY_AUTO_CHECK_UPDATE, true)
 
     fun setAutoCheckUpdate(context: Context, value: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)

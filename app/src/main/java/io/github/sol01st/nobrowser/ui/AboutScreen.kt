@@ -83,7 +83,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
     }
     // 弹窗只在当次检查后弹，不持久化，避免每次进页面都弹
     var pendingUpdate by remember { mutableStateOf<UpdateChecker.Result.Newer?>(null) }
-    // 自动检查更新：默认关，打开时模块 App 启动后会自己查一次
+    // 自动检查更新：默认开，模块 App 启动后会自己查一次
     var autoCheck by remember { mutableStateOf(UiPrefs.autoCheckUpdate(context)) }
 
     fun openUrl(url: String) {
@@ -365,7 +365,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                                 GroupDivider(startIndent = 16.dp)
                                 BasicComponent(
                                     title = "自动检查更新",
-                                    summary = "启动时检查 GitHub 最新版本",
+                                    summary = "启动时检查，有新版本在首页提示",
                                     endActions = {
                                         Switch(
                                             checked = autoCheck,
