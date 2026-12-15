@@ -2,7 +2,7 @@
 
 # 不用内置浏览器打开
 
-**ExLink · NoBrowser** — 点开链接，由你决定去哪
+**ExLink** — 点开链接，由你决定去哪
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white)](https://developer.android.com)
 [![LSPosed](https://img.shields.io/badge/LSPosed-API%20102-7c5cff)](https://github.com/libxposed/api)
