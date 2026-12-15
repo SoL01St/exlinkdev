@@ -175,7 +175,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 132.dp),
+                            .padding(top = 80.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         AppText(
@@ -205,7 +205,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                 }
 
                 // 留白把磨砂卡片推到中部偏下（可继续上滑到顶）
-                item { Spacer(Modifier.height(150.dp)) }
+                item { Spacer(Modifier.height(110.dp)) }
 
                 // 底部：透明磨砂分区，无分区标题
                 item {
@@ -225,11 +225,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                         GroupDivider(startIndent = 16.dp)
                         BasicComponent(
                             title = "自动检查更新",
-                            summary = if (autoCheck) {
-                                "启动时检查 GitHub 最新版本"
-                            } else {
-                                "启动时检查 GitHub 最新版本 • 已关闭"
-                            },
+                            summary = "启动时检查 GitHub 最新版本",
                             endActions = {
                                 Switch(
                                     checked = autoCheck,
