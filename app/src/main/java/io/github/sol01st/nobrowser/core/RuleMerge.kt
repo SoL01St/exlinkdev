@@ -25,11 +25,30 @@ object RuleMerge {
         val total: Int get() = added + updated
     }
 
-    /** 直达规则的业务键：同一个应用 + 同一种匹配方式 + 同一段匹配内容 = 同一条规则。 */
-    fun dispatchKey(rule: DispatchRule): String =
+    /**
+     * 导入判重键：同一个应用 + 匹配内容 + 目标动作 = 同一条规则。
+     *
+     * 必须含 action/scheme/template/activity，否则「喜马拉雅」（track_id 深链）与
+     * 「喜马拉雅·专辑」（album_id 深链）这种同域名同匹配、不同目标的规则会被判成
+     * 一条，导入时丢掉其中一条（云表 65 条实际只进 63 条）。
+     *
+     * 不能含 name：导入重名会补圈号（喜马拉雅①），name 一变 key 就变，
+     * 下次导入同一份规则又会被当成新规则，反复累积重复项。
+     */
+    fun mergeKey(rule: DispatchRule): String =
         rule.target.trim().lowercase() + "|" +
             rule.matchMode + "|" +
-            normalizeMatch(rule.match)
+            normalizeMatch(rule.match) + "|" +
+            rule.action + "|" +
+            rule.scheme + "|" +
+            rule.template + "|" +
+            rule.activity
+
+    /**
+     * 显示用业务键（新增徽标、恢复提示等）：与 [mergeKey] 同一套字段，
+     * 既不含 name（补圈号不算新规则），也不会把同域名不同目标的规则算成一条。
+     */
+    fun dispatchKey(rule: DispatchRule): String = mergeKey(rule)
 
     private fun normalizeMatch(match: String): String =
         match.replace(Regex("[\\r\\n]+"), " ").trim().replace(Regex("\\s+"), " ").lowercase()
