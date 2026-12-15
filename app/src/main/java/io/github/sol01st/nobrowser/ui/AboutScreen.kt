@@ -30,6 +30,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.BlendMode as ComposeBlendMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -159,31 +162,42 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
     var cardHeightPx by remember { mutableIntStateOf(0) }
     val titleHeight = with(density) { titleHeightPx.toDp() }
     val cardScroll = rememberScrollState()
-    // 滚动进度：卡片从初始位置走到顶的总距离。
-    // derivedStateOf 只通知读它的图层 / 标题透明度，不会每帧重组整页。
-    val progress = remember(density) {
+    /**
+     * 折叠行程：内容上滑多少算完全折叠。
+     *
+     * 顶栏的大标题是空的（应用名单独画在内容层），miuix 默认的行程只有一行空文字那么短，
+     * 紧凑标题会立刻出现、渐进模糊带也来不及渐变。这里给一个固定行程，
+     * 并让**顶栏折叠进度与标题淡出进度用同一个分母**，两者严格对应：
+     *   · 顶栏折叠进度 = 卡片已滚距离 / foldTravel
+     *   · 应用名淡出   = 同一个进度，0.05 → 0.20 淡完
+     *   · 紧凑标题     = miuix 的 collapsedFraction * 3 >= 1，即进度到 1/3 才出现
+     * 1/3 在 0.20 之后，所以紧凑标题出现时应用名已经淡出了。
+     */
+    val foldTravel = 280.dp
+    // 滚动进度：与顶栏折叠同一个分母。
+    // derivedStateOf 只通知读它的图层，不会每帧重组整页。
+    val progress = remember(density, foldTravel) {
         derivedStateOf {
-            val fade = topGap + with(density) { titleHeightPx.toDp() } + bottomGap
-            val px = with(density) { fade.toPx() }
+            val px = with(density) { foldTravel.toPx() }
             if (px <= 0f) 0f else (cardScroll.value / px).coerceIn(0f, 1f)
         }
     }
 
     // 对标 KSU：展开态大标题为空（只有返回箭头），上滑折叠后顶栏显示紧凑标题「版本信息」
     val scrollBehavior = MiuixScrollBehavior()
+    /**
+     * 顶栏折叠进度**跟着卡片滚动走**，而不是各走各的。
+     *
+     * miuix 默认的嵌套滚动连接会先吃掉上滑量去折叠顶栏，卡片反而不动 ——
+     * 那紧凑标题会在应用名还看得见的时候就出现。这里改成：
+     * 卡片先滚，顶栏的 `heightOffset` 按卡片已滚距离等比推进，
+     * 于是「应用名淡出 → 紧凑标题出现 → 渐进模糊带渐变」是同一个进度的三个阶段。
+     */
     NxbPageScaffold(
         title = "版本信息",
         largeTitle = "",
         scrollBehavior = scrollBehavior,
-        /**
-         * 顶栏紧凑标题的显示时机。
-         *
-         * miuix 里紧凑标题由 `collapsedFraction * 3 >= 1` 触发，而折叠行程取自**大标题高度**；
-         * 本页大标题为空，行程几乎为 0，于是紧凑标题一进页面就亮出来（用户反馈：出现太早）。
-         * 这里改用自己的进度：应用名完全淡出（progress 到 0.35）之后，紧凑标题才淡入。
-         * titleAlpha 在绘制阶段读取，滚动时不会触发重组。
-         */
-        titleAlpha = { ((progress.value - 0.35f) / 0.10f).coerceIn(0f, 1f) },
+        foldTravel = foldTravel,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
                 Icon(Icons.Default.ArrowBack, contentDescription = "返回")
@@ -196,13 +210,12 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
             bgModifier = if (shaderSupported) Modifier.layerBackdrop(logoBackdrop) else Modifier,
             isFullSize = true,
         ) {
-            // 底部留白：让滚动区刚好能滚到「卡片顶 = 视口顶」。
-            // 留白 = 视口高 - 卡片高，于是 maxScroll = 占位高度，
-            // 滚到底时卡片正好停在顶栏（折叠标题）下方，不会再往上。
+            // 底部留白：让卡片能滑到**顶栏下沿**就停住（不越过折叠标题）。
+            // 留白 = 视口高 - 卡片高 - 顶栏高，于是 maxScroll = 标题区总高，
+            // 滚到底时卡片顶正好压在顶栏下面，顶栏的渐进模糊带能采到它的顶部。
             val bottomFill = with(density) {
-                (viewportPx - cardHeightPx).coerceAtLeast(0).toFloat().toDp()
+                (viewportPx - cardHeightPx - barHeight.toPx()).coerceAtLeast(0f).toDp()
             }
-
             Box(Modifier.fillMaxSize()) {
                 // 固定标题区：位置不动，只按进度渐隐缩小
                 Column(
@@ -250,23 +263,42 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                     )
                 }
 
-                // 卡片区：独立滚动，滚到底就停在顶栏下方
+                // 卡片区：整屏滚动。内容从顶栏底下穿过，顶栏的渐进模糊才有东西可采。
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = barHeight)
                         .onSizeChanged { viewportPx = it.height },
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            // 连接器必须包在滚动容器**外面**：verticalScroll 会吃掉滚动增量，
-                            // 放在内侧的话顶栏收不到任何滚动量，永远不会折叠。
-                            .nestedScroll(scrollBehavior.nestedScrollConnection)
+                            // 顶栏折叠进度跟卡片滚动走：卡片先滚，顶栏的 heightOffset
+                            // 再按已滚距离等比推进。这里用自定义连接器而不是 miuix 的
+                            // —— 默认连接器会先吃掉上滑量去折叠顶栏，卡片反而不动。
+                            .nestedScroll(
+                                remember(cardScroll, scrollBehavior) {
+                                    object : NestedScrollConnection {
+                                        override fun onPostScroll(
+                                            consumed: Offset,
+                                            available: Offset,
+                                            source: NestedScrollSource,
+                                        ): Offset {
+                                            val state = scrollBehavior.state
+                                            val limit = state.heightOffsetLimit
+                                            if (limit == 0f) return Offset.Zero
+                                            // 卡片已滚的距离 → 顶栏折叠量
+                                            val ratio = (cardScroll.value / -limit).coerceIn(0f, 1f)
+                                            val old = state.heightOffset
+                                            state.heightOffset = limit * ratio
+                                            return Offset(0f, state.heightOffset - old)
+                                        }
+                                    }
+                                },
+                            )
                             .verticalScroll(cardScroll),
                     ) {
-                        // 占位：让卡片初始位置在标题区下方
-                        Spacer(Modifier.height(topGap + titleHeight + bottomGap))
+                        // 占位：让卡片初始位置在标题区下方（顶栏高度 + 两段留白）
+                        Spacer(Modifier.height(barHeight + topGap + titleHeight + bottomGap))
                         Box(Modifier.onSizeChanged { cardHeightPx = it.height }) {
                             GlassCard(
                                 modifier = Modifier
