@@ -132,6 +132,21 @@
             </intent-filter>
         </receiver>
 
+        <!-- 包装卸联动：静态注册，进程被回收时系统也能拉起来处理。
+             PACKAGE_ADDED/REMOVED/REPLACED 在 Android 8+ 隐式广播白名单里；
+             exported=false 仍能收系统广播、但挡得住第三方伪造。
+             data scheme=package 必须带，否则收不到这三个广播。 -->
+        <receiver
+            android:name=".PackageChangeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_ADDED" />
+                <action android:name="android.intent.action.PACKAGE_REMOVED" />
+                <action android:name="android.intent.action.PACKAGE_REPLACED" />
+                <data android:scheme="package" />
+            </intent-filter>
+        </receiver>
+
 
         <meta-data
             android:name="xposedmodule"
