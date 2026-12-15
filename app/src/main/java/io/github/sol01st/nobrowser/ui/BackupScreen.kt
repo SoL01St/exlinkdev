@@ -474,90 +474,90 @@ fun BackupScreen(
     // 退场期间 pendingFull 已被置空，用 rememberLastNonNull 留住最后一份快照
     val fullSnap = rememberLastNonNull(pendingFull)
     RestoreDialog(
-            show = fullSnap != null,
-            title = "恢复完整配置",
-            detail = fullSnap?.let { "备份时间 ${timeFull(it.time)} · 共 ${it.entryCount} 项" } ?: "",
-            entryCount = fullSnap?.entryCount ?: 0,
-            onDismiss = { pendingFull = null },
-            onConfirm = { groups ->
-                val snap = fullSnap ?: return@RestoreDialog
-                pendingFull = null
-                // 分组/整包恢复在合并处不逐条报结果，用恢复前后的 key 差集算出新增了哪几条
-                val before = store.loadDispatch()
-                val parsed = runCatching {
-                    SnapshotApply.applyFull(context, store, snap, groups)
-                }.getOrNull()
-                if (parsed == null) {
-                    toast("恢复失败")
-                } else {
-                    onRestore(parsed)
-                    reloadStates()
-                    val added = RuleMerge.addedBetween(before, store.loadDispatch())
-                    store.markImported(added)
-                    lastResult = "已恢复：${
-                        if (groups.containsAll(RestoreGroup.ALL)) {
-                            "全部配置"
-                        } else {
-                            groups.joinToString("、") { it.label }
-                        }
-                    }" + if (added.isEmpty()) "" else " · 新增 ${added.size} 条"
-                    toast(
-                        if (added.isEmpty()) {
-                            "已恢复，界面设置重开应用后生效"
-                        } else {
-                            "已恢复，" + RuleMerge.hintOf(added)
-                        },
-                    )
-                }
-            },
-        )
-
-    SimpleDialog(
-            show = confirmClearCloud,
-            title = "移除云端配置",
-            text = "会清掉 WebDAV 地址、账号、密码和「创建后自动上云」开关。\n\n" +
-                "云端目录里已有的备份文件不会被删除，下次重新填好连接还能继续用。",
-            confirmText = "移除",
-            cancelText = "取消",
-            onDismiss = { confirmClearCloud = false },
-            onConfirm = {
-                confirmClearCloud = false
-                CloudBackupPrefs.clear(context)
-                dav = DavConfig()
-                autoUpload = false
-                testResult = ""
-                lastResult = "已移除云端配置"
-                toast("已移除")
-            },
-        )
-
-    val appsParsed = rememberLastNonNull(pendingApps)
-    SimpleDialog(
-            show = appsParsed != null,
-            title = "导入规则",
-            text = "文件里有 ${appsParsed?.size ?: 0} 个应用规则、${pendingDispatch.size} 条规则；" +
-                "应用规则按包名合并；规则只新增不覆盖，重名自动补 ①②③。",
-            confirmText = "导入",
-            onDismiss = {
-                pendingApps = null
-                pendingDispatch = emptyList()
-            },
-            onConfirm = {
-                val parsed = appsParsed ?: return@SimpleDialog
-                pendingApps = null
-                val before = store.loadDispatch()
-                val applied = SnapshotApply.applyRules(store, parsed, pendingDispatch)
-                pendingDispatch = emptyList()
-                onRestore(applied.apps)
+        show = fullSnap != null,
+        title = "恢复完整配置",
+        detail = fullSnap?.let { "备份时间 ${timeFull(it.time)} · 共 ${it.entryCount} 项" } ?: "",
+        entryCount = fullSnap?.entryCount ?: 0,
+        onDismiss = { pendingFull = null },
+        onConfirm = { groups ->
+            val snap = fullSnap ?: return@RestoreDialog
+            pendingFull = null
+            // 分组/整包恢复在合并处不逐条报结果，用恢复前后的 key 差集算出新增了哪几条
+            val before = store.loadDispatch()
+            val parsed = runCatching {
+                SnapshotApply.applyFull(context, store, snap, groups)
+            }.getOrNull()
+            if (parsed == null) {
+                toast("恢复失败")
+            } else {
+                onRestore(parsed)
                 reloadStates()
                 val added = RuleMerge.addedBetween(before, store.loadDispatch())
                 store.markImported(added)
+                lastResult = "已恢复：${
+                    if (groups.containsAll(RestoreGroup.ALL)) {
+                        "全部配置"
+                    } else {
+                        groups.joinToString("、") { it.label }
+                    }
+                }" + if (added.isEmpty()) "" else " · 新增 ${added.size} 条"
                 toast(
-                    "新增 ${applied.appAdded} 个应用、" +
-                        RuleMerge.hintOf(added, applied.ruleSkipped),
+                    if (added.isEmpty()) {
+                        "已恢复，界面设置重开应用后生效"
+                    } else {
+                        "已恢复，" + RuleMerge.hintOf(added)
+                    },
                 )
-            },
-        )
+            }
+        },
+    )
+
+    SimpleDialog(
+        show = confirmClearCloud,
+        title = "移除云端配置",
+        text = "会清掉 WebDAV 地址、账号、密码和「创建后自动上云」开关。\n\n" +
+            "云端目录里已有的备份文件不会被删除，下次重新填好连接还能继续用。",
+        confirmText = "移除",
+        cancelText = "取消",
+        onDismiss = { confirmClearCloud = false },
+        onConfirm = {
+            confirmClearCloud = false
+            CloudBackupPrefs.clear(context)
+            dav = DavConfig()
+            autoUpload = false
+            testResult = ""
+            lastResult = "已移除云端配置"
+            toast("已移除")
+        },
+    )
+
+    val appsParsed = rememberLastNonNull(pendingApps)
+    SimpleDialog(
+        show = appsParsed != null,
+        title = "导入规则",
+        text = "文件里有 ${appsParsed?.size ?: 0} 个应用规则、${pendingDispatch.size} 条规则；" +
+            "应用规则按包名合并；规则只新增不覆盖，重名自动补 ①②③。",
+        confirmText = "导入",
+        onDismiss = {
+            pendingApps = null
+            pendingDispatch = emptyList()
+        },
+        onConfirm = {
+            val parsed = appsParsed ?: return@SimpleDialog
+            pendingApps = null
+            val before = store.loadDispatch()
+            val applied = SnapshotApply.applyRules(store, parsed, pendingDispatch)
+            pendingDispatch = emptyList()
+            onRestore(applied.apps)
+            reloadStates()
+            val added = RuleMerge.addedBetween(before, store.loadDispatch())
+            store.markImported(added)
+            toast(
+                "新增 ${applied.appAdded} 个应用、" +
+                    RuleMerge.hintOf(added, applied.ruleSkipped),
+            )
+        },
+    )
     }
 
 /** WebDAV 连接设置：一个对话框四行输入，密码掩码可切换。 */

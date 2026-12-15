@@ -356,63 +356,63 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
     )
     val editHost = rememberLastNonNull(editingHost)
     InputDialog(
-            show = editHost != null,
-            title = "编辑白名单域名",
-            placeholder = "qq.com 或 =mail.qq.com",
-            initial = editHost ?: "",
-            onDismiss = { editingHost = null },
-            onConfirm = { value ->
-                val host = editHost
-                if (host != null) {
-                    commit(
-                        whiteNew = white.map { if (it == host) value else it },
-                        whiteDisabledNew = if (host in whiteDisabled) (whiteDisabled - host) + value else whiteDisabled,
-                    )
-                }
-                editingHost = null
-            },
-        )
+        show = editHost != null,
+        title = "编辑白名单域名",
+        placeholder = "qq.com 或 =mail.qq.com",
+        initial = editHost ?: "",
+        onDismiss = { editingHost = null },
+        onConfirm = { value ->
+            val host = editHost
+            if (host != null) {
+                commit(
+                    whiteNew = white.map { if (it == host) value else it },
+                    whiteDisabledNew = if (host in whiteDisabled) (whiteDisabled - host) + value else whiteDisabled,
+                )
+            }
+            editingHost = null
+        },
+    )
     SimpleDialog(
-            show = showResetConfirm,
-            title = "重置规则",
-            text = "将把「${app.appName}」的规则与白名单恢复为内置模板，当前自定义内容会被覆盖。",
-            confirmText = "重置",
-            onDismiss = { showResetConfirm = false },
-            onConfirm = {
-                showResetConfirm = false
-                val tpl = store.templateFor(app.packageName)
-                if (tpl == null) {
-                    HintState.show("该应用没有内置模板")
-                } else {
-                    commit(
-                        rulesNew = tpl.rules.toList(),
-                        whiteNew = tpl.whiteUrls.toList(),
-                        whiteDisabledNew = emptySet(),
-                    )
-                }
-            },
-        )
+        show = showResetConfirm,
+        title = "重置规则",
+        text = "将把「${app.appName}」的规则与白名单恢复为内置模板，当前自定义内容会被覆盖。",
+        confirmText = "重置",
+        onDismiss = { showResetConfirm = false },
+        onConfirm = {
+            showResetConfirm = false
+            val tpl = store.templateFor(app.packageName)
+            if (tpl == null) {
+                HintState.show("该应用没有内置模板")
+            } else {
+                commit(
+                    rulesNew = tpl.rules.toList(),
+                    whiteNew = tpl.whiteUrls.toList(),
+                    whiteDisabledNew = emptySet(),
+                )
+            }
+        },
+    )
     SimpleDialog(
-            show = showTip,
-            title = "规则说明",
-            text = "匹配对象\n" +
-                "· 入口：只有这些页面发起的链接参与判定。未登记的入口" +
-                "（扫码、钱包、服务栏、小程序）一律放行。\n" +
-                "· 目标：按 Intent 指向的 Activity 匹配。有入口规则时，" +
-                "目标规则作为附加限制，需同时命中。\n" +
-                "支持 * 和 ? 通配，不区分大小写。\n\n" +
-                "取值方式\n" +
-                "· ExDat：只读取 Intent.data\n" +
-                "· ExAuto：优先 Intent.data；取不到时在网页容器里嗅探\n" +
-                "· 其它：按对应 key 读取 extras 或 Bundle，取不到再退回 Intent.data\n\n" +
-                "白名单\n" +
-                "· 写 qq.com：自身与子域都放行（wx.qq.com 也算命中）\n" +
-                "· 写 =mail.qq.com：只放行这个域名本身，不含子域\n" +
-                "· 钉钉、贴吧、QQ 邮箱会把外链包在自家域名下，此类域名勿用后缀匹配\n\n" +
-                "单条开关\n" +
-                "规则与白名单右侧均有独立开关，关闭后立即不参与匹配。",
-            onDismiss = { showTip = false },
-        )
+        show = showTip,
+        title = "规则说明",
+        text = "匹配对象\n" +
+            "· 入口：只有这些页面发起的链接参与判定。未登记的入口" +
+            "（扫码、钱包、服务栏、小程序）一律放行。\n" +
+            "· 目标：按 Intent 指向的 Activity 匹配。有入口规则时，" +
+            "目标规则作为附加限制，需同时命中。\n" +
+            "支持 * 和 ? 通配，不区分大小写。\n\n" +
+            "取值方式\n" +
+            "· ExDat：只读取 Intent.data\n" +
+            "· ExAuto：优先 Intent.data；取不到时在网页容器里嗅探\n" +
+            "· 其它：按对应 key 读取 extras 或 Bundle，取不到再退回 Intent.data\n\n" +
+            "白名单\n" +
+            "· 写 qq.com：自身与子域都放行（wx.qq.com 也算命中）\n" +
+            "· 写 =mail.qq.com：只放行这个域名本身，不含子域\n" +
+            "· 钉钉、贴吧、QQ 邮箱会把外链包在自家域名下，此类域名勿用后缀匹配\n\n" +
+            "单条开关\n" +
+            "规则与白名单右侧均有独立开关，关闭后立即不参与匹配。",
+        onDismiss = { showTip = false },
+    )
 
     DeleteConfirmDialogs(
         pendingRule = pendingDeleteRule,
@@ -444,24 +444,24 @@ private fun DeleteConfirmDialogs(
     // 退场期间 pending 已被置空，用 rememberLastNonNull 留住最后一份
     val rule = rememberLastNonNull(pendingRule)
     SimpleDialog(
-            show = rule != null,
-            title = "删除规则",
-            text = rule?.let {
-                "确定删除这条规则？\n\n${it.activityName}\n取值方式：${describeKey(it.extrasKey)}"
-            } ?: "",
-            confirmText = "删除",
-            onDismiss = onDismissRule,
-            onConfirm = onConfirmRule,
-        )
+        show = rule != null,
+        title = "删除规则",
+        text = rule?.let {
+            "确定删除这条规则？\n\n${it.activityName}\n取值方式：${describeKey(it.extrasKey)}"
+        } ?: "",
+        confirmText = "删除",
+        onDismiss = onDismissRule,
+        onConfirm = onConfirmRule,
+    )
     val host = rememberLastNonNull(pendingHost)
     SimpleDialog(
-            show = host != null,
-            title = "删除白名单",
-            text = host?.let { "确定删除白名单域名「$it」？" } ?: "",
-            confirmText = "删除",
-            onDismiss = onDismissHost,
-            onConfirm = onConfirmHost,
-        )
+        show = host != null,
+        title = "删除白名单",
+        text = host?.let { "确定删除白名单域名「$it」？" } ?: "",
+        confirmText = "删除",
+        onDismiss = onDismissHost,
+        onConfirm = onConfirmHost,
+    )
 }
 
 private fun describeKey(key: String): String = when (key) {

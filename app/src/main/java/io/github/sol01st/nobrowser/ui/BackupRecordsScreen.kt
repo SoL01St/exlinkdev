@@ -481,29 +481,29 @@ fun BackupRecordsScreen(
 
     val appsParsed = rememberLastNonNull(pendingApps)
     SimpleDialog(
-            show = appsParsed != null,
-            title = "导入规则",
-            text = "文件里有 ${appsParsed?.size ?: 0} 个应用规则、${pendingDispatch.size} 条直达规则；" +
-                "应用规则按包名合并；直达规则只新增不覆盖，重名的自动补 ①②③。",
-            confirmText = "导入",
-            onDismiss = {
-                pendingApps = null
-                pendingDispatch = emptyList()
-            },
-            onConfirm = {
-                val parsed = appsParsed ?: return@SimpleDialog
-                pendingApps = null
-                val before = store.loadDispatch()
-                val applied = SnapshotApply.applyRules(store, parsed, pendingDispatch)
-                pendingDispatch = emptyList()
-                onApplied(applied.apps)
-                val added = RuleMerge.addedBetween(before, store.loadDispatch())
-                store.markImported(added)
-                lastResult = "新增 ${applied.appAdded} 个应用、${applied.ruleAdded} 条直达规则，" +
-                    "跳过 ${applied.ruleSkipped} 条已存在"
-                toast("导入完成，" + RuleMerge.hintOf(added, applied.ruleSkipped))
-            },
-        )
+        show = appsParsed != null,
+        title = "导入规则",
+        text = "文件里有 ${appsParsed?.size ?: 0} 个应用规则、${pendingDispatch.size} 条直达规则；" +
+            "应用规则按包名合并；直达规则只新增不覆盖，重名的自动补 ①②③。",
+        confirmText = "导入",
+        onDismiss = {
+            pendingApps = null
+            pendingDispatch = emptyList()
+        },
+        onConfirm = {
+            val parsed = appsParsed ?: return@SimpleDialog
+            pendingApps = null
+            val before = store.loadDispatch()
+            val applied = SnapshotApply.applyRules(store, parsed, pendingDispatch)
+            pendingDispatch = emptyList()
+            onApplied(applied.apps)
+            val added = RuleMerge.addedBetween(before, store.loadDispatch())
+            store.markImported(added)
+            lastResult = "新增 ${applied.appAdded} 个应用、${applied.ruleAdded} 条直达规则，" +
+                "跳过 ${applied.ruleSkipped} 条已存在"
+            toast("导入完成，" + RuleMerge.hintOf(added, applied.ruleSkipped))
+        },
+    )
 
     // 退场期间 pendingDelete 已被置空，用 rememberLastNonNull 留住最后一份
     val delTarget = rememberLastNonNull(pendingDelete)
@@ -514,44 +514,44 @@ fun BackupRecordsScreen(
         }
     } ?: ""
     SimpleDialog(
-            show = delTarget != null,
-            title = "删除备份",
-            text = "确定删除 $delLabel？删除后无法恢复。",
-            confirmText = "删除",
-            cancelText = "取消",
-            onDismiss = { pendingDelete = null },
-            onConfirm = {
-                val target = delTarget ?: return@SimpleDialog
-                pendingDelete = null
-                when (target) {
-                    is RecordTarget.Local -> {
-                        val ok = store.deleteBackup(target.file)
-                        localFiles = store.backups()
-                        lastResult = if (ok) "已删除本地备份" else "删除失败"
-                        toast(if (ok) "已删除" else "删除失败")
-                    }
-                    is RecordTarget.Cloud -> {
-                        loading = true
-                        scope.launch {
-                            val r = withContext(Dispatchers.IO) {
-                                runCatching { WebDavClient.delete(dav, target.file.name) }
-                            }
-                            loading = false
-                            r.onSuccess {
-                                lastResult = "已删除云端备份"
-                                toast("已删除")
-                                loadCloud()
-                            }.onFailure {
-                                val msg = it.message?.takeIf { m -> m.isNotBlank() }
-                                    ?: it.javaClass.simpleName
-                                lastResult = "删除失败：$msg"
-                                toast("删除失败：$msg")
-                            }
+        show = delTarget != null,
+        title = "删除备份",
+        text = "确定删除 $delLabel？删除后无法恢复。",
+        confirmText = "删除",
+        cancelText = "取消",
+        onDismiss = { pendingDelete = null },
+        onConfirm = {
+            val target = delTarget ?: return@SimpleDialog
+            pendingDelete = null
+            when (target) {
+                is RecordTarget.Local -> {
+                    val ok = store.deleteBackup(target.file)
+                    localFiles = store.backups()
+                    lastResult = if (ok) "已删除本地备份" else "删除失败"
+                    toast(if (ok) "已删除" else "删除失败")
+                }
+                is RecordTarget.Cloud -> {
+                    loading = true
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) {
+                            runCatching { WebDavClient.delete(dav, target.file.name) }
+                        }
+                        loading = false
+                        r.onSuccess {
+                            lastResult = "已删除云端备份"
+                            toast("已删除")
+                            loadCloud()
+                        }.onFailure {
+                            val msg = it.message?.takeIf { m -> m.isNotBlank() }
+                                ?: it.javaClass.simpleName
+                            lastResult = "删除失败：$msg"
+                            toast("删除失败：$msg")
                         }
                     }
                 }
-            },
-        )
+            }
+        },
+    )
 }
 
 /** 本地 / 云端切换：统一走 NxbSegmented，和对话框里的分段控件同一套观感。 */
