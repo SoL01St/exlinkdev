@@ -118,6 +118,11 @@ private fun Route.depth(): Int = when (this) {
     Route.Root -> 0
     // 黑名单里的「添加应用」是三级页，从黑名单页进入也要算前进
     Route.CopyBlockPicker -> 2
+    // 更新日志在「版本信息」下面，是它的下一层，从版本信息进入算前进
+    Route.Changelog -> 2
+    // 快照记录、导出规则同样是「备份与恢复」下面的下一层
+    Route.BackupRecords -> 2
+    Route.ExportRules -> 2
     else -> 1
 }
 
