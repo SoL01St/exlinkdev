@@ -1,6 +1,8 @@
 package io.github.sol01st.nobrowser.ui
 
 import androidx.activity.compose.BackHandler
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,6 +13,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
@@ -23,8 +26,19 @@ import top.yukonga.miuix.kmp.glass.GlassIconButton
 @Composable
 fun AboutAppScreen(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
     val listState = rememberLazyListState()
     val scrollBehavior = MiuixScrollBehavior(state = rememberTopAppBarState())
+
+    /** 打开外部链接：交给系统浏览器，失败就静默跳过。 */
+    fun openUrl(url: String) {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
     NxbPageScaffold(
         title = "关于应用",
         largeTitle = "关于应用",
@@ -103,12 +117,20 @@ fun AboutAppScreen(onBack: () -> Unit) {
                     GroupDivider()
                     BasicComponent(
                         title = "规则来源",
-                        summary = "内置规则取自公开仓库，CC0 许可",
+                        summary = "跳转到 ExLink 规则仓库 · 规则数据 CC0 许可",
+                        endActions = { NxbArrow() },
+                        onClick = {
+                            openUrl("https://github.com/SoL01St/exlink-rules")
+                        },
                     )
                     GroupDivider()
                     BasicComponent(
                         title = "开源许可",
-                        summary = "MIT，源码公开可审计",
+                        summary = "ExLink 本体采用 MIT 许可",
+                        endActions = { NxbArrow() },
+                        onClick = {
+                            openUrl("https://github.com/SoL01St/exlinkdev/blob/main/LICENSE")
+                        },
                     )
                 }
             }
