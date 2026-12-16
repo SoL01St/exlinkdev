@@ -12,18 +12,41 @@ import io.github.sol01st.nobrowser.data.LangPrefs
  * - 非 Compose 代码（通知、服务）读的是同一个字段，也能拿到最新值。
  */
 object LangState {
+    /**
+     * 实际生效的语言：一定是 ZH 或 EN。
+     *
+     * 「跟随系统」在这一层就被解析掉了 —— 翻译表里只有中英两套，
+     * 拿 SYSTEM 去查表只会查不到。
+     */
     var lang by mutableStateOf(AppLang.ZH)
+
+    /** 用户选的那一档，可能是 SYSTEM。设置页显示的是它。 */
+    var pref by mutableStateOf(AppLang.SYSTEM)
 
     val isEn: Boolean get() = lang == AppLang.EN
 
     /**
-     * 非 Compose 进程（气泡服务、provider、宿主 hook）里按需加载一次语言。
+     * 读一次偏好：同时定下「用户选的」和「实际生效的」。
      *
-     * Compose 侧在 AppRoot 里同步读过一次，这里给的是同一份偏好，
+     * 非 Compose 进程（气泡服务、provider、宿主 hook）里按需调用：
+     * Compose 侧在 AppRoot / MainActivity 里同步读过一次，
      * 但独立进程有自己的内存，必须自己再读一遍。
      */
     fun load(context: android.content.Context) {
-        lang = LangPrefs.load(context)
+        pref = LangPrefs.load(context)
+        lang = LangPrefs.loadEffective(context)
+    }
+
+    /**
+     * 切换语言：保存用户选的这一档，并同步刷新实际生效的语言。
+     *
+     * @return 实际生效的语言（下发给宿主进程要用它，不是 SYSTEM）。
+     */
+    fun set(context: android.content.Context, choice: AppLang): AppLang {
+        pref = choice
+        LangPrefs.save(context, choice)
+        lang = AppLang.resolve(choice, LangPrefs.systemLocales(context))
+        return lang
     }
 }
 

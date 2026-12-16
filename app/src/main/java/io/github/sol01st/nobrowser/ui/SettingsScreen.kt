@@ -32,7 +32,6 @@ import io.github.sol01st.nobrowser.data.UiPrefs
 import io.github.sol01st.nobrowser.core.LangState
 import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.data.AppLang
-import io.github.sol01st.nobrowser.data.LangPrefs
 import io.github.sol01st.nobrowser.core.SmallWindowMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -55,6 +54,7 @@ private fun themeTitle(mode: ThemeMode): String = when (mode) {
 }
 
 private fun langTitle(lang: AppLang): String = when (lang) {
+    AppLang.SYSTEM -> Str.t("跟随系统")
     AppLang.ZH -> "中文"
     AppLang.EN -> "English"
 }
@@ -161,12 +161,15 @@ fun SettingsScreen(
                     GlassDropdownPreference(
                         title = Str.t("语言"),
                         items = AppLang.entries.map { langTitle(it) },
-                        selectedIndex = AppLang.entries.indexOf(LangState.lang),
+                        // 显示的是「用户选的那一档」：跟随系统时也要显示「跟随系统」，
+                        // 不能显示成解析出来的中文或英文。
+                        selectedIndex = AppLang.entries.indexOf(LangState.pref),
                         backdrop = LocalGlassBackdrop.current,
                         onSelectedIndexChange = { index ->
-                            val lang = AppLang.entries[index]
-                            LangState.lang = lang
-                            LangPrefs.save(context, lang)
+                            val choice = AppLang.entries[index]
+                            // 跟随系统会被解析成具体的 zh / en，
+                            // 下发给宿主进程的是解析后的那一个。
+                            LangState.set(context, choice)
                             // 宿主进程读的是远程配置里的 lang：只存偏好它看不到，
                             // 胶囊/通知/日志的文案就还停在旧语言。
                             store.saveChooserFollow(store.loadChooserFollow())

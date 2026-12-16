@@ -67,7 +67,6 @@ import io.github.sol01st.nobrowser.data.ScopeManager
 import io.github.sol01st.nobrowser.data.UiPrefs
 import io.github.sol01st.nobrowser.core.LangState
 import io.github.sol01st.nobrowser.core.Str
-import io.github.sol01st.nobrowser.data.LangPrefs
 import io.github.sol01st.nobrowser.data.UpdateChecker
 import io.github.sol01st.nobrowser.data.UpdateNotifier
 import io.github.sol01st.nobrowser.data.XposedConnection
@@ -316,7 +315,9 @@ fun AppRoot() {
     // 之后切换由设置页直接改 LangState（mutableStateOf），Compose 自动重组，不用 recreate。
     // Load persisted language synchronously before child screens compose, so nested page titles
     // do not briefly render with the default Chinese state.
-    remember(context) { LangState.lang = LangPrefs.load(context); Unit }
+    // LangState.load 会同时定下「用户选的」与「实际生效的」：
+    // 跟随系统这一档要按系统 locale 解析，不能直接当语言用。
+    remember(context) { LangState.load(context); Unit }
 
     LaunchedEffect(Unit) {
         installed = withContext(Dispatchers.IO) { InstalledApps.load(context) }
