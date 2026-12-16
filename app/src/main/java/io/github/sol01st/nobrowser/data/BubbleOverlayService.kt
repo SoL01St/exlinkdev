@@ -168,17 +168,13 @@ class BubbleOverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt())
         }
         val text = TextView(this).apply {
-            // 应用名单独染成柔和的蓝，和「打开」区分开（饱和度别太高，浅色下容易刺眼）
-            val accent = if (isDark()) Color.parseColor("#8FB4E8") else Color.parseColor("#4E7FC4")
-            val base = if (isDark()) Color.WHITE else Color.parseColor("#1A1A1A")
+            // 应用名和「打开」保持同一颜色，不再用原来的蓝色区分。
+            // 试过按图标主色取色：一堆应用图标主色都是红，气泡里一片红，反而难看；
+            // 固定蓝也没必要——两层同色更干净，浅色底黑字、深色底白字都可读。
+            val dark = isDark()
+            val base = if (dark) Color.WHITE else Color.parseColor("#1A1A1A")
             val openWord = Str.t("打开")
             val span = android.text.SpannableStringBuilder(openWord + label)
-            span.setSpan(
-                android.text.style.ForegroundColorSpan(accent),
-                openWord.length,
-                openWord.length + label.length,
-                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-            )
             this.text = span
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             // 中等偏粗，和官方气泡的字重接近（纯 BOLD 在小字号上会糊）
