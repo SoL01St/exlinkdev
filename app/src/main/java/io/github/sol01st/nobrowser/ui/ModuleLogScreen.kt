@@ -114,6 +114,7 @@ private fun LogDetailContent(
     }
     entry.keys?.let { DetailRow(Str.t("取值字段"), it) }
     entry.url?.let { DetailRow(Str.t("链接"), it) }
+    entry.derived?.let { DetailRow(Str.t("真实地址"), it) }
 
     Spacer(Modifier.height(16.dp))
     DialogActions {
@@ -525,6 +526,22 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                                     maxLines = 1,
                                 )
 
+                                /**
+                                 * 只有 url、没有 caller 的放行记录（relay-bare / client-only / mail-detail / dup-click）。
+                                 *
+                                 * 原来这类记录落在 [entry.caller] 为空的分支里，列表上什么都不显示，
+                                 * 看起来像「点了一次完全没反应」。这里补一行说明。
+                                 */
+                                entry.caller == null && entry.url != null -> AppText(
+                                    when {
+                                        entry.derived != null ->
+                                            Str.t("中转 → %s", entry.host ?: "")
+                                        else -> entry.host ?: ""
+                                    },
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                )
+
                                 entry.samePage -> {
                                     AppText(Str.t("%s（页面内跳转）", entry.shortCaller), fontSize = 13.sp, maxLines = 1)
                                     AppText(
@@ -583,6 +600,9 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                                     Str.t("· 页面未登记 = 这个发起页面不在任何规则里，照原样打开\n") +
                                     Str.t("· 目标页不匹配 = 发起页面登记了，但打开的目标页不在登记范围\n") +
                                     Str.t("· 没取到链接 = 两端都对上了，只是那个字段里没有链接\n") +
+                                    Str.t("· 中转页挖不出真链接 = 链接裹了一层中转地址，真实地址没挖出来\n") +
+                                    Str.t("· 只能在客户端打开 = 服务通知、会员页这类页面交给浏览器会打不开\n") +
+                                    Str.t("· 已解包中转链接 = 外层中转地址已经拆出里面的真实地址\n") +
                                     Str.t("· 扫码 / 白名单 = 故意放行，不参与拦截")
                             } else {
                                 Str.t("· 已打开 = 点了气泡，目标应用被正常拉起\n") +

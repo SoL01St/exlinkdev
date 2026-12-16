@@ -976,6 +976,24 @@ object Str {
 
         // ===== 补充：规则页 / 诊断 =====
         put("点这里从官方仓库导入 40 条常用规则", "Tap here to import 40 common rules from the official repository")
+        put("放行 · 中转页挖不出真链接", "Allowed · relay page, real link not found")
+        put("放行 · 只能在客户端打开", "Allowed · in-app only")
+        put("放行 · 邮件详情页", "Allowed · mail detail page")
+        put("放行 · 重复点击", "Allowed · duplicate tap")
+        put("已解包中转链接", "Relay link unwrapped")
+        put("这个链接外面裹了一层中转地址，已经拆出里面的真实地址。", "This link was wrapped in a relay address; the real address has been unwrapped.")
+        put("这个链接是个「空壳中转页」，真实地址既不在地址栏里、也从 Intent 其它字段里挖不出来，所以照原样打开。这类多半是站外短链或陌生跳转域名被漏掉了。", "This link is an empty relay page: the real address is neither in the URL nor in any other Intent field, so it is opened as usual. These are usually off-site short links or unknown redirect domains that were missed.")
+        put("这个页面只能在原来的应用里打开（服务通知、会员页、钱包页之类），交给浏览器会打不开，所以故意放行。", "This page can only be opened inside its original app (service notices, membership pages, wallet pages and the like); a browser cannot render it, so it is intentionally allowed.")
+        put("这是邮件详情页本身，不是中转页，正文就在页面里，故意放行。", "This is the mail detail page itself, not a relay page; the content lives inside it, so it is intentionally allowed.")
+        put("同一次点击被应用重复触发，胶囊已经在了，这里不再重复弹一次。", "The app fired the same tap again; the capsule is already showing, so it is not popped up twice.")
+        put("真实地址", "Real address")
+        put("中转 → %s", "Relay → %s")
+        put("· 中转页挖不出真链接 = 链接裹了一层中转地址，真实地址没挖出来\\n", "· Relay page, no real link = the link was wrapped in a relay address and the real address could not be extracted\\n")
+        put("· 只能在客户端打开 = 服务通知、会员页这类页面交给浏览器会打不开\\n", "· In-app only = service notices and membership pages cannot be opened in a browser\\n")
+        put("· 已解包中转链接 = 外层中转地址已经拆出里面的真实地址\\n", "· Relay link unwrapped = the outer relay address has been resolved to the real one\\n")
+        put("· 中转页挖不出真链接 = 链接裹了一层中转地址，真实地址没挖出来\n", "· Relay page, no real link = the link was wrapped in a relay address and the real address could not be extracted\n")
+        put("· 只能在客户端打开 = 服务通知、会员页这类页面交给浏览器会打不开\n", "· In-app only = service notices and membership pages cannot be opened in a browser\n")
+        put("· 已解包中转链接 = 外层中转地址已经拆出里面的真实地址\n", "· Relay link unwrapped = the outer relay address has been resolved to the real one\n")
     }
 
     /** 取当前语言下的文案；英文表没有就回退中文原文。 */

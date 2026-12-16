@@ -31,7 +31,14 @@ data class ModuleLogEntry(
     val target: String?,
     val url: String?,
     /** skip(no-url) 里回显的取值字段，用于判断是不是字段取错了。 */
-    val keys: String?,
+    val keys: String? = null,
+    /**
+     * 解包 / 嗅探出来的真实地址（原始 url 是中转地址时用得上）。
+     *
+     * 跟 [url] 的区别：[url] 是这次点击真正带出来的地址（可能是中转页），
+     * [derived] 是我们从中转页里挖出来的真实地址。
+     */
+    val derived: String? = null,
     /** 复制直达：命中的规则名。 */
     val rule: String? = null,
     /** 复制直达：ok / fallback / failed。 */
@@ -83,6 +90,11 @@ data class ModuleLogEntry(
             "target-mismatch" -> Str.t("放行 · 目标页不匹配")
             "no-url" -> Str.t("放行 · 没取到链接")
             "scan" -> Str.t("放行 · 扫码")
+            "relay-bare" -> Str.t("放行 · 中转页挖不出真链接")
+            "client-only" -> Str.t("放行 · 只能在客户端打开")
+            "mail-detail" -> Str.t("放行 · 邮件详情页")
+            "dup-click" -> Str.t("放行 · 重复点击")
+            "unwrap" -> Str.t("已解包中转链接")
             "direct" -> when (result) {
                 "ok" -> Str.t("已打开")
                 "queued" -> Str.t("正在打开")
@@ -105,6 +117,11 @@ data class ModuleLogEntry(
             "target-mismatch" -> Str.t("发起页面登记了，但这次打开的目标页不在登记范围里，按原样放行。")
             "no-url" -> Str.t("拦截的两端都对上了，只是那个字段里没有链接（比如纯文本消息），没有可分发的内容。")
             "scan" -> Str.t("长按识别二维码的跳转，故意放行。")
+            "relay-bare" -> Str.t("这个链接是个「空壳中转页」，真实地址既不在地址栏里、也从 Intent 其它字段里挖不出来，所以照原样打开。这类多半是站外短链或陌生跳转域名被漏掉了。")
+            "client-only" -> Str.t("这个页面只能在原来的应用里打开（服务通知、会员页、钱包页之类），交给浏览器会打不开，所以故意放行。")
+            "mail-detail" -> Str.t("这是邮件详情页本身，不是中转页，正文就在页面里，故意放行。")
+            "dup-click" -> Str.t("同一次点击被应用重复触发，胶囊已经在了，这里不再重复弹一次。")
+            "unwrap" -> Str.t("这个链接外面裹了一层中转地址，已经拆出里面的真实地址。")
             "direct" -> when (result) {
                 "ok" -> Str.t("点了气泡，目标应用已经正常打开。")
                 "queued" -> Str.t("已经发起启动，结果要等系统回调。")
@@ -161,6 +178,19 @@ object ModuleLog {
     /** 拦截之后真正分发给目标应用的那一行：dispatch action=scheme pkg=… url=… */
     private val DISPATCH_RE = Regex("""dispatch action=(\S+) pkg=(\S+) url=(\S.*)$""")
     private val SKIP_RE = Regex("""skip\(([\w-]+)\)(?: pkg=(\S+))? caller=(\S+)(?: target=(\S+))?(?: keys=(\S+))?""")
+    /**
+     * 只有 url、没有 caller 的放行记录。
+     *
+     * 这是**解析缺口**：SKIP_RE 里 caller= 是必需项，于是
+     * `skip(relay-bare) pkg=… url=…` / `skip(client-only) …` / `skip(mail-detail) …`
+     * / `skip(dup-click) …` 这几行全部匹配不上，被静默丢掉 ——
+     * 其中 relay-bare 正是「未知中转域名静默放行」那一条，最该让人看见。
+     *
+     * 所以单独给它们一条正则：kind + pkg + url。
+     */
+    private val SKIP_URL_RE = Regex("""skip\(([\w-]+)\) pkg=(\S+) url=(\S+)""")
+    /** 解包记录：中转地址 → 真实地址。 */
+    private val UNWRAP_RE = Regex("""unwrap pkg=(\S+) url=(\S+) to=(\S+)""")
     private val WHITE_NEW_RE = Regex("""whitelisted pkg=(\S+) url=(\S+)""")
     private val WHITE_OLD_RE = Regex("""whitelisted: (\S+)""")
     private val HOST_RE = Regex("""^https?://([^/?#]+)""", RegexOption.IGNORE_CASE)
@@ -281,6 +311,39 @@ object ModuleLog {
                     ModuleLogEntry(
                         packageName = null, time = time, kind = "whitelisted",
                         caller = null, target = null, url = whiteOld.groupValues[1], keys = null,
+                    ),
+                )
+                continue
+            }
+
+            val skipUrl = SKIP_URL_RE.find(line)
+            if (skipUrl != null) {
+                out.add(
+                    ModuleLogEntry(
+                        packageName = skipUrl.groupValues[2].takeIf { it.isNotBlank() && it != "-" },
+                        time = time,
+                        kind = skipUrl.groupValues[1],
+                        caller = null,
+                        target = null,
+                        url = skipUrl.groupValues[3].takeIf { it.isNotBlank() && it != "-" },
+                        keys = null,
+                    ),
+                )
+                continue
+            }
+
+            val unwrap = UNWRAP_RE.find(line)
+            if (unwrap != null) {
+                out.add(
+                    ModuleLogEntry(
+                        packageName = unwrap.groupValues[1].takeIf { it.isNotBlank() && it != "-" },
+                        time = time,
+                        kind = "unwrap",
+                        caller = null,
+                        target = null,
+                        url = unwrap.groupValues[2].takeIf { it.isNotBlank() && it != "-" },
+                        keys = null,
+                        derived = unwrap.groupValues[3].takeIf { it.isNotBlank() && it != "-" },
                     ),
                 )
                 continue
