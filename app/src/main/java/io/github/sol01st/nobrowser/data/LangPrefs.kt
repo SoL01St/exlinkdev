@@ -8,10 +8,10 @@ import java.util.Locale
 /**
  * 界面语言选项。
  *
- * 四档：跟随系统 / 简体中文 / 繁體中文 / English。默认跟随系统。
+ * 五档：跟随系统 / 简体中文 / 繁體中文（台灣）/ 繁體中文（香港）/ English。默认跟随系统。
  *
  * [key] 是写进偏好与远程配置的稳定值；
- * 跟随系统这一档下发给宿主进程时会被解析成具体的 zh / zh-TW / en，
+ * 跟随系统这一档下发给宿主进程时会被解析成具体的 zh / zh-TW / zh-HK / en，
  * 宿主那边永远拿到确定的语言，不用自己判断系统语言。
  */
 enum class AppLang(val key: String) {
@@ -19,8 +19,10 @@ enum class AppLang(val key: String) {
     SYSTEM("system"),
     /** 简体中文（大陆习惯用词）。 */
     ZH("zh"),
-    /** 繁體中文（保留简体原词，只转换字形）。 */
+    /** 繁體中文 · 台灣用語（連結 / 軟體 / 匯出 / 重新整理…）。 */
     ZH_TW("zh-TW"),
+    /** 繁體中文 · 香港用語（服務器 / 記憶體 / 登入…）。 */
+    ZH_HK("zh-HK"),
     EN("en"),
     ;
 
@@ -32,7 +34,7 @@ enum class AppLang(val key: String) {
          * 把「用户选的那一档」解析成实际生效的语言。
          *
          * 跟随系统时看系统 locale：英文（含 en-US 这类变体）算英文；
-         * 中文里带 TW / HK / MO 地区码的算繁体，其余一律简体——
+         * 中文里带 TW / HK / MO 地区码的按地区分台湾腔或香港腔，其余一律简体——
          * 本模块只做了中英繁三套文案，其它语言落到中文比落到空白好。
          */
         fun resolve(pref: AppLang, systemLocales: List<Locale>): AppLang {
@@ -41,14 +43,17 @@ enum class AppLang(val key: String) {
             if (locales.any { it.language.equals("en", ignoreCase = true) }) {
                 return EN
             }
-            val traditional = locales.any {
-                it.language.equals("zh", ignoreCase = true) &&
-                    (
-                        setOf("TW", "HK", "MO").contains(it.country.uppercase()) ||
-                            it.script.equals("Hant", ignoreCase = true)
-                        )
+            val zh = locales.filter { it.language.equals("zh", ignoreCase = true) }
+            if (zh.isEmpty()) return ZH
+            // 有明确地区码的按地区分；Hant 脚本没地区码时默认台湾腔
+            val country = zh.firstOrNull { it.country.isNotBlank() }?.country?.uppercase()
+            val hant = zh.any { it.script.equals("Hant", ignoreCase = true) }
+            return when {
+                country == "HK" || country == "MO" -> ZH_HK
+                country == "TW" -> ZH_TW
+                hant -> ZH_TW
+                else -> ZH
             }
-            return if (traditional) ZH_TW else ZH
         }
 
         /** 按当前系统语言解析跟随系统这一档。 */
@@ -58,6 +63,7 @@ enum class AppLang(val key: String) {
         fun ofKey(key: String?): AppLang = when (key) {
             "en" -> EN
             "zh-TW", "zh_TW", "zh-Hant", "hant" -> ZH_TW
+            "zh-HK", "zh_HK", "zh-Hant-HK" -> ZH_HK
             "system" -> resolveSystem()
             else -> ZH
         }

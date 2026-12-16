@@ -56,7 +56,8 @@ private fun themeTitle(mode: ThemeMode): String = when (mode) {
 private fun langTitle(lang: AppLang): String = when (lang) {
     AppLang.SYSTEM -> Str.t("跟随系统")
     AppLang.ZH -> "简体中文"
-    AppLang.ZH_TW -> "繁體中文"
+    AppLang.ZH_TW -> "繁體中文（台灣）"
+    AppLang.ZH_HK -> "繁體中文（香港）"
     AppLang.EN -> "English"
 }
 

@@ -25,8 +25,8 @@ object LangState {
 
     val isEn: Boolean get() = lang == AppLang.EN
 
-    /** 当前是否是繁体中文。 */
-    val isTw: Boolean get() = lang == AppLang.ZH_TW
+    /** 当前是否是繁体中文（台湾腔或香港腔）。 */
+    val isTw: Boolean get() = lang == AppLang.ZH_TW || lang == AppLang.ZH_HK
 
     /**
      * 读一次偏好：同时定下「用户选的」和「实际生效的」。
@@ -981,7 +981,8 @@ object Str {
     /** 取当前语言下的文案；英文表没有就回退中文原文。 */
     fun t(zh: String): String = when {
         LangState.isEn -> en[zh] ?: zh
-        LangState.isTw -> StrTw.map[zh] ?: zh
+        LangState.lang == AppLang.ZH_TW -> StrTw.map[zh] ?: zh
+        LangState.lang == AppLang.ZH_HK -> StrHk.map[zh] ?: zh
         else -> zh
     }
 
