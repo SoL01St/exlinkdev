@@ -184,7 +184,7 @@ fun BackupRecordsScreen(
         val what = if (groups.containsAll(RestoreGroup.ALL)) {
             Str.t("全部配置")
         } else {
-            groups.joinToString("、") { it.label }
+            groups.joinToString("、") { Str.t(it.label) }
         }
         lastResult = Str.t("已恢复：%s", what) + if (added.isEmpty()) "" else Str.t(" · 新增 %d 条", added.size)
         toast(

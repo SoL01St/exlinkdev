@@ -8,16 +8,19 @@ import java.util.Locale
 /**
  * 界面语言选项。
  *
- * 三档：跟随系统 / 中文 / English。默认跟随系统。
+ * 四档：跟随系统 / 简体中文 / 繁體中文 / English。默认跟随系统。
  *
  * [key] 是写进偏好与远程配置的稳定值；
- * 跟随系统这一档下发给宿主进程时会被解析成具体的 zh / en，
+ * 跟随系统这一档下发给宿主进程时会被解析成具体的 zh / zh-TW / en，
  * 宿主那边永远拿到确定的语言，不用自己判断系统语言。
  */
 enum class AppLang(val key: String) {
-    /** 跟随系统语言：系统是中文就中文，是英文就英文。 */
+    /** 跟随系统语言：系统是中文就中文，是繁体就繁体，是英文就英文。 */
     SYSTEM("system"),
+    /** 简体中文（大陆习惯用词）。 */
     ZH("zh"),
+    /** 繁體中文（保留简体原词，只转换字形）。 */
+    ZH_TW("zh-TW"),
     EN("en"),
     ;
 
@@ -28,20 +31,36 @@ enum class AppLang(val key: String) {
         /**
          * 把「用户选的那一档」解析成实际生效的语言。
          *
-         * 跟随系统时看系统 locale：英文（含 en-US 这类变体）算英文，其余一律中文——
-         * 本模块只做了中英两套文案，其它语言落到中文比落到空白好。
+         * 跟随系统时看系统 locale：英文（含 en-US 这类变体）算英文；
+         * 中文里带 TW / HK / MO 地区码的算繁体，其余一律简体——
+         * 本模块只做了中英繁三套文案，其它语言落到中文比落到空白好。
          */
         fun resolve(pref: AppLang, systemLocales: List<Locale>): AppLang {
             if (!pref.isSystem) return pref
-            return if (systemLocales.any { it.language.equals("en", ignoreCase = true) }) {
-                EN
-            } else {
-                ZH
+            val locales = systemLocales.ifEmpty { listOf(Locale.getDefault()) }
+            if (locales.any { it.language.equals("en", ignoreCase = true) }) {
+                return EN
             }
+            val traditional = locales.any {
+                it.language.equals("zh", ignoreCase = true) &&
+                    (
+                        setOf("TW", "HK", "MO").contains(it.country.uppercase()) ||
+                            it.script.equals("Hant", ignoreCase = true)
+                        )
+            }
+            return if (traditional) ZH_TW else ZH
         }
 
         /** 按当前系统语言解析跟随系统这一档。 */
         fun resolveSystem(): AppLang = resolve(SYSTEM, LangPrefs.defaultSystemLocales())
+
+        /** 解析下发给宿主进程的语言串；不认识的一律当简体。 */
+        fun ofKey(key: String?): AppLang = when (key) {
+            "en" -> EN
+            "zh-TW", "zh_TW", "zh-Hant", "hant" -> ZH_TW
+            "system" -> resolveSystem()
+            else -> ZH
+        }
     }
 }
 

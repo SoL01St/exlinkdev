@@ -25,6 +25,9 @@ object LangState {
 
     val isEn: Boolean get() = lang == AppLang.EN
 
+    /** 当前是否是繁体中文。 */
+    val isTw: Boolean get() = lang == AppLang.ZH_TW
+
     /**
      * 读一次偏好：同时定下「用户选的」和「实际生效的」。
      *
@@ -976,11 +979,15 @@ object Str {
     }
 
     /** 取当前语言下的文案；英文表没有就回退中文原文。 */
-    fun t(zh: String): String = if (!LangState.isEn) zh else en[zh] ?: zh
+    fun t(zh: String): String = when {
+        LangState.isEn -> en[zh] ?: zh
+        LangState.isTw -> StrTw.map[zh] ?: zh
+        else -> zh
+    }
 
     /** 带占位符（%d / %s）的文案，参数按 String.format 规则填。 */
     fun t(zh: String, vararg args: Any?): String {
-        val s = if (!LangState.isEn) zh else en[zh] ?: zh
+        val s = t(zh)
         if (args.isEmpty()) return s
         return runCatching { String.format(s, *args) }.getOrDefault(s)
     }

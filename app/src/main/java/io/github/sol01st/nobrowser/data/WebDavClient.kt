@@ -228,7 +228,7 @@ object WebDavClient {
 
     /** 列出远程目录下的文件（按名称倒序，上传的文件名带时间戳）。 */
     fun list(cfg: DavConfig): List<DavFile> {
-        if (!cfg.ready) throw DavException("请先填写服务器、账号和密码")
+        if (!cfg.ready) throw DavException(Str.t("请先填写服务器、账号和密码"))
         val url = dirUrl(cfg)
         var res = propfind(cfg, url, 1)
         if (res.code == 404) {
@@ -244,7 +244,7 @@ object WebDavClient {
 
     /** 上传一个文件；目录不存在自动创建，同名覆盖。 */
     fun upload(cfg: DavConfig, name: String, content: String) {
-        if (!cfg.ready) throw DavException("请先填写服务器、账号和密码")
+        if (!cfg.ready) throw DavException(Str.t("请先填写服务器、账号和密码"))
         val bytes = content.toByteArray(Charsets.UTF_8)
         val url = dirUrl(cfg) + encodeSegment(name)
         var res = put(cfg, url, bytes)
@@ -257,7 +257,7 @@ object WebDavClient {
 
     /** 下载文本内容。 */
     fun download(cfg: DavConfig, name: String): String {
-        if (!cfg.ready) throw DavException("请先填写服务器、账号和密码")
+        if (!cfg.ready) throw DavException(Str.t("请先填写服务器、账号和密码"))
         val res = execute(cfg, dirUrl(cfg) + encodeSegment(name), "GET")
         if (res.code !in 200..299) fail(res.code)
         if (res.body.isBlank()) throw DavException(Str.t("云端文件是空的"))
@@ -265,7 +265,7 @@ object WebDavClient {
     }
 
     fun delete(cfg: DavConfig, name: String) {
-        if (!cfg.ready) throw DavException("请先填写服务器、账号和密码")
+        if (!cfg.ready) throw DavException(Str.t("请先填写服务器、账号和密码"))
         val res = execute(cfg, dirUrl(cfg) + encodeSegment(name), "DELETE")
         if (res.code !in 200..299 && res.code != 404) fail(res.code)
     }

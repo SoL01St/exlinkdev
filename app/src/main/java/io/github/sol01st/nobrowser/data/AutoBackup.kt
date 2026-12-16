@@ -136,7 +136,7 @@ object AutoBackup {
         if (file == null) {
             BackupStatus.recordLocal(ctx, now, Str.t("自动备份失败"))
             sp(ctx).edit().putLong(KEY_LAST, now).commit()
-            return "自动备份失败"
+            return Str.t("自动备份失败")
         }
         BackupStatus.recordLocal(ctx, FullBackup.timeOf(file.name).takeIf { it > 0L } ?: now)
 

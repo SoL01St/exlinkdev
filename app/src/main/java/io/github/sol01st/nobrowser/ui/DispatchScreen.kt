@@ -960,7 +960,7 @@ fun DispatchScreen(
                                         .padding(horizontal = 14.dp, vertical = 7.dp),
                                 ) {
                                     AppText(
-                                        text = if (allSelected) "取消全选" else Str.t("全选 %d", keys.size),
+                                        text = if (allSelected) Str.t("取消全选") else Str.t("全选 %d", keys.size),
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = MiuixTheme.colorScheme.primary,
@@ -1783,7 +1783,7 @@ private fun DispatchEditScreen(
                 item {
                     BasicComponent(
                         title = Str.t("由系统解析"),
-                        summary = if (rule.activity.isBlank()) "当前选择" else Str.t("清空指定入口"),
+                        summary = if (rule.activity.isBlank()) Str.t("当前选择") else Str.t("清空指定入口"),
                         onClick = {
                             rule = rule.copy(activity = "")
                             entryOpen = false

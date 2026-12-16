@@ -284,16 +284,12 @@ internal object HookEngine {
      */
     private fun applyLang(raw: String?) {
         val lang = RulesCodec.langOf(raw)
-        // 正常下发的都是解析后的 zh / en；万一收到 system，
+        // 正常下发的都是解析后的 zh / zh-TW / en；万一收到 system，
         // 宿主这边按系统语言兜底解析一次，别把 SYSTEM 直接当成语言用。
         val effective = if (lang == "system") {
             io.github.sol01st.nobrowser.data.AppLang.resolveSystem()
         } else {
-            if (lang == "en") {
-                io.github.sol01st.nobrowser.data.AppLang.EN
-            } else {
-                io.github.sol01st.nobrowser.data.AppLang.ZH
-            }
+            io.github.sol01st.nobrowser.data.AppLang.ofKey(lang)
         }
         io.github.sol01st.nobrowser.core.LangState.lang = effective
     }
