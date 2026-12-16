@@ -46,6 +46,7 @@ object DefaultRules {
         { "activityName": "com.tencent.mm.plugin.sns.ui.improve.ImproveSnsTimelineUI", "extrasKey": "rawUrl", "scope": "caller" },
         { "activityName": "com.tencent.mm.plugin.sns.ui.SnsCommentDetailUI", "extrasKey": "rawUrl", "scope": "caller" },
         { "activityName": "com.tencent.mm.plugin.sns.ui.SnsBrowseUI", "extrasKey": "rawUrl", "scope": "caller" },
+        { "activityName": "com.tencent.mm.ui.conversation.ConvBoxServiceConversationUI", "extrasKey": "rawUrl", "scope": "caller" },
         { "activityName": "*WebViewUI", "extrasKey": "ExDat", "scope": "target" }
       ],
       "whiteUrl": [ "open.weixin.qq.com", "weixin.qq.com", "tenpay.com", "servicewechat.com", "wechatpay.cn", "wecity.qq.com", "tencentwm.com", "q.qq.com" ]

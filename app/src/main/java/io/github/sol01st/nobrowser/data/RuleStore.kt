@@ -105,8 +105,15 @@ class RuleStore(context: Context) {
             // 用户自己加过的域名也不会在升级时被冲掉。
             val mergedWhite = (def.whiteUrls + app.whiteUrls.filter { it !in def.whiteUrls })
                 .toMutableList()
+            // 规则也走并集：内置新增的（如折叠群聊 caller）要进来，用户自己加的也不能被冲掉。
+            // 判重键用 scope|activityName —— extrasKey / enabled 是这条规则的属性，
+            // 若参与判重，用户关掉某条内置规则后升级会被当成新规则重新加回来。
+            // 同键时内置为准（用内置版覆盖用户改过的 extrasKey），这是升级的预期行为。
+            val mergedRules = (def.rules + app.rules.filter { usr ->
+                def.rules.none { it.scope.equals(usr.scope, true) && it.activityName.equals(usr.activityName, true) }
+            }).toMutableList()
             list[i] = app.copy(
-                rules = def.rules.toMutableList(),
+                rules = mergedRules,
                 whiteUrls = mergedWhite,
             )
         }
@@ -476,7 +483,7 @@ class RuleStore(context: Context) {
         const val MAX_BACKUPS = 10
 
         /** 内置规则版本：改动 DefaultRules 后加一，老用户下次启动会自动刷新内置规则。 */
-        private const val RULES_VERSION = 31
+        private const val RULES_VERSION = 32
 
         /** 导入后「新增」徽标保留多久：30 分钟，过时自动从列表上消失。 */
         const val IMPORT_MARK_TTL_MS = 30 * 60 * 1000L
