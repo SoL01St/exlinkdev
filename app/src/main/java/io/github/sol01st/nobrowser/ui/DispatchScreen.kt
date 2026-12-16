@@ -1926,6 +1926,8 @@ private fun CloudImportDialog(
     var editingAddress by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var loadingText by remember { mutableStateOf(Str.t("正在获取官方仓库…")) }
+    // 拉取中的进度文案是快照：切语言后它不会自己变，
+    // 反正 busy 结束后这行就不显示了，属于可接受的短窗口。
     var message by remember { mutableStateOf<String?>(null) }
     var source by remember { mutableStateOf("") }
     /** 当前 [fetched] 对应的是哪个地址（空串 = 官方仓库）：改过地址但没重新获取时要能看出来。 */

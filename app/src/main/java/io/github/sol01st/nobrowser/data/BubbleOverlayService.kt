@@ -95,6 +95,9 @@ class BubbleOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 这个服务是常驻的：语言在 onCreate 读的那份会过期。
+        // 每次弹气泡前重读一次，用户切了语言不用等服务重启。
+        LangState.load(this)
         // 关闭「规则总开关」时用来收掉已经浮在屏幕上的气泡
         if (intent?.getBooleanExtra(EXTRA_HIDE, false) == true) {
             removeBubble()

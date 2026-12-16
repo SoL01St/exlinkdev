@@ -77,8 +77,10 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
     var latest by remember {
         mutableStateOf(UpdateChecker.cachedLatest(context, BuildConfig.VERSION_NAME))
     }
+    // note 存的是「原文键 + 可选参数」，取用时再翻译：
+    // 直接存翻译结果的话，切语言后这行会停在旧语言。
     var note by remember {
-        mutableStateOf(latest?.let { Str.t("发现新版本 %s，点击查看", it) })
+        mutableStateOf<Pair<String, Any?>?>(latest?.let { Pair("发现新版本 %s，点击查看", it) })
     }
     // 弹窗只在当次检查后弹，不持久化，避免每次进页面都弹
     var pendingUpdate by remember { mutableStateOf<UpdateChecker.Result.Newer?>(null) }
@@ -105,7 +107,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
             when (result) {
                 is UpdateChecker.Result.Newer -> {
                     latest = result.version
-                    note = Str.t("发现新版本 %s，点击查看", result.version)
+                    note = Pair("发现新版本 %s，点击查看", result.version)
                     UpdateChecker.saveLatest(context, result.version)
                     // 不直接跳网页：先弹选择，用户决定去不去
                     pendingUpdate = result
@@ -113,13 +115,13 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
 
                 UpdateChecker.Result.Latest -> {
                     latest = null
-                    note = Str.t("已是最新版本")
+                    note = Pair("已是最新版本", null)
                     UpdateChecker.clearLatest(context)
                 }
 
                 is UpdateChecker.Result.Failed -> {
                     latest = null
-                    note = Str.t("检查失败：%s", result.reason)
+                    note = Pair("检查失败：%s", result.reason)
                     UpdateChecker.clearLatest(context)
                 }
             }
@@ -355,8 +357,9 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                             ) {
                                 BasicComponent(
                                     title = if (checking) Str.t("正在检查…") else Str.t("检查更新"),
-                                    summary = note
-                                        ?: if (latest != null) Str.t("发现新版本 %s", latest) else Str.t("从 GitHub 获取最新版本号"),
+                                    summary = note?.let { (key, arg) ->
+                                        if (arg != null) Str.t(key, arg) else Str.t(key)
+                                    } ?: if (latest != null) Str.t("发现新版本 %s", latest) else Str.t("从 GitHub 获取最新版本号"),
                                     enabled = !checking,
                                     endActions = { NxbArrow() },
                                     onClick = { checkUpdate() },

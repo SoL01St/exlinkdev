@@ -226,7 +226,9 @@ object FullBackup {
             RulesCodec.smallWindowModeOf(switchSource).value,
             RulesCodec.gesturesOf(switchSource),
             RulesCodec.chooserFollowOf(switchSource),
-            RulesCodec.langOf(switchSource),
+            // 语言不跟着备份走：界面语言存在 nxb_lang（不在备份范围内），
+            // 跟着备份恢复会让界面语言和下发给宿主的语言对不上。
+            LangPrefs.load(context).key,
         )
         val editor = configSp.edit().putString(Constants.PREFS_KEY_RULES, json)
         if (RestoreGroup.UI in groups) {

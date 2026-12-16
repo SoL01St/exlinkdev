@@ -51,6 +51,11 @@ class ChooserPosProvider : ContentProvider() {
         return true
     }
 
+    /** provider 是常驻的：切了语言之后要重读一次，不然通知还停在旧语言。 */
+    private fun reloadLang() {
+        context?.let { LangState.load(it) }
+    }
+
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val ctx = context ?: return null
         val sp = ctx.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
@@ -153,6 +158,7 @@ class ChooserPosProvider : ContentProvider() {
                 } else {
                     lastShowUrl = url
                     lastShowAt = now
+                    reloadLang()
                     val ok = BubbleOverlayService.show(ctx, pkg, url, auto)
                     // 气泡和通知并存：通知失败不影响气泡，反过来也一样
                     NoticePresenter.push(ctx, pkg, url)
@@ -233,6 +239,7 @@ class ChooserPosProvider : ContentProvider() {
         // 没命中规则时只放行「像链接」的文本：纯数字、验证码、邮箱不打扰
         if (rule == null && !UrlUtil.looksLikeLink(text)) return false
         val pkg = rule?.target.orEmpty()
+        reloadLang()
         val ok = BubbleOverlayService.show(ctx, pkg, text)
         // 气泡和通知并存：通知失败不影响气泡，反过来也一样
         NoticePresenter.push(ctx, pkg, text)

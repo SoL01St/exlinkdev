@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sol01st.nobrowser.BuildConfig
 import io.github.sol01st.nobrowser.data.ModuleState
+import io.github.sol01st.nobrowser.core.LangState
 import io.github.sol01st.nobrowser.core.Str
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -114,8 +115,10 @@ fun HomeScreen(
     }
     // 框架信息要问 binder：binder 可能比界面晚到（moduleEnabled 从 null 变为 true/false），
     // 那时 AppRoot 的 listener 会更新 moduleEnabled，这里跟着重查一次，避免一直停在「未连接」。
+    // LaunchedEffect 里写好的文案是快照：切语言不会自动重算，
+    // 所以把 LangState.lang 也列为 key，语言一变就重新查一次框架信息。
     var deviceFrameworkLine by remember { mutableStateOf(Str.t("读取中…")) }
-    LaunchedEffect(moduleEnabled) {
+    LaunchedEffect(moduleEnabled, LangState.lang) {
         val info = withContext(Dispatchers.IO) { ModuleState.query() }
         deviceFrameworkLine = if (!info.connected) {
             Str.t("未连接")

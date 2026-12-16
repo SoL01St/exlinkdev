@@ -517,7 +517,7 @@ object Str {
         put("恢复默认手势", "Reset gestures")
         put("四个手势回到初始状态，指定的浏览器一起清掉", "Reset all four gestures and clear assigned browsers")
         put("已恢复默认手势", "Gestures reset")
-        put("指定浏览器", "指定浏览器")
+        put("指定浏览器", "Choose a browser")
         put("没有找到可用的浏览器", "No available browsers found")
         put("跟随点击", "Follow tap")
         put("固定可拖动", "Fixed and draggable")
