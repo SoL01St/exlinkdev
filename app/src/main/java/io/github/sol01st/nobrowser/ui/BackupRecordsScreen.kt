@@ -1,6 +1,7 @@
 package io.github.sol01st.nobrowser.ui
 
 import androidx.activity.compose.BackHandler
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.core.RuleMerge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -112,23 +113,23 @@ fun BackupRecordsScreen(
     fun loadCloud() {
         if (loading) return
         if (!dav.ready) {
-            lastResult = "云端还没配置，先去上一页填 WebDAV 连接"
+            lastResult = Str.t("云端还没配置，先去上一页填 WebDAV 连接")
             cloudLoaded = true
             return
         }
         loading = true
-        lastResult = "正在读取云端…"
+        lastResult = Str.t("正在读取云端…")
         scope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { WebDavClient.list(dav) } }
             loading = false
             cloudLoaded = true
             result.onSuccess { files ->
                 cloudFiles = files
-                lastResult = if (files.isEmpty()) "云端还没有备份" else "云端 ${files.size} 份备份"
+                lastResult = if (files.isEmpty()) Str.t("云端还没有备份") else Str.t("云端 %d 份备份", files.size)
             }.onFailure {
                 val msg = it.message?.takeIf { m -> m.isNotBlank() } ?: it.javaClass.simpleName
-                lastResult = "读取失败：$msg"
-                toast("读取云端失败：$msg")
+                lastResult = Str.t("读取失败：%s", msg)
+                toast(Str.t("读取云端失败：%s", msg))
             }
         }
     }
@@ -136,10 +137,10 @@ fun BackupRecordsScreen(
     /** 当前 tab 的状态行文案：切回云端时不该只剩一片空白。 */
     fun cloudSummary() {
         if (!dav.ready) {
-            lastResult = "云端还没配置，先去上一页填 WebDAV 连接"
+            lastResult = Str.t("云端还没配置，先去上一页填 WebDAV 连接")
             return
         }
-        lastResult = if (cloudFiles.isEmpty()) "云端还没有备份" else "云端 ${cloudFiles.size} 份备份"
+        lastResult = if (cloudFiles.isEmpty()) Str.t("云端还没有备份") else Str.t("云端 %d 份备份", cloudFiles.size)
     }
 
     fun refresh() {
@@ -155,14 +156,14 @@ fun BackupRecordsScreen(
     fun stageRestore(text: String) {
         if (FullBackup.isFull(text)) {
             val snap = FullBackup.decode(text)
-            if (snap == null) toast("备份内容为空") else pendingFull = snap
+            if (snap == null) toast(Str.t("备份内容为空")) else pendingFull = snap
             return
         }
         // 旧格式规则文件里既有 list 也有 dispatch，两个都要读
         val parsed = store.importJson(text).orEmpty()
         val dispatch = RulesCodec.decodeDispatch(text)
         if (parsed.isEmpty() && dispatch.isEmpty()) {
-            toast("文件格式不正确")
+            toast(Str.t("文件格式不正确"))
             return
         }
         pendingApps = parsed
@@ -174,23 +175,23 @@ fun BackupRecordsScreen(
         val before = store.loadDispatch()
         val parsed = runCatching { SnapshotApply.applyFull(context, store, snap, groups) }.getOrNull()
         if (parsed == null) {
-            toast("恢复失败")
+            toast(Str.t("恢复失败"))
             return
         }
         onApplied(parsed)
         val added = RuleMerge.addedBetween(before, store.loadDispatch())
         store.markImported(added)
         val what = if (groups.containsAll(RestoreGroup.ALL)) {
-            "全部配置"
+            Str.t("全部配置")
         } else {
             groups.joinToString("、") { it.label }
         }
-        lastResult = "已恢复：$what" + if (added.isEmpty()) "" else " · 新增 ${added.size} 条"
+        lastResult = Str.t("已恢复：%s", what) + if (added.isEmpty()) "" else Str.t(" · 新增 %d 条", added.size)
         toast(
             if (added.isEmpty()) {
-                "已恢复，界面设置重开应用后生效"
+                Str.t("已恢复，界面设置重开应用后生效")
             } else {
-                "已恢复，" + RuleMerge.hintOf(added)
+                Str.t("已恢复，") + RuleMerge.hintOf(added)
             },
         )
     }
@@ -204,13 +205,13 @@ fun BackupRecordsScreen(
                 putExtra(android.content.Intent.EXTRA_SUBJECT, displayName)
                 addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(android.content.Intent.createChooser(send, "分享备份"))
-        }.onFailure { toast("分享失败：${it.message ?: "无可用应用"}") }
+            context.startActivity(android.content.Intent.createChooser(send, Str.t("分享备份")))
+        }.onFailure { toast(Str.t("分享失败：%s", it.message ?: Str.t("无可用应用"))) }
     }
 
     fun shareCloud(item: DavFile) {
         loading = true
-        lastResult = "正在下载…"
+        lastResult = Str.t("正在下载…")
         scope.launch {
             val text = withContext(Dispatchers.IO) { runCatching { WebDavClient.download(dav, item.name) } }
             loading = false
@@ -219,28 +220,28 @@ fun BackupRecordsScreen(
                 val file = File(dir, item.name)
                 val ok = runCatching { file.writeText(content) }.isSuccess
                 if (ok) {
-                    lastResult = "已下载待分享"
+                    lastResult = Str.t("已下载待分享")
                     shareFile(file, item.name)
                 } else {
-                    lastResult = "写入临时文件失败"
-                    toast("分享失败：无法写入临时文件")
+                    lastResult = Str.t("写入临时文件失败")
+                    toast(Str.t("分享失败：无法写入临时文件"))
                 }
             }.onFailure {
                 val msg = it.message?.takeIf { m -> m.isNotBlank() } ?: it.javaClass.simpleName
-                lastResult = "下载失败：$msg"
-                toast("下载失败：$msg")
+                lastResult = Str.t("下载失败：%s", msg)
+                toast(Str.t("下载失败：%s", msg))
             }
         }
     }
 
     NxbPageScaffold(
-        title = "备份记录",
-        largeTitle = "备份记录",
-        subtitle = "点一行恢复，右上角刷新",
+        title = Str.t("备份记录"),
+        largeTitle = Str.t("备份记录"),
+        subtitle = Str.t("点一行恢复，右上角刷新"),
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(NxbIcons.back, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
         actions = {
@@ -248,13 +249,13 @@ fun BackupRecordsScreen(
                 onClick = {
                     if (tab == 0) {
                         refresh()
-                        toast("已刷新")
+                        toast(Str.t("已刷新"))
                     } else {
                         loadCloud()
                     }
                 },
             ) {
-                Icon(NxbIcons.refresh, contentDescription = "刷新")
+                Icon(NxbIcons.refresh, contentDescription = Str.t("刷新"))
             }
         },
         overlay = { bd ->
@@ -268,30 +269,30 @@ fun BackupRecordsScreen(
             ) {
                 if (target != null) {
                     GlassPopupItem(
-                        text = "恢复这份备份",
+                        text = Str.t("恢复这份备份"),
                         onClick = {
                             menu = null
                             when (target) {
                                 is RecordTarget.Local -> {
                                     val text = runCatching { target.file.readText() }.getOrNull()
-                                    if (text.isNullOrBlank()) toast("读取失败") else stageRestore(text)
+                                    if (text.isNullOrBlank()) toast(Str.t("读取失败")) else stageRestore(text)
                                 }
                                 is RecordTarget.Cloud -> {
                                     loading = true
-                                    lastResult = "正在下载…"
+                                    lastResult = Str.t("正在下载…")
                                     scope.launch {
                                         val r = withContext(Dispatchers.IO) {
                                             runCatching { WebDavClient.download(dav, target.file.name) }
                                         }
                                         loading = false
                                         r.onSuccess {
-                                            lastResult = "已下载，待确认"
+                                            lastResult = Str.t("已下载，待确认")
                                             stageRestore(it)
                                         }.onFailure {
                                             val msg = it.message?.takeIf { m -> m.isNotBlank() }
                                                 ?: it.javaClass.simpleName
-                                            lastResult = "下载失败：$msg"
-                                            toast("下载失败：$msg")
+                                            lastResult = Str.t("下载失败：%s", msg)
+                                            toast(Str.t("下载失败：%s", msg))
                                         }
                                     }
                                 }
@@ -299,7 +300,7 @@ fun BackupRecordsScreen(
                         },
                     )
                     GlassPopupItem(
-                        text = "分享",
+                        text = Str.t("分享"),
                         onClick = {
                             menu = null
                             when (target) {
@@ -312,7 +313,7 @@ fun BackupRecordsScreen(
                         },
                     )
                     GlassPopupItem(
-                        text = "删除",
+                        text = Str.t("删除"),
                         onClick = {
                             menu = null
                             pendingDelete = target
@@ -337,7 +338,7 @@ fun BackupRecordsScreen(
         ) {
             item {
                 TabRowWithContour(
-                    tabs = listOf("本地", "云端"),
+                    tabs = listOf(Str.t("本地"), Str.t("云端")),
                     selectedTabIndex = tab,
                     onTabSelected = { index ->
                         if (index != tab) {
@@ -369,13 +370,13 @@ fun BackupRecordsScreen(
             }
 
             if (tab == 0) {
-                item { SmallTitle("本地备份") }
+                item { SmallTitle(Str.t("本地备份")) }
                 item {
                     GroupCard {
                         if (localFiles.isEmpty()) {
                             BasicComponent(
-                                title = "还没有本地备份",
-                                summary = "回上一页点「创建备份」",
+                                title = Str.t("还没有本地备份"),
+                                summary = Str.t("回上一页点「创建备份」"),
                                 onClick = {},
                             )
                         } else {
@@ -389,7 +390,7 @@ fun BackupRecordsScreen(
                                     BasicComponent(
                                         title = recordTime(file.name, file.lastModified()),
                                         summary = recordSummary(
-                                            "本地",
+                                            Str.t("本地"),
                                             file.length(),
                                             index == 0,
                                         ),
@@ -405,23 +406,23 @@ fun BackupRecordsScreen(
                     }
                 }
             } else {
-                item { SmallTitle("云端备份") }
+                item { SmallTitle(Str.t("云端备份")) }
                 item {
                     GroupCard {
                         when {
                             !dav.ready -> BasicComponent(
-                                title = "云端未配置",
-                                summary = "回上一页填写 WebDAV 连接",
+                                title = Str.t("云端未配置"),
+                                summary = Str.t("回上一页填写 WebDAV 连接"),
                                 onClick = {},
                             )
                             loading && cloudFiles.isEmpty() -> BasicComponent(
-                                title = "正在读取…",
-                                summary = "从云端目录列文件",
+                                title = Str.t("正在读取…"),
+                                summary = Str.t("从云端目录列文件"),
                                 onClick = {},
                             )
                             cloudFiles.isEmpty() -> BasicComponent(
-                                title = "云端还没有备份",
-                                summary = "打开「本地备份后自动上传」，或回上一页手动上传",
+                                title = Str.t("云端还没有备份"),
+                                summary = Str.t("打开「本地备份后自动上传」，或回上一页手动上传"),
                                 onClick = {},
                             )
                             else -> cloudFiles.forEachIndexed { index, file ->
@@ -434,7 +435,7 @@ fun BackupRecordsScreen(
                                     BasicComponent(
                                         title = recordTime(file.name, file.modified),
                                         summary = recordSummary(
-                                            "云端",
+                                            Str.t("云端"),
                                             file.size,
                                             index == 0,
                                         ),
@@ -454,7 +455,7 @@ fun BackupRecordsScreen(
             item { Spacer(Modifier.height(10.dp)) }
             item {
                 AppText(
-                    "恢复会覆盖当前的规则与设置；删除不可撤销。",
+                    Str.t("恢复会覆盖当前的规则与设置；删除不可撤销。"),
                     fontSize = 11.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -470,8 +471,8 @@ fun BackupRecordsScreen(
     val fullSnap = rememberLastNonNull(pendingFull)
     RestoreDialog(
         show = pendingFull != null,
-        title = "恢复这份备份",
-        detail = fullSnap?.let { "备份时间 ${recordTimeFromStamp(it.time)} · 共 ${it.entryCount} 项" } ?: "",
+        title = Str.t("恢复这份备份"),
+        detail = fullSnap?.let { Str.t("备份时间 %s · 共 %d 项", recordTimeFromStamp(it.time), it.entryCount) } ?: "",
         entryCount = fullSnap?.entryCount ?: 0,
         onDismiss = { pendingFull = null },
         onConfirm = { groups ->
@@ -484,10 +485,10 @@ fun BackupRecordsScreen(
     val appsParsed = rememberLastNonNull(pendingApps)
     SimpleDialog(
         show = pendingApps != null,
-        title = "导入规则",
-        text = "文件里有 ${appsParsed?.size ?: 0} 个应用规则、${pendingDispatch.size} 条直达规则；" +
-            "应用规则按包名合并；直达规则只新增不覆盖，重名的自动补 ①②③。",
-        confirmText = "导入",
+        title = Str.t("导入规则"),
+        text = Str.t("文件里有 %d 个应用规则、%d 条直达规则；", appsParsed?.size ?: 0, pendingDispatch.size) +
+            Str.t("应用规则按包名合并；直达规则只新增不覆盖，重名的自动补 ①②③。"),
+        confirmText = Str.t("导入"),
         onDismiss = {
             pendingApps = null
             pendingDispatch = emptyList()
@@ -501,9 +502,9 @@ fun BackupRecordsScreen(
             onApplied(applied.apps)
             val added = RuleMerge.addedBetween(before, store.loadDispatch())
             store.markImported(added)
-            lastResult = "新增 ${applied.appAdded} 个应用、${applied.ruleAdded} 条直达规则，" +
-                "跳过 ${applied.ruleSkipped} 条已存在"
-            toast("导入完成，" + RuleMerge.hintOf(added, applied.ruleSkipped))
+            lastResult = Str.t("新增 %d 个应用、%d 条直达规则，", applied.appAdded, applied.ruleAdded) +
+                Str.t("跳过 %d 条已存在", applied.ruleSkipped)
+            toast(Str.t("导入完成，") + RuleMerge.hintOf(added, applied.ruleSkipped))
         },
     )
 
@@ -511,16 +512,16 @@ fun BackupRecordsScreen(
     val delTarget = rememberLastNonNull(pendingDelete)
     val delLabel = delTarget?.let { target ->
         when (target) {
-            is RecordTarget.Local -> "本地备份 ${recordTime(target.file.name, target.file.lastModified())}"
-            is RecordTarget.Cloud -> "云端备份 ${target.file.name}"
+            is RecordTarget.Local -> Str.t("本地备份 %s", recordTime(target.file.name, target.file.lastModified()))
+            is RecordTarget.Cloud -> Str.t("云端备份 %s", target.file.name)
         }
     } ?: ""
     SimpleDialog(
         show = pendingDelete != null,
-        title = "删除备份",
-        text = "确定删除 $delLabel？删除后无法恢复。",
-        confirmText = "删除",
-        cancelText = "取消",
+        title = Str.t("删除备份"),
+        text = Str.t("确定删除 %s？删除后无法恢复。", delLabel),
+        confirmText = Str.t("删除"),
+        cancelText = Str.t("取消"),
         onDismiss = { pendingDelete = null },
         onConfirm = {
             val target = delTarget ?: return@SimpleDialog
@@ -529,8 +530,8 @@ fun BackupRecordsScreen(
                 is RecordTarget.Local -> {
                     val ok = store.deleteBackup(target.file)
                     localFiles = store.backups()
-                    lastResult = if (ok) "已删除本地备份" else "删除失败"
-                    toast(if (ok) "已删除" else "删除失败")
+                    lastResult = if (ok) Str.t("已删除本地备份") else Str.t("删除失败")
+                    toast(if (ok) Str.t("已删除") else Str.t("删除失败"))
                 }
                 is RecordTarget.Cloud -> {
                     loading = true
@@ -540,14 +541,14 @@ fun BackupRecordsScreen(
                         }
                         loading = false
                         r.onSuccess {
-                            lastResult = "已删除云端备份"
-                            toast("已删除")
+                            lastResult = Str.t("已删除云端备份")
+                            toast(Str.t("已删除"))
                             loadCloud()
                         }.onFailure {
                             val msg = it.message?.takeIf { m -> m.isNotBlank() }
                                 ?: it.javaClass.simpleName
-                            lastResult = "删除失败：$msg"
-                            toast("删除失败：$msg")
+                            lastResult = Str.t("删除失败：%s", msg)
+                            toast(Str.t("删除失败：%s", msg))
                         }
                     }
                 }
@@ -567,9 +568,9 @@ private fun recordTimeFromStamp(stamp: Long): String =
 
 private fun recordSummary(where: String, bytes: Long, newest: Boolean): String {
     val size = when {
-        bytes < 0 -> "大小未知"
+        bytes < 0 -> Str.t("大小未知")
         bytes >= 1024 -> "${bytes / 1024} KB"
         else -> "$bytes B"
     }
-    return if (newest) "$where · $size · 最新" else "$where · $size"
+    return if (newest) Str.t("%s · %s · 最新", where, size) else Str.t("%s · %s", where, size)
 }

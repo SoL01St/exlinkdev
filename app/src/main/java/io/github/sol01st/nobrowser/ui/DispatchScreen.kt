@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import io.github.sol01st.nobrowser.core.Constants
 import io.github.sol01st.nobrowser.core.DispatchRule
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.core.OpenIntent
 import io.github.sol01st.nobrowser.core.RuleMerge
 import io.github.sol01st.nobrowser.core.TextRules
@@ -126,10 +127,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 启动方式的界面文案。 */
 internal fun actionLabel(action: String): String = when (action) {
-    DispatchRule.OPEN_SEND -> "分享方式"
-    DispatchRule.OPEN_SCHEME -> "自定义 Scheme"
-    DispatchRule.OPEN_COPY -> "复制后启动"
-    else -> "直接启动"
+    DispatchRule.OPEN_SEND -> Str.t("分享方式")
+    DispatchRule.OPEN_SCHEME -> Str.t("自定义 Scheme")
+    DispatchRule.OPEN_COPY -> Str.t("复制后启动")
+    else -> Str.t("直接启动")
 }
 
 /**
@@ -138,18 +139,18 @@ internal fun actionLabel(action: String): String = when (action) {
  * 默认的「点击与复制」不占位：列表里绝大多数都是它，每行再标一遍只是噪音。
  */
 internal fun sourceLabel(source: String): String = when (source) {
-    DispatchRule.FROM_CLICK -> "仅点击"
-    DispatchRule.FROM_COPY -> "仅复制"
+    DispatchRule.FROM_CLICK -> Str.t("仅点击")
+    DispatchRule.FROM_COPY -> Str.t("仅复制")
     else -> ""
 }
 
 /** 匹配模式的界面文案。 */
 internal fun matchLabel(mode: String): String = when (mode) {
-    DispatchRule.MATCH_EXACT -> "精确匹配"
-    DispatchRule.MATCH_REGEX -> "正则表达式"
-    DispatchRule.MATCH_TEXT -> "文本匹配"
-    DispatchRule.MATCH_KEYWORD -> "包含关键词"
-    else -> "域名匹配"
+    DispatchRule.MATCH_EXACT -> Str.t("精确匹配")
+    DispatchRule.MATCH_REGEX -> Str.t("正则表达式")
+    DispatchRule.MATCH_TEXT -> Str.t("文本匹配")
+    DispatchRule.MATCH_KEYWORD -> Str.t("包含关键词")
+    else -> Str.t("域名匹配")
 }
 
 /** 摘要里把多行匹配内容压成一行。 */
@@ -189,11 +190,11 @@ private fun precisionOf(rule: DispatchRule): Int {
 
 /** 列表摘要里的精度徽标。 */
 private fun precisionLabel(rule: DispatchRule): String = when (precisionOf(rule)) {
-    5 -> "精确"
-    4 -> "子域"
-    3 -> "正则"
-    2 -> "域名"
-    else -> "泛匹配"
+    5 -> Str.t("精确")
+    4 -> Str.t("子域")
+    3 -> Str.t("正则")
+    2 -> Str.t("域名")
+    else -> Str.t("泛匹配")
 }
 
 /**
@@ -223,18 +224,18 @@ private fun dispatchComparator(
 }
 
 private fun actionDescription(action: String): String = when (action) {
-    DispatchRule.OPEN_SEND -> "以文本分享的方式交给目标应用，适合解析、下载类工具"
-    DispatchRule.OPEN_SCHEME -> "按自定义 Scheme 模板启动，可回填捕获组"
-    DispatchRule.OPEN_COPY -> "写入剪贴板后启动目标应用，由用户自行粘贴"
-    else -> "以 ACTION_VIEW 交由目标应用处理这条链接"
+    DispatchRule.OPEN_SEND -> Str.t("以文本分享的方式交给目标应用，适合解析、下载类工具")
+    DispatchRule.OPEN_SCHEME -> Str.t("按自定义 Scheme 模板启动，可回填捕获组")
+    DispatchRule.OPEN_COPY -> Str.t("写入剪贴板后启动目标应用，由用户自行粘贴")
+    else -> Str.t("以 ACTION_VIEW 交由目标应用处理这条链接")
 }
 
 private fun matchDescription(mode: String): String = when (mode) {
-    DispatchRule.MATCH_EXACT -> "整条链接完全一致才命中"
-    DispatchRule.MATCH_REGEX -> "按正则表达式匹配完整链接"
-    DispatchRule.MATCH_TEXT -> "对整段复制内容做正则；内容里没有网页链接时才生效，适合地址、ed2k 这类纯文本"
-    DispatchRule.MATCH_KEYWORD -> "只看整段复制内容里有没有这些词（多个用换行分隔，任意一个命中即算），带不带链接都生效；想避免「提一嘴品牌词」被误判，在下面加一条链接校验正则"
-    else -> "按域名匹配，子域名一并命中；多个用空格分隔"
+    DispatchRule.MATCH_EXACT -> Str.t("整条链接完全一致才命中")
+    DispatchRule.MATCH_REGEX -> Str.t("按正则表达式匹配完整链接")
+    DispatchRule.MATCH_TEXT -> Str.t("对整段复制内容做正则；内容里没有网页链接时才生效，适合地址、ed2k 这类纯文本")
+    DispatchRule.MATCH_KEYWORD -> Str.t("只看整段复制内容里有没有这些词（多个用换行分隔，任意一个命中即算），带不带链接都生效；想避免「提一嘴品牌词」被误判，在下面加一条链接校验正则")
+    else -> Str.t("按域名匹配，子域名一并命中；多个用空格分隔")
 }
 
 /**
@@ -394,7 +395,7 @@ fun DispatchScreen(
         scope.launch {
             val json = store.exportJson(store.load())
             val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
-            if (!ok) HintState.show("规则未下发：LSPosed 未连接，本机无 root")
+            if (!ok) HintState.show(Str.t("规则未下发：LSPosed 未连接，本机无 root"))
         }
     }
 
@@ -617,7 +618,7 @@ fun DispatchScreen(
                     }
                     commit(list)
                     // 编辑页保存后不关闭页面，界面上没有任何变化，必须给一句确认
-                    HintState.show("已保存")
+                    HintState.show(Str.t("已保存"))
                     // 新增保存后转为编辑态：用户可能还要继续改，不退回列表
                     if (index < 0) editing = placedAt ?: 0
                 },
@@ -626,14 +627,14 @@ fun DispatchScreen(
 
         val count = rules.count { ruleKey(it) in selected }
     AppDialog(show = deleteOpen, onDismiss = { deleteOpen = false }) {
-            AppText("删除规则", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            AppText(Str.t("删除规则"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(8.dp))
-            AppText("已选中的 $count 条规则会被删除。", fontSize = 14.sp)
+            AppText(Str.t("已选中的 %d 条规则会被删除。", count), fontSize = 14.sp)
             Spacer(Modifier.height(12.dp))
             DialogActions {
-                DialogAction("取消", onClick = { deleteOpen = false })
+                DialogAction(Str.t("取消"), onClick = { deleteOpen = false })
                 DialogAction(
-                    "删除",
+                    Str.t("删除"),
                     primary = true,
                     onClick = {
                         val rest = rules.filterNot { ruleKey(it) in selected }
@@ -646,43 +647,43 @@ fun DispatchScreen(
         }
 
     AppDialog(show = sortOpen, onDismiss = { sortOpen = false }) {
-            AppText("整理规则", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            AppText(Str.t("整理规则"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(6.dp))
             AppText(
-                "勾选的维度会依次比较，规则顺序就是匹配优先级。锁定的规则不参与排序，停在原位。",
+                Str.t("勾选的维度会依次比较，规则顺序就是匹配优先级。锁定的规则不参与排序，停在原位。"),
                 fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(6.dp))
             SortOptionRow(
-                title = "按匹配精度",
-                summary = "具体子域排在主域名、正则之前",
+                title = Str.t("按匹配精度"),
+                summary = Str.t("具体子域排在主域名、正则之前"),
                 checked = sortPrefs.precision,
                 onCheckedChange = { sortPrefs = sortPrefs.copy(precision = it) },
             )
             GroupDivider()
             SortOptionRow(
-                title = "已启用在前",
-                summary = "开启的规则置顶，关闭的沉底",
+                title = Str.t("已启用在前"),
+                summary = Str.t("开启的规则置顶，关闭的沉底"),
                 checked = sortPrefs.enabled,
                 onCheckedChange = { sortPrefs = sortPrefs.copy(enabled = it) },
             )
             GroupDivider()
             SortOptionRow(
-                title = "按名称 (A-Z)",
-                summary = "按规则名称拼音或字母顺序",
+                title = Str.t("按名称 (A-Z)"),
+                summary = Str.t("按规则名称拼音或字母顺序"),
                 checked = sortPrefs.name,
                 onCheckedChange = { sortPrefs = sortPrefs.copy(name = it) },
             )
             Spacer(Modifier.height(12.dp))
             DialogActions {
-                DialogAction("取消", onClick = { sortOpen = false })
+                DialogAction(Str.t("取消"), onClick = { sortOpen = false })
                 DialogAction(
-                    "应用排序",
+                    Str.t("应用排序"),
                     primary = true,
                     onClick = {
                         if (!sortPrefs.precision && !sortPrefs.enabled && !sortPrefs.name) {
-                            HintState.show("请选择排序方式")
+                            HintState.show(Str.t("请选择排序方式"))
                         } else {
                             applySort()
                         }
@@ -701,11 +702,11 @@ fun DispatchScreen(
     }
 
     AppDialog(show = menuOpen, onDismiss = { menuOpen = false }) {
-            AppText("规则管理", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            AppText(Str.t("规则管理"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(10.dp))
             BasicComponent(
-                title = "从云端仓库恢复",
-                summary = "打开即拉官方仓库，逐条勾选导入",
+                title = Str.t("从云端仓库恢复"),
+                summary = Str.t("打开即拉官方仓库，逐条勾选导入"),
                 onClick = {
                     menuOpen = false
                     cloudOpen = true
@@ -713,8 +714,8 @@ fun DispatchScreen(
             )
             GroupDivider()
             BasicComponent(
-                title = "文本粘贴导入",
-                summary = "粘贴一段文本，单条多条都行",
+                title = Str.t("文本粘贴导入"),
+                summary = Str.t("粘贴一段文本，单条多条都行"),
                 onClick = {
                     menuOpen = false
                     pasteOpen = true
@@ -722,8 +723,8 @@ fun DispatchScreen(
             )
             GroupDivider()
             BasicComponent(
-                title = "导出为文本",
-                summary = "勾选要导出的规则，预览后复制或存文件",
+                title = Str.t("导出为文本"),
+                summary = Str.t("勾选要导出的规则，预览后复制或存文件"),
                 onClick = {
                     menuOpen = false
                     exporting = true
@@ -731,7 +732,7 @@ fun DispatchScreen(
             )
             Spacer(Modifier.height(10.dp))
             DialogActions {
-                DialogAction("关闭", onClick = { menuOpen = false })
+                DialogAction(Str.t("关闭"), onClick = { menuOpen = false })
             }
         }
 
@@ -747,7 +748,7 @@ fun DispatchScreen(
                 cloudOpen = false
                 markFresh(result.addedRules)
                 val off = adjusted.count { !it.enabled }
-                val tail = if (off > 0) "，$off 条目标应用未安装，已关闭" else ""
+                val tail = if (off > 0) Str.t("，%d 条目标应用未安装，已关闭", off) else ""
                 HintState.show(importHint(result.addedRules, result.skipped, tail))
             },
         )
@@ -774,7 +775,7 @@ fun DispatchScreen(
     val selectClose: (@Composable () -> Unit)? = if (selecting) {
         {
             GlassIconButton(onClick = { exitSelect() }) {
-                Icon(NxbIcons.close, contentDescription = "退出选择")
+                Icon(NxbIcons.close, contentDescription = Str.t("退出选择"))
             }
         }
     } else {
@@ -782,14 +783,14 @@ fun DispatchScreen(
     }
 
     NxbPageScaffold(
-        title = if (selecting) "已选 ${selected.size}" else "规则",
-        largeTitle = if (selecting) "已选 ${selected.size}" else "链接直达应用",
+        title = if (selecting) Str.t("已选 %d", selected.size) else Str.t("规则"),
+        largeTitle = if (selecting) Str.t("已选 %d", selected.size) else Str.t("链接直达应用"),
         scrollBehavior = scrollBehavior,
         // 副标题只在展开态显示：折叠态只留「规则」，不再和紧凑标题挤成两行
         floatingSubtitle = if (selecting) {
-            "点按选择，拖右侧把手调整顺序"
+            Str.t("点按选择，拖右侧把手调整顺序")
         } else {
-            "点击：接管应用内触发；复制：任意应用触发"
+            Str.t("点击：接管应用内触发；复制：任意应用触发")
         },
         navigationIcon = selectClose,
         // 新增规则的加号不在这里画：提到 AppRoot 层与应用页共用同一颗，
@@ -805,7 +806,7 @@ fun DispatchScreen(
                 GlassIconButton(onClick = {
                     val ids = selected
                     if (ids.isEmpty()) {
-                        HintState.show("请先选择规则")
+                        HintState.show(Str.t("请先选择规则"))
                     } else {
                         val lock = anyUnlocked
                         commit(
@@ -815,28 +816,28 @@ fun DispatchScreen(
                         )
                     }
                 }) {
-                    Icon(NxbIcons.lock, contentDescription = "锁定位次")
+                    Icon(NxbIcons.lock, contentDescription = Str.t("锁定位次"))
                 }
                 // 整理与删除都收到顶栏：底部工具栏会压住列表，也不符合 Miuix 的观感
                 GlassIconButton(onClick = { sortOpen = true }) {
-                    Icon(NxbIcons.sort, contentDescription = "整理规则")
+                    Icon(NxbIcons.sort, contentDescription = Str.t("整理规则"))
                 }
                 GlassIconButton(onClick = {
                     // 允许「已选 0」停在选择模式里，这时删除不该弹一个「0 条会被删除」的框
                     if (selected.isEmpty()) {
-                        HintState.show("没有选中规则")
+                        HintState.show(Str.t("没有选中规则"))
                     } else {
                         deleteOpen = true
                     }
                 }) {
-                    Icon(NxbIcons.delete, contentDescription = "删除选中")
+                    Icon(NxbIcons.delete, contentDescription = Str.t("删除选中"))
                 }
             } else {
                 GlassIconButton(onClick = { testOpen = true }) {
-                    Icon(NxbIcons.play, contentDescription = "测试规则")
+                    Icon(NxbIcons.play, contentDescription = Str.t("测试规则"))
                 }
                 GlassIconButton(onClick = { menuOpen = true }) {
-                    Icon(NxbIcons.more, contentDescription = "导入导出")
+                    Icon(NxbIcons.more, contentDescription = Str.t("导入导出"))
                 }
             }
         },
@@ -879,11 +880,11 @@ fun DispatchScreen(
                 item {
                     GroupCard {
                         BasicComponent(
-                            title = "规则总开关",
+                            title = Str.t("规则总开关"),
                             summary = if (rulesEnabled) {
-                                "关闭后规则全部暂停"
+                                Str.t("关闭后规则全部暂停")
                             } else {
-                                "已暂停，链接交给浏览器"
+                                Str.t("已暂停，链接交给浏览器")
                             },
                             endActions = {
                                 Switch(
@@ -914,9 +915,9 @@ fun DispatchScreen(
                             // 空状态就是最好的引导位：把云仓库入口放在这里，
                             // 比让新用户去右上角 ⋮ 里翻「规则管理」可发现得多。
                             BasicComponent(
-                                title = "尚未配置规则",
-                                summary = "当前所有链接仍交由系统浏览器打开。\n" +
-                                    "点这里从官方仓库导入 40 条常用规则",
+                                title = Str.t("尚未配置规则"),
+                                summary = Str.t("当前所有链接仍交由系统浏览器打开。\n") +
+                                    Str.t("点这里从官方仓库导入 40 条常用规则"),
                                 endActions = { NxbArrow() },
                                 onClick = { cloudOpen = true },
                             )
@@ -932,7 +933,7 @@ fun DispatchScreen(
                                 .padding(end = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            SmallTitle("规则")
+                            SmallTitle(Str.t("规则"))
                             // 已启用/总数，只给数字：小标题旁边一眼能看出有多少条在生效。
                             // SmallTitle 自带 28dp 横向内边距，左移把数字拉回「规则」两个字后面
                             AppText(
@@ -959,7 +960,7 @@ fun DispatchScreen(
                                         .padding(horizontal = 14.dp, vertical = 7.dp),
                                 ) {
                                     AppText(
-                                        text = if (allSelected) "取消全选" else "全选 ${keys.size}",
+                                        text = if (allSelected) "取消全选" else Str.t("全选 %d", keys.size),
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = MiuixTheme.colorScheme.primary,
@@ -976,7 +977,7 @@ fun DispatchScreen(
                             AppSearchBar(
                                 query = search,
                                 onQueryChange = { search = it },
-                                placeholder = "名称或域名",
+                                placeholder = Str.t("名称或域名"),
                             )
                         }
                     }
@@ -988,7 +989,7 @@ fun DispatchScreen(
                         item(key = "hint") {
                             if (!selecting) {
                                 AppText(
-                                    "长按规则可多选、整理或删除；越靠前越先命中",
+                                    Str.t("长按规则可多选、整理或删除；越靠前越先命中"),
                                     fontSize = 12.sp,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     modifier = Modifier.padding(start = 28.dp, top = 4.dp, bottom = 2.dp),
@@ -1013,8 +1014,8 @@ fun DispatchScreen(
                             // 过滤到 0 条时这张空态卡片淡进来，而不是替换掉整个列表
                             GroupCard(modifier = Modifier.animateItem()) {
                                 BasicComponent(
-                                    title = "没有匹配的规则",
-                                    summary = "换个名称、域名或应用名试试",
+                                    title = Str.t("没有匹配的规则"),
+                                    summary = Str.t("换个名称、域名或应用名试试"),
                                 )
                             }
                         }
@@ -1331,14 +1332,14 @@ private fun DispatchEditScreen(
         }
     }
 
-    val actionItems = listOf("直接启动", "分享方式", "自定义 Scheme", "复制后启动")
+    val actionItems = listOf(Str.t("直接启动"), Str.t("分享方式"), Str.t("自定义 Scheme"), Str.t("复制后启动"))
     val actionValues = listOf(
         DispatchRule.OPEN_VIEW,
         DispatchRule.OPEN_SEND,
         DispatchRule.OPEN_SCHEME,
         DispatchRule.OPEN_COPY,
     )
-    val matchItems = listOf("域名匹配", "精确匹配", "正则表达式", "文本匹配", "包含关键词")
+    val matchItems = listOf(Str.t("域名匹配"), Str.t("精确匹配"), Str.t("正则表达式"), Str.t("文本匹配"), Str.t("包含关键词"))
     val matchValues = listOf(
         DispatchRule.MATCH_HOST,
         DispatchRule.MATCH_EXACT,
@@ -1350,22 +1351,22 @@ private fun DispatchEditScreen(
     fun submit() {
         val check = matchCheck(rule.match, rule.matchMode)
         when {
-            rule.target.isBlank() -> HintState.show("请选择目标应用")
-            rule.match.isBlank() -> HintState.show("请填写匹配内容")
+            rule.target.isBlank() -> HintState.show(Str.t("请选择目标应用"))
+            rule.match.isBlank() -> HintState.show(Str.t("请填写匹配内容"))
             !check.ok -> HintState.show(check.message)
             else -> onSave(rule)
         }
     }
 
     NxbPageScaffold(
-        title = if (isNew) "新增规则" else "编辑规则",
-        largeTitle = if (isNew) "新增规则" else "编辑规则",
+        title = if (isNew) Str.t("新增规则") else Str.t("编辑规则"),
+        largeTitle = if (isNew) Str.t("新增规则") else Str.t("编辑规则"),
         scrollBehavior = scrollBehavior,
         // 这一页全是输入框，键盘弹起时必须让出高度，否则最后一个框（保存前自检）会被盖住
         imeAware = true,
         navigationIcon = {
             GlassIconButton(onClick = onCancel) {
-                Icon(NxbIcons.back, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
         actions = {
@@ -1380,7 +1381,7 @@ private fun DispatchEditScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AppText(
-                    "保存",
+                    Str.t("保存"),
                     fontSize = 15.sp,
                     color = Color.White,
                     fontWeight = FontWeight.Medium,
@@ -1402,30 +1403,30 @@ private fun DispatchEditScreen(
             var extractValue by remember {
                 mutableStateOf(TextFieldValue(rule.extract, TextRange(rule.extract.length)))
             }
-            SmallTitle("规则名称")
+            SmallTitle(Str.t("规则名称"))
             GroupCard {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     TextField(
                         value = rule.name,
                         onValueChange = { rule = rule.copy(name = it) },
-                        label = "留空显示应用名",
+                        label = Str.t("留空显示应用名"),
                         useLabelAsPlaceholder = true,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(6.dp))
                     AppText(
-                        "列表中的显示名，用于区分同一应用的多条规则",
+                        Str.t("列表中的显示名，用于区分同一应用的多条规则"),
                         fontSize = 12.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
             }
 
-            SmallTitle("匹配条件")
+            SmallTitle(Str.t("匹配条件"))
             GroupCard {
                 GlassDropdownPreference(
-                    title = "匹配模式",
+                    title = Str.t("匹配模式"),
                     items = matchItems,
                     selectedIndex = matchValues.indexOf(rule.matchMode).coerceAtLeast(0),
                     backdrop = LocalGlassBackdrop.current,
@@ -1437,11 +1438,11 @@ private fun DispatchEditScreen(
                         value = rule.match,
                         onValueChange = { rule = rule.copy(match = it) },
                         label = when (rule.matchMode) {
-                            DispatchRule.MATCH_REGEX -> "正则表达式"
-                            DispatchRule.MATCH_TEXT -> "文本正则，例如：省|市|区"
-                            DispatchRule.MATCH_KEYWORD -> "关键词，多个用换行分隔，例如：抖省省"
-                            DispatchRule.MATCH_EXACT -> "完整链接，多个用空格分隔"
-                            else -> "域名或关键词，多个用空格分隔"
+                            DispatchRule.MATCH_REGEX -> Str.t("正则表达式")
+                            DispatchRule.MATCH_TEXT -> Str.t("文本正则，例如：省|市|区")
+                            DispatchRule.MATCH_KEYWORD -> Str.t("关键词，多个用换行分隔，例如：抖省省")
+                            DispatchRule.MATCH_EXACT -> Str.t("完整链接，多个用空格分隔")
+                            else -> Str.t("域名或关键词，多个用空格分隔")
                         },
                         useLabelAsPlaceholder = true,
                         singleLine = rule.matchMode != DispatchRule.MATCH_REGEX &&
@@ -1452,7 +1453,7 @@ private fun DispatchEditScreen(
                     Spacer(Modifier.height(6.dp))
                     val check = matchCheck(rule.match, rule.matchMode)
                     AppText(
-                        if (check.ok) "✓ ${check.message}" else "✗ ${check.message}",
+                        if (check.ok) Str.t("✓ %s", Str.t(check.message)) else Str.t("✗ %s", Str.t(check.message)),
                         fontSize = 12.sp,
                         color = if (check.ok) {
                             MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -1464,7 +1465,7 @@ private fun DispatchEditScreen(
                     if (sug != null && sug != rule.match) {
                         Spacer(Modifier.height(4.dp))
                         AppText(
-                            "点这里换成 $sug",
+                            Str.t("点这里换成 %s", sug),
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.primary,
                             modifier = Modifier.clickable { rule = rule.copy(match = sug) },
@@ -1490,7 +1491,7 @@ private fun DispatchEditScreen(
                         )
                         Spacer(Modifier.height(12.dp))
                         AppText(
-                            "链接校验正则",
+                            Str.t("链接校验正则"),
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
@@ -1511,7 +1512,7 @@ private fun DispatchEditScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         AppText(
-                            "只做校验，不改写最终地址；关键词模式下启动模板的 {1} 也不会由它填充",
+                            Str.t("只做校验，不改写最终地址；关键词模式下启动模板的 {1} 也不会由它填充"),
                             fontSize = 11.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
@@ -1519,13 +1520,13 @@ private fun DispatchEditScreen(
                 }
             }
 
-            SmallTitle("目标应用")
+            SmallTitle(Str.t("目标应用"))
             GroupCard {
                 BasicComponent(
                     title = rule.target.takeIf { it.isNotBlank() }?.let { pkg ->
                         installed.firstOrNull { it.pkg == pkg }?.label ?: pkg
-                    } ?: "选择目标应用",
-                    summary = rule.target.ifBlank { "从已安装应用中选择" },
+                    } ?: Str.t("选择目标应用"),
+                    summary = rule.target.ifBlank { Str.t("从已安装应用中选择") },
                     startAction = if (rule.target.isNotBlank()) {
                         { AppIcon(rule.target, size = 36.dp) }
                     } else {
@@ -1537,8 +1538,8 @@ private fun DispatchEditScreen(
                 if (rule.action != DispatchRule.OPEN_COPY) {
                     GroupDivider()
                     BasicComponent(
-                        title = "指定入口页面",
-                        summary = rule.activity.ifBlank { "留空则由系统按链接类型解析" },
+                        title = Str.t("指定入口页面"),
+                        summary = rule.activity.ifBlank { Str.t("留空则由系统按链接类型解析") },
                         endActions = { NxbArrow() },
                         onClick = { entryOpen = true },
                     )
@@ -1546,8 +1547,8 @@ private fun DispatchEditScreen(
                 // 触发来源跟匹配模式一样是下拉：放在启动方式之前，改完来源再改动作
                 GroupDivider()
                 GlassDropdownPreference(
-                    title = "触发来源",
-                    items = listOf("点击与复制", "仅点击", "仅复制"),
+                    title = Str.t("触发来源"),
+                    items = listOf(Str.t("点击与复制"), Str.t("仅点击"), Str.t("仅复制")),
                     selectedIndex = when (rule.source) {
                         DispatchRule.FROM_CLICK -> 1
                         DispatchRule.FROM_COPY -> 2
@@ -1566,7 +1567,7 @@ private fun DispatchEditScreen(
                 )
                 GroupDivider()
                 GlassDropdownPreference(
-                    title = "启动方式",
+                    title = Str.t("启动方式"),
                     items = actionItems,
                     selectedIndex = actionValues.indexOf(rule.action).coerceAtLeast(0),
                     backdrop = LocalGlassBackdrop.current,
@@ -1608,7 +1609,7 @@ private fun DispatchEditScreen(
                 GroupCard(Modifier.padding(top = 10.dp)) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                         AppText(
-                            "启动模板",
+                            Str.t("启动模板"),
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
@@ -1663,7 +1664,7 @@ private fun DispatchEditScreen(
                             // 提取正则紧跟模板：两者是配套的（一个抓捕获组、一个回填 {1}），
                             // 分开放会让人以为「链接重写」是另一个独立功能。
                             AppText(
-                                "提取用正则",
+                                Str.t("提取用正则"),
                                 fontSize = 12.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
@@ -1689,11 +1690,11 @@ private fun DispatchEditScreen(
                 }
             }
 
-            SmallTitle("高级选项")
+            SmallTitle(Str.t("高级选项"))
             GroupCard {
                 BasicComponent(
-                    title = "解析短链接",
-                    summary = "跟随 302 取得最终地址后再参与匹配",
+                    title = Str.t("解析短链接"),
+                    summary = Str.t("跟随 302 取得最终地址后再参与匹配"),
                     endActions = {
                         Switch(
                             checked = rule.resolve302,
@@ -1703,8 +1704,8 @@ private fun DispatchEditScreen(
                 )
                 GroupDivider()
                 BasicComponent(
-                    title = "解析后二次匹配",
-                    summary = "解析出的地址命中其他规则时，改用该规则",
+                    title = Str.t("解析后二次匹配"),
+                    summary = Str.t("解析出的地址命中其他规则时，改用该规则"),
                     endActions = {
                         Switch(
                             checked = rule.redistribute,
@@ -1714,8 +1715,8 @@ private fun DispatchEditScreen(
                 )
                 GroupDivider()
                 BasicComponent(
-                    title = "跳转前清空系统剪贴板",
-                    summary = "仅复制直达命中此规则时生效，避免跳转后二次弹窗询问；清空失败则取消跳转",
+                    title = Str.t("跳转前清空系统剪贴板"),
+                    summary = Str.t("仅复制直达命中此规则时生效，避免跳转后二次弹窗询问；清空失败则取消跳转"),
                     endActions = {
                         Switch(
                             checked = rule.clearClipboardBeforeJump,
@@ -1725,13 +1726,13 @@ private fun DispatchEditScreen(
                 )
             }
 
-            SmallTitle("保存前自检")
+            SmallTitle(Str.t("保存前自检"))
             GroupCard {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     TextField(
                         value = sample,
                         onValueChange = { sample = it },
-                        label = "粘一条真实链接试试",
+                        label = Str.t("粘一条真实链接试试"),
                         useLabelAsPlaceholder = true,
                         singleLine = true,
                         interactionSource = sampleInteraction,
@@ -1739,7 +1740,7 @@ private fun DispatchEditScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     val targetLabel = if (rule.target.isBlank()) {
-                        "（未选目标应用）"
+                        Str.t("（未选目标应用）")
                     } else {
                         remember(rule.target) {
                             runCatching {
@@ -1770,10 +1771,10 @@ private fun DispatchEditScreen(
     }
 
     AppDialog(show = entryOpen, onDismiss = { entryOpen = false }) {
-            AppText("指定入口页面", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            AppText(Str.t("指定入口页面"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(6.dp))
             AppText(
-                "「直接启动」「分享方式」有效，留空由系统按链接类型解析",
+                Str.t("「直接启动」「分享方式」有效，留空由系统按链接类型解析"),
                 fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -1781,8 +1782,8 @@ private fun DispatchEditScreen(
             LazyColumn(Modifier.heightIn(max = 380.dp)) {
                 item {
                     BasicComponent(
-                        title = "由系统解析",
-                        summary = if (rule.activity.isBlank()) "当前选择" else "清空指定入口",
+                        title = Str.t("由系统解析"),
+                        summary = if (rule.activity.isBlank()) "当前选择" else Str.t("清空指定入口"),
                         onClick = {
                             rule = rule.copy(activity = "")
                             entryOpen = false
@@ -1792,15 +1793,15 @@ private fun DispatchEditScreen(
                 if (entries.isEmpty()) {
                     item {
                         BasicComponent(
-                            title = "无可探测入口",
-                            summary = "未声明 VIEW 或 SEND 时可留空",
+                            title = Str.t("无可探测入口"),
+                            summary = Str.t("未声明 VIEW 或 SEND 时可留空"),
                         )
                     }
                 } else {
                     items(entries, key = { it.first }) { entry ->
                         BasicComponent(
                             title = entry.second,
-                            summary = if (entry.first == rule.activity) "当前选择" else entry.first,
+                            summary = if (entry.first == rule.activity) Str.t("当前选择") else entry.first,
                             onClick = {
                                 rule = rule.copy(activity = entry.first)
                                 entryOpen = false
@@ -1811,7 +1812,7 @@ private fun DispatchEditScreen(
             }
             Spacer(Modifier.height(10.dp))
             DialogActions {
-                DialogAction("关闭", onClick = { entryOpen = false })
+                DialogAction(Str.t("关闭"), onClick = { entryOpen = false })
             }
         }
 
@@ -1862,10 +1863,10 @@ private fun AppPickerDialog(
     }
 
     AppDialog(onDismiss = onDismiss) {
-        AppText("选择目标应用", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        AppText(Str.t("选择目标应用"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(10.dp))
         NxbFilterChips(
-            labels = listOf("全部应用", "用户", "系统"),
+            labels = listOf(Str.t("全部应用"), Str.t("用户"), Str.t("系统")),
             selected = category,
             onSelect = { category = it },
         )
@@ -1879,7 +1880,7 @@ private fun AppPickerDialog(
         Spacer(Modifier.height(8.dp))
         if (filtered.isEmpty()) {
             AppText(
-                "没有匹配的应用",
+                Str.t("没有匹配的应用"),
                 fontSize = 14.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -1894,7 +1895,7 @@ private fun AppPickerDialog(
                             fadeOutSpec = Motion.Fade,
                         ),
                         title = item.label,
-                        summary = if (item.pkg == selected) "当前选择" else item.pkg,
+                        summary = if (item.pkg == selected) Str.t("当前选择") else item.pkg,
                         startAction = { AppIcon(item.pkg, size = 32.dp) },
                         onClick = { onPick(item) },
                     )
@@ -1903,7 +1904,7 @@ private fun AppPickerDialog(
         }
         Spacer(Modifier.height(10.dp))
         DialogActions {
-            DialogAction("取消", onClick = onDismiss)
+            DialogAction(Str.t("取消"), onClick = onDismiss)
         }
     }
 }
@@ -1924,7 +1925,7 @@ private fun CloudImportDialog(
     var custom by remember { mutableStateOf("") }
     var editingAddress by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var loadingText by remember { mutableStateOf("正在获取官方仓库…") }
+    var loadingText by remember { mutableStateOf(Str.t("正在获取官方仓库…")) }
     var message by remember { mutableStateOf<String?>(null) }
     var source by remember { mutableStateOf("") }
     /** 当前 [fetched] 对应的是哪个地址（空串 = 官方仓库）：改过地址但没重新获取时要能看出来。 */
@@ -1941,7 +1942,7 @@ private fun CloudImportDialog(
         if (busy) return
         busy = true
         // 填了自定义地址还说「正在获取官方仓库」会把来源搞混
-        loadingText = if (custom.trim().isEmpty()) "正在获取官方仓库…" else "正在获取自定义地址…"
+        loadingText = if (custom.trim().isEmpty()) Str.t("正在获取官方仓库…") else Str.t("正在获取自定义地址…")
         message = null
         source = ""
         fetched = emptyList()
@@ -1957,7 +1958,7 @@ private fun CloudImportDialog(
                             scope.launch(Dispatchers.Main) { loadingText = progress }
                         }
                     } else {
-                        CloudRules.fetch(url) to "自定义地址"
+                        CloudRules.fetch(url) to Str.t("自定义地址")
                     }
                 }
             }
@@ -1972,9 +1973,9 @@ private fun CloudImportDialog(
                 adjusted = normalized
                 checked = normalized.map { true }
                 source = from
-                message = if (list.isEmpty()) "远端 0 条：没有解析到有效规则" else null
+                message = if (list.isEmpty()) Str.t("远端 0 条：没有解析到有效规则") else null
             }.onFailure {
-                message = "获取失败：${it.message ?: it.javaClass.simpleName}"
+                message = Str.t("获取失败：%s", it.message ?: it.javaClass.simpleName)
             }
         }
     }
@@ -2003,16 +2004,16 @@ private fun CloudImportDialog(
     val summary = when {
         busy -> null
         fetched.isEmpty() -> message
-        picked.isEmpty() -> "$source · ${fetched.size} 条 · 已选 0，导入不会新增"
-        else -> "$source · ${fetched.size} 条 · 已选 ${picked.size}" +
-            " · 可新增 ${merged?.added ?: 0} · 已存在 ${merged?.skipped ?: 0}"
+        picked.isEmpty() -> Str.t("%s · %d 条 · 已选 0，导入不会新增", source, fetched.size)
+        else -> Str.t("%s · %d 条 · 已选 %d", source, fetched.size, picked.size) +
+            Str.t(" · 可新增 %d · 已存在 %d", merged?.added ?: 0, merged?.skipped ?: 0)
     }
 
     AppDialog(onDismiss = onDismiss) {
-        AppText("从云端仓库恢复", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        AppText(Str.t("从云端仓库恢复"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(6.dp))
         AppText(
-            if (busy) loadingText else "逐条预览，勾选后合并导入",
+            if (busy) loadingText else Str.t("逐条预览，勾选后合并导入"),
             fontSize = 12.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
@@ -2030,7 +2031,7 @@ private fun CloudImportDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AppText(
-                        if (allOn) "取消全选" else "全选",
+                        if (allOn) Str.t("取消全选") else Str.t("全选"),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         color = MiuixTheme.colorScheme.primary,
@@ -2041,7 +2042,7 @@ private fun CloudImportDialog(
                     )
                     if (freshCount > 0 && freshCount < fetched.size) {
                         AppText(
-                            if (onlyFresh) "看全部" else "仅看新增 $freshCount",
+                            if (onlyFresh) Str.t("看全部") else Str.t("仅看新增 %d", freshCount),
                             fontSize = 13.sp,
                             color = MiuixTheme.colorScheme.primary,
                             modifier = Modifier
@@ -2052,7 +2053,7 @@ private fun CloudImportDialog(
                     }
                 }
                 AppText(
-                    "已选 ${picked.size}/${fetched.size}",
+                    Str.t("已选 %d/%d", picked.size, fetched.size),
                     fontSize = 13.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -2095,7 +2096,7 @@ private fun CloudImportDialog(
                             AppText(
                                 "${matchLabel(rule.matchMode)} " +
                                     "${matchSummary(rule.match)} · ${actionLabel(rule.action)}" +
-                                    if (rule.enabled) "" else " · 默认关闭",
+                                    if (rule.enabled) "" else Str.t(" · 默认关闭"),
                                 fontSize = 11.sp,
                                 maxLines = 1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -2105,7 +2106,7 @@ private fun CloudImportDialog(
                             Spacer(Modifier.width(8.dp))
                             // 只标新增：已存在的不加任何字，也不压暗，和平时一样可选
                             AppText(
-                                "新增",
+                                Str.t("新增"),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MiuixTheme.colorScheme.primary,
@@ -2118,7 +2119,7 @@ private fun CloudImportDialog(
 
         Spacer(Modifier.height(6.dp))
         AppText(
-            if (editingAddress) "收起" else "填写其他地址",
+            if (editingAddress) Str.t("收起") else Str.t("填写其他地址"),
             fontSize = 12.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier
@@ -2131,7 +2132,7 @@ private fun CloudImportDialog(
             TextField(
                 value = custom,
                 onValueChange = { custom = it },
-                label = "https://…/rules.json（留空用官方仓库）",
+                label = Str.t("https://…/rules.json（留空用官方仓库）"),
                 useLabelAsPlaceholder = true,
                 singleLine = false,
                 modifier = Modifier.fillMaxWidth(),
@@ -2149,10 +2150,10 @@ private fun CloudImportDialog(
                 } else {
                     AppText(
                         when {
-                            typed.isEmpty() && loadedUrl.isEmpty() -> "当前就是官方仓库"
-                            typed == loadedUrl -> "已按这个地址获取"
-                            typed.isEmpty() -> "留空会回到官方仓库，点右侧「获取」"
-                            else -> "地址已改动，点右侧「获取」"
+                            typed.isEmpty() && loadedUrl.isEmpty() -> Str.t("当前就是官方仓库")
+                            typed == loadedUrl -> Str.t("已按这个地址获取")
+                            typed.isEmpty() -> Str.t("留空会回到官方仓库，点右侧「获取」")
+                            else -> Str.t("地址已改动，点右侧「获取」")
                         },
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -2161,7 +2162,7 @@ private fun CloudImportDialog(
                     )
                 }
                 AppText(
-                    if (busy) "获取中…" else "获取",
+                    if (busy) Str.t("获取中…") else Str.t("获取"),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = if (busy) MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -2176,13 +2177,13 @@ private fun CloudImportDialog(
 
         Spacer(Modifier.height(12.dp))
         DialogActions {
-            DialogAction("取消", onClick = onDismiss)
+            DialogAction(Str.t("取消"), onClick = onDismiss)
             DialogAction(
                 when {
-                    busy -> "获取中…"
-                    fetched.isEmpty() -> "重试"
-                    custom.trim() != loadedUrl -> "获取该地址"
-                    else -> "导入 ${picked.size} 条"
+                    busy -> Str.t("获取中…")
+                    fetched.isEmpty() -> Str.t("重试")
+                    custom.trim() != loadedUrl -> Str.t("获取该地址")
+                    else -> Str.t("导入 %d 条", picked.size)
                 },
                 primary = true,
                 onClick = {
@@ -2190,7 +2191,7 @@ private fun CloudImportDialog(
                         busy -> Unit
                         fetched.isEmpty() -> load()
                         custom.trim() != loadedUrl -> load()
-                        picked.isEmpty() -> HintState.show("请勾选要导入的规则")
+                        picked.isEmpty() -> HintState.show(Str.t("请勾选要导入的规则"))
                         else -> onImport(picked)
                     }
                 },
@@ -2317,7 +2318,7 @@ private fun CompactRuleRow(
                     // 小锁只表示状态，点行本身还是走选中/编辑，别把手势抢走
                     Icon(
                         NxbIcons.lock,
-                        contentDescription = "位置已锁定",
+                        contentDescription = Str.t("位置已锁定"),
                         modifier = Modifier.size(13.dp),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -2331,7 +2332,7 @@ private fun CompactRuleRow(
                             .padding(horizontal = 5.dp, vertical = 1.dp),
                     ) {
                         AppText(
-                            "新增",
+                            Str.t("新增"),
                             fontSize = 9.sp,
                             color = MiuixTheme.colorScheme.primary,
                         )
@@ -2380,7 +2381,7 @@ private fun CompactRuleRow(
             ) {
                 Icon(
                     NxbIcons.drag,
-                    contentDescription = "拖动排序",
+                    contentDescription = Str.t("拖动排序"),
                     modifier = Modifier.size(18.dp),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -2478,7 +2479,7 @@ private fun TestDialog(
             }
             if (webOk.isFailure) {
                 // 应用内提示统一走官方 Snackbar，不再混用系统 Toast
-                HintState.show("启动失败：" + it.javaClass.simpleName)
+                HintState.show(Str.t("启动失败：") + it.javaClass.simpleName)
             }
         }
     }
@@ -2487,16 +2488,16 @@ private fun TestDialog(
         val raw = input.trim()
         clearHit()
         result = when {
-            raw.isEmpty() -> "先输入链接或一段文本"
-            !rulesEnabled -> "规则总开关已关闭，实际不会命中任何规则"
-            rules.isEmpty() -> "当前没有启用中的规则，将交由系统浏览器打开"
+            raw.isEmpty() -> Str.t("先输入链接或一段文本")
+            !rulesEnabled -> Str.t("规则总开关已关闭，实际不会命中任何规则")
+            rules.isEmpty() -> Str.t("当前没有启用中的规则，将交由系统浏览器打开")
             else -> {
                 // 一次「测试」要把两条触发链路都走一遍：先按点击匹配，没中再按复制匹配。
                 // 只按点击试的话，source=copy 的规则（现在规则表里绝大多数都是）永远显示未命中。
                 val rule = UrlUtil.matchDispatch(raw, rules, DispatchRule.FROM_CLICK)
                     ?: UrlUtil.matchDispatch(raw, rules, DispatchRule.FROM_COPY)
                 if (rule == null) {
-                    "未命中：该链接将交由系统浏览器打开"
+                    Str.t("未命中：该链接将交由系统浏览器打开")
                 } else {
                     val label = names[rule.target] ?: rule.target
                     // 发送动作要的是原文，其它动作（view / scheme / copy）以模板展开结果为准
@@ -2512,15 +2513,17 @@ private fun TestDialog(
                     hitUrl = opened
                     hitInstalled = installed
                     val via = when (rule.source) {
-                        DispatchRule.FROM_CLICK -> "点击触发"
-                        DispatchRule.FROM_COPY -> "复制触发"
-                        else -> "点击或复制"
+                        DispatchRule.FROM_CLICK -> Str.t("点击触发")
+                        DispatchRule.FROM_COPY -> Str.t("复制触发")
+                        else -> Str.t("点击或复制")
                     }
                     buildString {
-                        append("命中（").append(via).append("）→ ")
-                        append(actionLabel(rule.action)).append("｜").append(label)
-                        append("\n最终链接：").append(opened)
-                        if (!installed) append("\n目标应用未安装，实际会改用浏览器打开")
+                        append(Str.t("命中（%s）", via))
+                        append(" → ").append(actionLabel(rule.action)).append("｜").append(label)
+                        append("\n").append(Str.t("最终链接：%s", opened))
+                        if (!installed) {
+                            append("\n").append(Str.t("目标应用未安装，实际会改用浏览器打开"))
+                        }
                     }
                 }
             }
@@ -2528,10 +2531,10 @@ private fun TestDialog(
     }
 
     AppDialog(onDismiss = onDismiss) {
-        AppText("测试规则", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        AppText(Str.t("测试规则"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(6.dp))
         AppText(
-            "按当前启用中的规则判断去向，命中后可跳转测试",
+            Str.t("按当前启用中的规则判断去向，命中后可跳转测试"),
             fontSize = 12.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
@@ -2542,14 +2545,14 @@ private fun TestDialog(
                 input = it
                 clearHit()
             },
-            label = "输入链接或复制内容",
+            label = Str.t("输入链接或复制内容"),
             useLabelAsPlaceholder = true,
             singleLine = false,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(8.dp))
         AppText(
-            result ?: "等待测试",
+            result ?: Str.t("等待测试"),
             fontSize = 13.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
@@ -2559,9 +2562,9 @@ private fun TestDialog(
             Spacer(Modifier.height(10.dp))
             DialogAction(
                 text = if (hitInstalled) {
-                    "打开 " + (names[hitRule.target] ?: hitRule.target)
+                    Str.t("打开 %s", names[hitRule.target] ?: hitRule.target)
                 } else {
-                    "用浏览器打开"
+                    Str.t("用浏览器打开")
                 },
                 primary = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -2570,8 +2573,8 @@ private fun TestDialog(
         }
         Spacer(Modifier.height(12.dp))
         DialogActions {
-            DialogAction("关闭", onClick = onDismiss)
-            DialogAction("执行测试", primary = hitRule == null, onClick = { runTest() })
+            DialogAction(Str.t("关闭"), onClick = onDismiss)
+            DialogAction(Str.t("执行测试"), primary = hitRule == null, onClick = { runTest() })
         }
     }
 }
@@ -2587,31 +2590,31 @@ private data class MatchCheck(
 private fun matchCheck(match: String, mode: String): MatchCheck {
     val v = match.trim()
     if (v.isEmpty()) {
-        return MatchCheck(false, "这一栏决定什么样的链接会被接住，先填一个试试")
+        return MatchCheck(false, Str.t("这一栏决定什么样的链接会被接住，先填一个试试"))
     }
     if (mode == DispatchRule.MATCH_REGEX || mode == DispatchRule.MATCH_TEXT) {
         val err = runCatching { Regex(v) }.exceptionOrNull()
         return if (err == null) {
-            MatchCheck(true, "正则语法正确，保存后立即生效")
+            MatchCheck(true, Str.t("正则语法正确，保存后立即生效"))
         } else {
-            MatchCheck(false, "正则语法错误：" + (err.message ?: "无法编译").take(80))
+            MatchCheck(false, Str.t("正则语法错误：") + (err.message ?: Str.t("无法编译")).take(80))
         }
     }
     if (mode == DispatchRule.MATCH_KEYWORD) {
-        return MatchCheck(true, "文案里出现其中任意一个词就命中")
+        return MatchCheck(true, Str.t("文案里出现其中任意一个词就命中"))
     }
     val first = v.substringBefore(' ').trim()
     val host = UrlUtil.hostOf(first)
     if (mode == DispatchRule.MATCH_HOST) {
         if (first.contains("://") && !host.isNullOrBlank()) {
-            return MatchCheck(true, "这是整条链接，域名是 $host", suggest = host)
+            return MatchCheck(true, Str.t("这是整条链接，域名是 %s", host), suggest = host)
         }
         if (host.isNullOrBlank() && v.contains('/')) {
-            return MatchCheck(false, "域名匹配只比域名，带 / 路径不会命中；只写主机名即可")
+            return MatchCheck(false, Str.t("域名匹配只比域名，带 / 路径不会命中；只写主机名即可"))
         }
-        return MatchCheck(true, "保存后立即生效")
+        return MatchCheck(true, Str.t("保存后立即生效"))
     }
-    return MatchCheck(true, "保存后立即生效")
+    return MatchCheck(true, Str.t("保存后立即生效"))
 }
 
 /** 保存前自检：用一条真实链接走完整匹配，把「会不会命中、最后交给谁」当场说清楚。 */
@@ -2620,37 +2623,38 @@ private data class SelfCheck(val ok: Boolean, val title: String, val detail: Str
 private fun selfCheck(sample: String, rule: DispatchRule, targetLabel: String): SelfCheck {
     val text = sample.trim()
     if (text.isEmpty()) {
-        return SelfCheck(false, "未填示例链接", "粘贴一条链接，检查是否命中")
+        return SelfCheck(false, Str.t("未填示例链接"), Str.t("粘贴一条链接，检查是否命中"))
     }
     if (rule.target.isBlank()) {
-        return SelfCheck(false, "未选目标应用", "请先选择目标应用")
+        return SelfCheck(false, Str.t("未选目标应用"), Str.t("请先选择目标应用"))
     }
     val from = if (rule.source == DispatchRule.FROM_CLICK) DispatchRule.FROM_CLICK else DispatchRule.FROM_COPY
     val hit = UrlUtil.matchDispatch(text, listOf(rule.copy(enabled = true)), from)
     if (hit == null) {
         return SelfCheck(
             false,
-            "该规则不匹配此链接",
+            Str.t("该规则不匹配此链接"),
             when (rule.matchMode) {
-                DispatchRule.MATCH_HOST -> "域名匹配只比主机名，链接里的路径和参数不参与"
-                DispatchRule.MATCH_EXACT -> "精确匹配要求整条链接完全一致"
-                DispatchRule.MATCH_REGEX, DispatchRule.MATCH_TEXT -> "正则没匹配上，先看匹配栏下面的语法提示"
-                DispatchRule.MATCH_KEYWORD -> "文案里没出现关键词，或链接没通过校验正则"
-                else -> "检查匹配模式与内容是否对得上"
+                DispatchRule.MATCH_HOST -> Str.t("域名匹配只比主机名，链接里的路径和参数不参与")
+                DispatchRule.MATCH_EXACT -> Str.t("精确匹配要求整条链接完全一致")
+                DispatchRule.MATCH_REGEX, DispatchRule.MATCH_TEXT -> Str.t("正则没匹配上，先看匹配栏下面的语法提示")
+                DispatchRule.MATCH_KEYWORD -> Str.t("文案里没出现关键词，或链接没通过校验正则")
+                else -> Str.t("检查匹配模式与内容是否对得上")
             },
         )
     }
     val finalUrl = UrlUtil.expandDispatch(text, rule, sample).ifBlank { UrlUtil.findUri(text) ?: text }
     return SelfCheck(
         true,
-        "命中 → 交给 $targetLabel",
-        "最终地址：$finalUrl",
+        Str.t("命中 → 交给 %s", targetLabel),
+        Str.t("最终地址：%s", finalUrl),
     )
 }
 
 
 /** PullToRefresh 默认文案是英文，这里给出简体中文四态（与首页一致）。 */
-private val DispatchRefreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新…", "刷新完成")
+private val DispatchRefreshTexts: List<String>
+    get() = listOf(Str.t("下拉刷新"), Str.t("松开刷新"), Str.t("正在刷新…"), Str.t("刷新完成"))
 
 /**
  * 让气泡服务收掉当前气泡。

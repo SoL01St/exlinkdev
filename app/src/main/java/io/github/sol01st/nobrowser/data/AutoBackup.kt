@@ -1,5 +1,7 @@
 package io.github.sol01st.nobrowser.data
 
+import io.github.sol01st.nobrowser.core.Str
+
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
@@ -42,9 +44,9 @@ object AutoBackup {
     private const val TICK_MS = 6L * 60 * 60 * 1000
 
     fun freqLabel(freq: String): String = when (freq) {
-        FREQ_THREE_DAYS -> "每 3 天"
-        FREQ_WEEKLY -> "每周"
-        else -> "每天"
+        FREQ_THREE_DAYS -> Str.t("每 3 天")
+        FREQ_WEEKLY -> Str.t("每周")
+        else -> Str.t("每天")
     }
 
     private fun intervalMs(freq: String): Long = when (freq) {
@@ -132,7 +134,7 @@ object AutoBackup {
         val store = RuleStore(ctx)
         val file = runCatching { store.backup() }.getOrNull()
         if (file == null) {
-            BackupStatus.recordLocal(ctx, now, "自动备份失败")
+            BackupStatus.recordLocal(ctx, now, Str.t("自动备份失败"))
             sp(ctx).edit().putLong(KEY_LAST, now).commit()
             return "自动备份失败"
         }
@@ -142,21 +144,21 @@ object AutoBackup {
         val wantCloud = cfg.ready && CloudBackupPrefs.autoUpload(ctx)
         if (!wantCloud) {
             sp(ctx).edit().putLong(KEY_LAST, now).commit()
-            return "已自动备份 ${file.name}"
+            return Str.t("已自动备份 %s", file.name)
         }
         if (wifiOnly(ctx) && !isWifi(ctx)) {
-            BackupStatus.recordCloud(ctx, now, "仅 Wi-Fi：当前不是 Wi-Fi")
+            BackupStatus.recordCloud(ctx, now, Str.t("仅 Wi-Fi：当前不是 Wi-Fi"))
             sp(ctx).edit().putLong(KEY_LAST, now).commit()
-            return "已自动备份本地；非 Wi-Fi，跳过云端"
+            return Str.t("已自动备份本地；非 Wi-Fi，跳过云端")
         }
         return runCatching {
             WebDavClient.upload(cfg, file.name, file.readText())
             BackupStatus.recordCloud(ctx, now)
-            "已自动备份并上传 ${file.name}"
+            Str.t("已自动备份并上传 %s", file.name)
         }.getOrElse { e ->
             val msg = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
             BackupStatus.recordCloud(ctx, now, msg)
-            "已自动备份本地；上传失败：$msg"
+            Str.t("已自动备份本地；上传失败：%s", msg)
         }.also {
             sp(ctx).edit().putLong(KEY_LAST, now).commit()
         }

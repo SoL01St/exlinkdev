@@ -1,5 +1,7 @@
 package io.github.sol01st.nobrowser.core
 
+import io.github.sol01st.nobrowser.core.Str
+
 /**
  * 导入时的合并：重复的覆盖，不重复的新增。
  *
@@ -126,11 +128,11 @@ object RuleMerge {
     ): String {
         val fresh = added.map(label)
         val head = when {
-            fresh.isEmpty() -> "没有新增"
-            fresh.size <= 3 -> "新增 ${fresh.size} 条：${fresh.joinToString("、")}"
-            else -> "新增 ${fresh.size} 条：${fresh.take(2).joinToString("、")} 等"
+            fresh.isEmpty() -> Str.t("没有新增")
+            fresh.size <= 3 -> Str.t("新增 %d 条：%s", fresh.size, fresh.joinToString("、"))
+            else -> Str.t("新增 %d 条：%s 等", fresh.size, fresh.take(2).joinToString("、"))
         }
-        val skip = if (skipped > 0) "，跳过 $skipped 条已存在" else ""
+        val skip = if (skipped > 0) Str.t("，跳过 %d 条已存在", skipped) else ""
         return head + skip + tail
     }
 

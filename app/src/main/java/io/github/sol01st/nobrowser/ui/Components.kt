@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import io.github.sol01st.nobrowser.core.LinkRule
+import io.github.sol01st.nobrowser.core.Str
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
@@ -158,7 +159,7 @@ fun listBottomPadding(extra: Dp = 12.dp): Dp =
 fun AppSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
-    placeholder: String = "应用名或包名",
+    placeholder: String = Str.t("应用名或包名"),
     modifier: Modifier = Modifier,
 ) {
     Box(modifier) {
@@ -342,7 +343,7 @@ fun SectionHeader(
             IconButton(onClick = onToggle) {
                 Icon(
                     imageVector = NxbIcons.expandMore,
-                    contentDescription = if (expanded) "折叠" else "展开",
+                    contentDescription = if (expanded) Str.t("折叠") else Str.t("展开"),
                     tint = MiuixTheme.colorScheme.onBackgroundVariant,
                     modifier = Modifier.graphicsLayer { rotationZ = arrowAngle },
                 )
@@ -592,14 +593,14 @@ fun InputDialog(
     // 每次重新打开时把字段刷成最新的 initial，否则第二次打开还是上一次的内容。
     LaunchedEffect(show) { if (show) text = initial }
     AppDialog(show = show, onDismiss = onDismiss) {
-        AppText(title, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        AppText(Str.t(title), fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(12.dp))
-        FieldBox(text, placeholder) { text = it }
+        FieldBox(text, Str.t(placeholder)) { text = it }
         Spacer(Modifier.height(14.dp))
         DialogActions {
-            DialogAction("取消", onClick = onDismiss)
+            DialogAction(Str.t("取消"), onClick = onDismiss)
             DialogAction(
-                "确定",
+                Str.t("确定"),
                 primary = true,
                 onClick = { if (text.isNotBlank()) onConfirm(text.trim()) },
             )
@@ -630,10 +631,10 @@ fun RuleEditDialog(
         }
     }
     AppDialog(show = show, onDismiss = onDismiss) {
-        AppText("编辑规则", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        AppText(Str.t("编辑规则"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(12.dp))
         AppText(
-            "匹配对象",
+            Str.t("匹配对象"),
             fontSize = 12.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
@@ -646,31 +647,31 @@ fun RuleEditDialog(
         )
         Spacer(Modifier.height(6.dp))
         AppText(
-            "入口 = 只有这些页面里点出去的链接才拦（推荐）；目标 = 按打开的网页 Activity 拦。",
+            Str.t("入口 = 只有这些页面里点出去的链接才拦（推荐）；目标 = 按打开的网页 Activity 拦。"),
             fontSize = 11.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(12.dp))
         AppText(
-            "Activity（支持 * 通配）",
+            Str.t("Activity（支持 * 通配）"),
             fontSize = 12.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(6.dp))
-        FieldBox(activity, "Activity 类名") { activity = it }
+        FieldBox(activity, Str.t("Activity 类名")) { activity = it }
         Spacer(Modifier.height(12.dp))
         AppText(
-            "取值方式（ExAuto / ExDat / extras key）",
+            Str.t("取值方式（ExAuto / ExDat / extras key）"),
             fontSize = 12.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(6.dp))
-        FieldBox(key, "ExAuto 或 extras key") { key = it }
+        FieldBox(key, Str.t("ExAuto 或 extras key")) { key = it }
         Spacer(Modifier.height(14.dp))
         DialogActions {
-            DialogAction("取消", onClick = onDismiss)
+            DialogAction(Str.t("取消"), onClick = onDismiss)
             DialogAction(
-                "保存",
+                Str.t("保存"),
                 primary = true,
                 onClick = {
                     if (activity.isNotBlank() && key.isNotBlank()) {
@@ -686,7 +687,7 @@ fun RuleEditDialog(
 @Composable
 private fun ScopeSelector(caller: Boolean, onSelect: (Boolean) -> Unit) {
     TabRowWithContour(
-        tabs = listOf("入口", "目标"),
+        tabs = listOf(Str.t("入口"), Str.t("目标")),
         selectedTabIndex = if (caller) 0 else 1,
         onTabSelected = { index -> onSelect(index == 0) },
         modifier = Modifier.fillMaxWidth(),
@@ -698,7 +699,7 @@ private fun ScopeSelector(caller: Boolean, onSelect: (Boolean) -> Unit) {
 fun CompactConfirmDialog(
     show: Boolean = true,
     message: String,
-    confirmText: String = "删除",
+    confirmText: String = Str.t("删除"),
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -723,13 +724,13 @@ fun SimpleDialog(
     show: Boolean = true,
     title: String,
     text: String,
-    confirmText: String = "知道了",
+    confirmText: String = Str.t("知道了"),
     cancelText: String? = null,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit = onDismiss,
 ) {
     AppDialog(show = show, onDismiss = onDismiss) {
-        AppText(title, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        AppText(Str.t(title), fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(10.dp))
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             text.split("\n\n").forEach { block ->

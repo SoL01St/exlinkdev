@@ -1,5 +1,7 @@
 package io.github.sol01st.nobrowser.data
 
+import io.github.sol01st.nobrowser.core.Str
+
 /**
  * 模块日志：读取宿主进程里 HookEngine 打出的判定日志。
  *
@@ -73,41 +75,41 @@ data class ModuleLogEntry(
 
     val reason: String
         get() = when (kind) {
-            "intercept" -> "已拦截"
-            "dispatch" -> "已分发"
-            "whitelisted" -> "放行 · 白名单"
-            "no-entry" -> "放行 · 页面未登记"
-            "no-target" -> "放行 · 未配置目标"
-            "target-mismatch" -> "放行 · 目标页不匹配"
-            "no-url" -> "放行 · 没取到链接"
-            "scan" -> "放行 · 扫码"
+            "intercept" -> Str.t("已拦截")
+            "dispatch" -> Str.t("已分发")
+            "whitelisted" -> Str.t("放行 · 白名单")
+            "no-entry" -> Str.t("放行 · 页面未登记")
+            "no-target" -> Str.t("放行 · 未配置目标")
+            "target-mismatch" -> Str.t("放行 · 目标页不匹配")
+            "no-url" -> Str.t("放行 · 没取到链接")
+            "scan" -> Str.t("放行 · 扫码")
             "direct" -> when (result) {
-                "ok" -> "已打开"
-                "queued" -> "正在打开"
-                "fallback" -> "退回浏览器"
-                "failed" -> "打开失败"
-                else -> "直达"
+                "ok" -> Str.t("已打开")
+                "queued" -> Str.t("正在打开")
+                "fallback" -> Str.t("退回浏览器")
+                "failed" -> Str.t("打开失败")
+                else -> Str.t("直达")
             }
 
-            else -> "放行 · $kind"
+            else -> Str.t("放行 · %s", kind)
         }
 
     /** 详情里的一句话解释：把「页面未登记」这类术语翻成人话。 */
     val detailHint: String
         get() = when (kind) {
-            "intercept" -> "这次跳转被拦下了，按规则交给目标应用。"
-            "dispatch" -> "拦截之后真的把链接交出去了：下面是交给哪个应用、用什么方式打开、交的是哪条链接。"
-            "whitelisted" -> "链接的域名在这个应用的放行白名单里，故意不拦。"
-            "no-entry" -> "发起这次跳转的页面不在任何规则里，所以照原样打开；想拦它就到「应用」页给这个应用加规则。"
-            "no-target" -> "规则命中了，但目标应用是空的，只能照原样打开。"
-            "target-mismatch" -> "发起页面登记了，但这次打开的目标页不在登记范围里，按原样放行。"
-            "no-url" -> "拦截的两端都对上了，只是那个字段里没有链接（比如纯文本消息），没有可分发的内容。"
-            "scan" -> "长按识别二维码的跳转，故意放行。"
+            "intercept" -> Str.t("这次跳转被拦下了，按规则交给目标应用。")
+            "dispatch" -> Str.t("拦截之后真的把链接交出去了：下面是交给哪个应用、用什么方式打开、交的是哪条链接。")
+            "whitelisted" -> Str.t("链接的域名在这个应用的放行白名单里，故意不拦。")
+            "no-entry" -> Str.t("发起这次跳转的页面不在任何规则里，所以照原样打开；想拦它就到「应用」页给这个应用加规则。")
+            "no-target" -> Str.t("规则命中了，但目标应用是空的，只能照原样打开。")
+            "target-mismatch" -> Str.t("发起页面登记了，但这次打开的目标页不在登记范围里，按原样放行。")
+            "no-url" -> Str.t("拦截的两端都对上了，只是那个字段里没有链接（比如纯文本消息），没有可分发的内容。")
+            "scan" -> Str.t("长按识别二维码的跳转，故意放行。")
             "direct" -> when (result) {
-                "ok" -> "点了气泡，目标应用已经正常打开。"
-                "queued" -> "已经发起启动，结果要等系统回调。"
-                "fallback" -> "目标应用不收这条内容，改用浏览器打开。"
-                "failed" -> "系统拒绝了这次启动，通常是后台启动限制或目标页不对外。"
+                "ok" -> Str.t("点了气泡，目标应用已经正常打开。")
+                "queued" -> Str.t("已经发起启动，结果要等系统回调。")
+                "fallback" -> Str.t("目标应用不收这条内容，改用浏览器打开。")
+                "failed" -> Str.t("系统拒绝了这次启动，通常是后台启动限制或目标页不对外。")
                 else -> ""
             }
 
@@ -117,11 +119,11 @@ data class ModuleLogEntry(
     /** 复制直达的动作名，列表里当副标题用。 */
     val actionLabel: String
         get() = when (action) {
-            "view" -> "直接启动"
-            "send" -> "分享方式"
-            "scheme" -> "自定义 Scheme"
-            "copy" -> "复制后启动"
-            "browser" -> "交给浏览器"
+            "view" -> Str.t("直接启动")
+            "send" -> Str.t("分享方式")
+            "scheme" -> Str.t("自定义 Scheme")
+            "copy" -> Str.t("复制后启动")
+            "browser" -> Str.t("交给浏览器")
             else -> ""
         }
 
@@ -131,10 +133,10 @@ data class ModuleLogEntry(
         append('\t').append(reason)
         packageName?.let { append('\t').append(it) }
         if (isDirect) {
-            rule?.let { append("\t规则=").append(it) }
-            via?.let { append("\t通道=").append(it) }
+            rule?.let { append(Str.t("\t规则=")).append(it) }
+            via?.let { append(Str.t("\t通道=")).append(it) }
         } else if (isDispatch) {
-            action?.let { append("\t动作=").append(it) }
+            action?.let { append(Str.t("\t动作=")).append(it) }
         } else {
             caller?.let { append('\t').append(it) }
             target?.let { append(" → ").append(it) }
@@ -306,9 +308,9 @@ object ModuleLog {
     fun toText(list: List<ModuleLogEntry>): String = buildString {
         val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
             .format(java.util.Date())
-        appendLine("# 不用内置浏览器打开 · 模块日志")
-        appendLine("# 导出时间 $stamp")
-        appendLine("# 共 ${list.size} 条（新的在前）")
+        appendLine(Str.t("# 不用内置浏览器打开 · 模块日志"))
+        appendLine(Str.t("# 导出时间 %s", stamp))
+        appendLine(Str.t("# 共 %d 条（新的在前）", list.size))
         appendLine()
         list.forEach { appendLine(it.toLine()) }
     }

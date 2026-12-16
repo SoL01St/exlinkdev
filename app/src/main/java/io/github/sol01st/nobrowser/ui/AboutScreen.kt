@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sol01st.nobrowser.BuildConfig
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.data.UpdateChecker
 import io.github.sol01st.nobrowser.data.UpdateNotifier
 import io.github.sol01st.nobrowser.data.UiPrefs
@@ -77,7 +78,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
         mutableStateOf(UpdateChecker.cachedLatest(context, BuildConfig.VERSION_NAME))
     }
     var note by remember {
-        mutableStateOf(latest?.let { "发现新版本 $it，点击查看" })
+        mutableStateOf(latest?.let { Str.t("发现新版本 %s，点击查看", it) })
     }
     // 弹窗只在当次检查后弹，不持久化，避免每次进页面都弹
     var pendingUpdate by remember { mutableStateOf<UpdateChecker.Result.Newer?>(null) }
@@ -104,7 +105,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
             when (result) {
                 is UpdateChecker.Result.Newer -> {
                     latest = result.version
-                    note = "发现新版本 ${result.version}，点击查看"
+                    note = Str.t("发现新版本 %s，点击查看", result.version)
                     UpdateChecker.saveLatest(context, result.version)
                     // 不直接跳网页：先弹选择，用户决定去不去
                     pendingUpdate = result
@@ -112,13 +113,13 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
 
                 UpdateChecker.Result.Latest -> {
                     latest = null
-                    note = "已是最新版本"
+                    note = Str.t("已是最新版本")
                     UpdateChecker.clearLatest(context)
                 }
 
                 is UpdateChecker.Result.Failed -> {
                     latest = null
-                    note = "检查失败：${result.reason}"
+                    note = Str.t("检查失败：%s", result.reason)
                     UpdateChecker.clearLatest(context)
                 }
             }
@@ -232,7 +233,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
      * 于是「应用名淡出 → 紧凑标题出现 → 渐进模糊带渐变」是同一个进度的三个阶段。
      */
     NxbPageScaffold(
-        title = "版本信息",
+        title = Str.t("版本信息"),
         // 大标题留一个**不可见的占位**：miuix 的折叠行程取自大标题实测高度，
         // 大标题为空时行程只有一行空文字那么短 ⇒ 折叠进度一滚就满，
         // 紧凑标题立刻出现、渐进模糊带也来不及渐变。
@@ -251,7 +252,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
         },
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(NxbIcons.back, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
     ) { barHeight ->
@@ -353,17 +354,17 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                                     .padding(horizontal = 12.dp),
                             ) {
                                 BasicComponent(
-                                    title = if (checking) "正在检查…" else "检查更新",
+                                    title = if (checking) Str.t("正在检查…") else Str.t("检查更新"),
                                     summary = note
-                                        ?: if (latest != null) "发现新版本 $latest" else "从 GitHub 获取最新版本号",
+                                        ?: if (latest != null) Str.t("发现新版本 %s", latest) else Str.t("从 GitHub 获取最新版本号"),
                                     enabled = !checking,
                                     endActions = { NxbArrow() },
                                     onClick = { checkUpdate() },
                                 )
                                 GroupDivider(startIndent = 16.dp)
                                 BasicComponent(
-                                    title = "自动检查更新",
-                                    summary = "启动时检查 GitHub 最新版本",
+                                    title = Str.t("自动检查更新"),
+                                    summary = Str.t("启动时检查 GitHub 最新版本"),
                                     endActions = {
                                         Switch(
                                             checked = autoCheck,
@@ -386,14 +387,14 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
                                 )
                                 GroupDivider(startIndent = 16.dp)
                                 BasicComponent(
-                                    title = "更新日志",
-                                    summary = "查看历史版本的更新内容",
+                                    title = Str.t("更新日志"),
+                                    summary = Str.t("查看历史版本的更新内容"),
                                     endActions = { NxbArrow() },
                                     onClick = onOpenChangelog,
                                 )
                                 GroupDivider(startIndent = 16.dp)
                                 BasicComponent(
-                                    title = "项目主页",
+                                    title = Str.t("项目主页"),
                                     summary = "SoL01St/exlinkdev",
                                     endActions = { NxbArrow() },
                                     onClick = { openUrl("https://github.com/SoL01St/exlinkdev") },
@@ -411,22 +412,22 @@ fun AboutScreen(onBack: () -> Unit, onOpenChangelog: () -> Unit) {
     AppDialog(show = pendingUpdate != null, onDismiss = { pendingUpdate = null }) {
         val update = pendingUpdate
         if (update != null) {
-            AppText("发现新版本", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            AppText(Str.t("发现新版本"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(10.dp))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                AppText("最新版本 ${update.version}", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                AppText("当前版本 ${BuildConfig.VERSION_NAME}", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                AppText(Str.t("最新版本 %s", update.version), fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                AppText(Str.t("当前版本 %s", BuildConfig.VERSION_NAME), fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 Spacer(Modifier.height(4.dp))
-                AppText("下载慢或打不开时，试试「国内镜像」。", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                AppText(Str.t("下载慢或打不开时，试试「国内镜像」。"), fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
             Spacer(Modifier.height(16.dp))
             DialogActions {
-                DialogAction("取消", onClick = { pendingUpdate = null })
-                DialogAction("国内镜像", onClick = {
+                DialogAction(Str.t("取消"), onClick = { pendingUpdate = null })
+                DialogAction(Str.t("国内镜像"), onClick = {
                     pendingUpdate = null
                     openUrl(UpdateChecker.MIRROR_PAGE)
                 })
-                DialogAction("前往下载", primary = true, onClick = {
+                DialogAction(Str.t("前往下载"), primary = true, onClick = {
                     pendingUpdate = null
                     openUrl(update.url)
                 })

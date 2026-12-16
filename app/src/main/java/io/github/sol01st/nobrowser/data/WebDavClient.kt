@@ -1,5 +1,7 @@
 package io.github.sol01st.nobrowser.data
 
+import io.github.sol01st.nobrowser.core.Str
+
 import android.util.Base64
 import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
@@ -71,7 +73,7 @@ object WebDavClient {
 
     private fun base(cfg: DavConfig): String {
         var s = cfg.server.trim()
-        if (s.isEmpty()) throw DavException("未填写服务器地址")
+        if (s.isEmpty()) throw DavException(Str.t("未填写服务器地址"))
         if (!s.startsWith("http://") && !s.startsWith("https://")) s = "https://$s"
         if (!s.endsWith("/")) s += "/"
         return s
@@ -93,14 +95,14 @@ object WebDavClient {
 
     private fun fail(code: Int): Nothing = throw DavException(
         when (code) {
-            401 -> "账号或密码错误（坚果云要用应用密码）"
-            403 -> "没有权限访问该目录"
-            404 -> "目录不存在"
-            405 -> "服务器不支持该操作"
-            409 -> "远程目录不存在，且创建失败"
-            507 -> "云端空间不足"
-            in 500..599 -> "服务器错误 $code"
-            else -> "服务器返回 $code"
+            401 -> Str.t("账号或密码错误（坚果云要用应用密码）")
+            403 -> Str.t("没有权限访问该目录")
+            404 -> Str.t("目录不存在")
+            405 -> Str.t("服务器不支持该操作")
+            409 -> Str.t("远程目录不存在，且创建失败")
+            507 -> Str.t("云端空间不足")
+            in 500..599 -> Str.t("服务器错误 %d", code)
+            else -> Str.t("服务器返回 %d", code)
         },
     )
 
@@ -119,8 +121,8 @@ object WebDavClient {
         body: ByteArray? = null,
         redirects: Int = 0,
     ): DavResponse {
-        val uri = runCatching { URI(url) }.getOrNull() ?: throw DavException("地址格式不正确")
-        val host = uri.host ?: throw DavException("地址里没有主机名")
+        val uri = runCatching { URI(url) }.getOrNull() ?: throw DavException(Str.t("地址格式不正确"))
+        val host = uri.host ?: throw DavException(Str.t("地址里没有主机名"))
         val https = uri.scheme.equals("https", true)
         val port = if (uri.port > 0) uri.port else if (https) 443 else 80
         val target = buildString {
@@ -169,10 +171,10 @@ object WebDavClient {
             out.flush()
 
             val input = BufferedInputStream(socket.getInputStream())
-            val statusLine = input.readAsciiLine() ?: throw DavException("服务器没有响应")
+            val statusLine = input.readAsciiLine() ?: throw DavException(Str.t("服务器没有响应"))
             val parts = statusLine.split(' ')
             val status = parts.getOrNull(1)?.toIntOrNull()
-                ?: throw DavException("无法识别的响应：$statusLine")
+                ?: throw DavException(Str.t("无法识别的响应：%s", statusLine))
             val respHeaders = HashMap<String, String>()
             while (true) {
                 val line = input.readAsciiLine() ?: break
@@ -215,7 +217,7 @@ object WebDavClient {
 
     /** 测试连通性：能列出目录即成功；目录不存在就先建出来。 */
     fun test(cfg: DavConfig) {
-        if (!cfg.ready) throw DavException("请先填写服务器、账号和密码")
+        if (!cfg.ready) throw DavException(Str.t("请先填写服务器、账号和密码"))
         var res = propfind(cfg, dirUrl(cfg), 0)
         if (res.code == 404) {
             mkcolAll(cfg)
@@ -235,7 +237,7 @@ object WebDavClient {
         }
         if (res.code !in 200..299) fail(res.code)
         val files = runCatching { parseList(res.body) }.getOrElse { e ->
-            throw DavException("解析云端列表失败：${e.message ?: e.javaClass.simpleName}")
+            throw DavException(Str.t("解析云端列表失败：%s", e.message ?: e.javaClass.simpleName))
         }
         return files.sortedByDescending { it.name }
     }
@@ -258,7 +260,7 @@ object WebDavClient {
         if (!cfg.ready) throw DavException("请先填写服务器、账号和密码")
         val res = execute(cfg, dirUrl(cfg) + encodeSegment(name), "GET")
         if (res.code !in 200..299) fail(res.code)
-        if (res.body.isBlank()) throw DavException("云端文件是空的")
+        if (res.body.isBlank()) throw DavException(Str.t("云端文件是空的"))
         return res.body
     }
 

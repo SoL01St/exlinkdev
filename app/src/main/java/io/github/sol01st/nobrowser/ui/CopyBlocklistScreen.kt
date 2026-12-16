@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sol01st.nobrowser.core.CopyBlockEntry
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.data.InstalledApps
 import io.github.sol01st.nobrowser.data.RuleStore
 import top.yukonga.miuix.kmp.basic.Icon
@@ -107,12 +108,12 @@ fun CopyBlocklistScreen(store: RuleStore, onAddApps: () -> Unit, onBack: () -> U
     }
 
     NxbPageScaffold(
-        title = "黑名单",
-        largeTitle = "黑名单",
+        title = Str.t("黑名单"),
+        largeTitle = Str.t("黑名单"),
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(NxbIcons.back, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
     ) { barHeight ->
@@ -139,9 +140,9 @@ fun CopyBlocklistScreen(store: RuleStore, onAddApps: () -> Unit, onBack: () -> U
                     ) {
                         AppText(
                             if (shown.isEmpty()) {
-                                "黑名单为空，所有应用的复制都会触发复制直达"
+                                Str.t("黑名单为空，所有应用的复制都会触发复制直达")
                             } else {
-                                "已拉黑 ${shown.size} 个应用，这些应用复制内容时不再弹出提示"
+                                Str.t("已拉黑 %d 个应用，这些应用复制内容时不再弹出提示", shown.size)
                             },
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
@@ -149,11 +150,11 @@ fun CopyBlocklistScreen(store: RuleStore, onAddApps: () -> Unit, onBack: () -> U
                         Spacer(Modifier.height(6.dp))
                         AppText(
                             if (shown.isEmpty()) {
-                                "点右下角的 + 选择要拉黑的应用。" +
-                                    "只影响复制直达（气泡与通知），点击链接的接管不受影响。"
+                                Str.t("点右下角的 + 选择要拉黑的应用。") +
+                                    Str.t("只影响复制直达（气泡与通知），点击链接的接管不受影响。")
                             } else {
-                                "点右侧「移出」即可放开。" +
-                                    "来源应用识别不到时按放行处理。"
+                                Str.t("点右侧「移出」即可放开。") +
+                                    Str.t("来源应用识别不到时按放行处理。")
                             },
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -235,7 +236,7 @@ fun CopyBlockPickerScreen(store: RuleStore, onBack: () -> Unit) {
 
     fun confirm() {
         if (picked.isEmpty()) {
-            HintState.show("请勾选要拉黑的应用")
+            HintState.show(Str.t("请勾选要拉黑的应用"))
             return
         }
         val next = store.loadCopyBlocklist().associateBy { it.pkg }.toMutableMap()
@@ -247,13 +248,13 @@ fun CopyBlockPickerScreen(store: RuleStore, onBack: () -> Unit) {
     }
 
     NxbPageScaffold(
-        title = "选择应用",
-        largeTitle = "选择应用",
-        subtitle = "勾选后点右上角拉黑",
+        title = Str.t("选择应用"),
+        largeTitle = Str.t("选择应用"),
+        subtitle = Str.t("勾选后点右上角拉黑"),
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(NxbIcons.back, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
         actions = {
@@ -261,10 +262,10 @@ fun CopyBlockPickerScreen(store: RuleStore, onBack: () -> Unit) {
             val allPicked = keys.isNotEmpty() && picked.containsAll(keys)
             // 两个都用文字：这里出现的图标都得靠猜
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BarChip(if (allPicked) "取消全选" else "全选") {
+                BarChip(if (allPicked) Str.t("取消全选") else Str.t("全选")) {
                     picked = if (allPicked) picked - keys else picked + keys
                 }
-                BarChip("拉黑", primary = true) { confirm() }
+                BarChip(Str.t("拉黑"), primary = true) { confirm() }
             }
         },
     ) { barHeight ->
@@ -289,16 +290,16 @@ fun CopyBlockPickerScreen(store: RuleStore, onBack: () -> Unit) {
                 ) {
                     AppText(
                         if (picked.isEmpty()) {
-                            "选中的应用拉黑后，复制内容不再弹出提示"
+                            Str.t("选中的应用拉黑后，复制内容不再弹出提示")
                         } else {
-                            "已选 ${picked.size} 个应用"
+                            Str.t("已选 %d 个应用", picked.size)
                         },
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                     )
                     Spacer(Modifier.height(6.dp))
                     AppText(
-                        "已在黑名单里的应用不会出现在这里。",
+                        Str.t("已在黑名单里的应用不会出现在这里。"),
                         fontSize = 12.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -308,7 +309,7 @@ fun CopyBlockPickerScreen(store: RuleStore, onBack: () -> Unit) {
             item {
                 // 全部 / 用户 / 系统：与「选择目标应用」弹窗共用 NxbFilterChips
                 NxbFilterChips(
-                    labels = listOf("全部应用", "用户", "系统"),
+                    labels = listOf(Str.t("全部应用"), Str.t("用户"), Str.t("系统")),
                     selected = category,
                     onSelect = { category = it },
                     modifier = Modifier
@@ -328,10 +329,10 @@ fun CopyBlockPickerScreen(store: RuleStore, onBack: () -> Unit) {
                 item {
                     AppText(
                         when {
-                            query.isNotBlank() -> "没有匹配的应用"
-                            category == 2 -> "所有系统应用都已在黑名单里"
-                            category == 1 -> "所有用户应用都已在黑名单里"
-                            else -> "所有应用都已在黑名单里"
+                            query.isNotBlank() -> Str.t("没有匹配的应用")
+                            category == 2 -> Str.t("所有系统应用都已在黑名单里")
+                            category == 1 -> Str.t("所有用户应用都已在黑名单里")
+                            else -> Str.t("所有应用都已在黑名单里")
                         },
                         fontSize = 13.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -407,7 +408,7 @@ private fun BlockedRow(
             Spacer(Modifier.height(2.dp))
             if (uninstalled) {
                 Row {
-                    AppText("已卸载", fontSize = 12.sp, color = uninstalledColor)
+                    AppText(Str.t("已卸载"), fontSize = 12.sp, color = uninstalledColor)
                     AppText(
                         " · $pkg",
                         fontSize = 12.sp,
@@ -426,7 +427,7 @@ private fun BlockedRow(
         }
         Spacer(Modifier.width(8.dp))
         NxbButton(
-            text = "移出",
+            text = Str.t("移出"),
             onClick = onUnblock,
             variant = NxbButtonVariant.Ghost,
             size = NxbButtonSize.S,
@@ -454,7 +455,7 @@ private fun AddFab(modifier: Modifier = Modifier, onClick: () -> Unit) {
     ) {
         Icon(
             NxbIcons.add,
-            contentDescription = "添加应用",
+            contentDescription = Str.t("添加应用"),
             tint = Color.White,
             modifier = Modifier.size(28.dp),
         )

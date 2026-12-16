@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sol01st.nobrowser.BuildConfig
 import io.github.sol01st.nobrowser.data.RuleAudit
+import io.github.sol01st.nobrowser.core.Str
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -72,19 +73,19 @@ internal data class SelfCheckSummary(
  */
 internal fun buildSelfCheckReport(context: Context, audits: List<RuleAudit.AuditApp>): String = buildString {
     val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-    appendLine("# ExLink 运行诊断")
-    appendLine("# 生成时间 $stamp")
-    appendLine("# 模块版本 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+    appendLine(Str.t("# ExLink 运行诊断"))
+    appendLine(Str.t("# 生成时间 %s", stamp))
+    appendLine(Str.t("# 模块版本 %s (%s)", BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
     appendLine()
-    appendLine("## 规则自检")
-    appendLine("# OK = 宿主 APK 里能找到这个类名；FAIL = 找不到，该条规则当前失效")
+    appendLine(Str.t("## 规则自检"))
+    appendLine(Str.t("# OK = 宿主 APK 里能找到这个类名；FAIL = 找不到，该条规则当前失效"))
     audits.forEach { app ->
         val ver = app.versionName?.let { " v$it" } ?: ""
         val state = when {
-            !app.installed -> "未安装"
-            app.rules.isEmpty() -> "无规则"
-            app.ok -> "${app.valid}/${app.total} 有效"
-            else -> "${app.valid}/${app.total} 有效，${app.broken.size} 条失效"
+            !app.installed -> Str.t("未安装")
+            app.rules.isEmpty() -> Str.t("无规则")
+            app.ok -> Str.t("%d/%d 有效", app.valid, app.total)
+            else -> Str.t("%d/%d 有效，%d 条失效", app.valid, app.total, app.broken.size)
         }
         appendLine("${app.appName} ${app.packageName}$ver · $state")
         app.rules.forEach { rule ->
@@ -93,18 +94,18 @@ internal fun buildSelfCheckReport(context: Context, audits: List<RuleAudit.Audit
                 false -> "FAIL"
                 null -> "??  "
             }
-            val toggle = if (rule.ruleEnabled) "" else " (已关闭)"
+            val toggle = if (rule.ruleEnabled) "" else Str.t(" (已关闭)")
             appendLine("  $flag ${rule.scope.padEnd(6)} ${rule.activityName}$toggle")
         }
         appendLine()
     }
-    appendLine("## 最近日志（hook.log 尾部）")
+    appendLine(Str.t("## 最近日志（hook.log 尾部）"))
     val tail = runCatching {
         val f = hookLogFile(context)
         if (f.exists()) f.readLines().takeLast(1500) else emptyList()
     }.getOrDefault(emptyList())
     if (tail.isEmpty()) {
-        appendLine("#（hook.log 为空：还没有被接管应用里点过链接，或日志开关关着）")
+        appendLine(Str.t("#（hook.log 为空：还没有被接管应用里点过链接，或日志开关关着）"))
     } else {
         tail.forEach { appendLine(it) }
     }
@@ -146,9 +147,9 @@ internal fun SelfCheckBar(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 AppText(
                     when {
-                        !loaded -> "正在核对规则…"
-                        broken == 0 -> "规则自检 · ${summary.okApps}/${summary.installed.size} 个应用全部有效"
-                        else -> "规则自检 · $broken 条规则已失效"
+                        !loaded -> Str.t("正在核对规则…")
+                        broken == 0 -> Str.t("规则自检") + " · ${summary.okApps}/${summary.installed.size} " + Str.t("个应用全部有效")
+                        else -> Str.t("规则自检") + " · " + Str.t("%d 条规则已失效", broken)
                     },
                     fontSize = 14.sp,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
@@ -156,9 +157,9 @@ internal fun SelfCheckBar(
                 )
                 AppText(
                     when {
-                        !loaded -> "读取本机应用清单"
-                        broken == 0 -> "共 ${summary.audits.size} 个接管应用${if (summary.issues.isEmpty()) "" else " · ${summary.issues.size} 条异常"}"
-                        else -> "这些规则不会再生效，点开看是哪几条"
+                        !loaded -> Str.t("读取本机应用清单")
+                        broken == 0 -> Str.t("共 %d 个接管应用", summary.audits.size) + if (summary.issues.isEmpty()) "" else " · " + Str.t("%d 条异常", summary.issues.size)
+                        else -> Str.t("这些规则不会再生效，点开看是哪几条")
                     },
                     fontSize = 11.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -167,7 +168,7 @@ internal fun SelfCheckBar(
             }
             Icon(
                 if (expanded) NxbIcons.expandLess else NxbIcons.expandMore,
-                contentDescription = if (expanded) "收起" else "展开",
+                contentDescription = if (expanded) Str.t("收起") else Str.t("展开"),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(start = 8.dp),
             )
@@ -188,7 +189,7 @@ internal fun SelfCheckDetails(summary: SelfCheckSummary) {
         GroupCard(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 AppText(
-                    "没有可核对的规则。",
+                    Str.t("没有可核对的规则。"),
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -203,16 +204,16 @@ internal fun SelfCheckDetails(summary: SelfCheckSummary) {
             BasicComponent(
                 title = app.appName,
                 summary = when {
-                    !app.installed -> "未安装"
-                    app.rules.isEmpty() -> "没有配置规则"
-                    app.ok -> "${app.total} 条规则 · 全部有效"
-                    else -> "${app.total} 条规则 · ${app.broken.size} 条已失效"
+                    !app.installed -> Str.t("未安装")
+                    app.rules.isEmpty() -> Str.t("没有配置规则")
+                    app.ok -> Str.t("%d 条规则 · 全部有效", app.total)
+                    else -> Str.t("%d 条规则 · %d 条已失效", app.total, app.broken.size)
                 },
                 startAction = { AppIcon(app.packageName, size = 36.dp) },
                 endActions = {
                     Icon(
                         if (open) NxbIcons.expandLess else NxbIcons.expandMore,
-                        contentDescription = if (open) "收起" else "展开",
+                        contentDescription = if (open) Str.t("收起") else Str.t("展开"),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 },
@@ -229,12 +230,12 @@ internal fun SelfCheckDetails(summary: SelfCheckSummary) {
         }
     }
 
-    SmallTitle("最近异常")
+    SmallTitle(Str.t("最近异常"))
     GroupCard(modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)) {
         if (summary.issues.isEmpty()) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 AppText(
-                    "没有异常记录。\n\n宿主进程里拦截链路抛过的异常会记在这里；正常拦截不写这一栏。",
+                    Str.t("没有异常记录。\n\n宿主进程里拦截链路抛过的异常会记在这里；正常拦截不写这一栏。"),
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -263,14 +264,14 @@ private fun RuleAuditLine(rule: RuleAudit.AuditRule) {
         null -> MiuixTheme.colorScheme.onSurfaceVariantSummary
     }
     val flag = when (rule.found) {
-        true -> "有效"
-        false -> "失效"
-        null -> "未知"
+        true -> Str.t("有效")
+        false -> Str.t("失效")
+        null -> Str.t("未知")
     }
-    val scopeText = if (rule.scope == "caller") "发起方" else "目标页"
+    val scopeText = if (rule.scope == "caller") Str.t("发起方") else Str.t("目标页")
     Column(Modifier.padding(start = 52.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
         AppText(
-            "${rule.activityName}${if (rule.ruleEnabled) "" else "（已关闭）"}",
+            "${rule.activityName}${if (rule.ruleEnabled) "" else " (" + Str.t("已关闭") + ")"}",
             fontSize = 12.sp,
             color = color,
         )

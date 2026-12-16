@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sol01st.nobrowser.core.DispatchRule
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.core.RuleMerge
 import io.github.sol01st.nobrowser.core.TextRules
 import io.github.sol01st.nobrowser.data.RuleInstaller
@@ -100,10 +101,10 @@ internal fun DispatchPasteDialog(
     AppDialog(onDismiss = onDismiss) {
         if (pick != null) {
             // ---------- 同名应用：让用户挑一个 ----------
-            AppText("选择应用", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            AppText(Str.t("选择应用"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(6.dp))
             AppText(
-                "「${pick.rawTarget}」对应多个应用，选一个",
+                Str.t("「%s」对应多个应用，选一个", pick.rawTarget),
                 fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -136,7 +137,7 @@ internal fun DispatchPasteDialog(
             }
             Spacer(Modifier.height(10.dp))
             DialogActions {
-                DialogAction("取消", onClick = { picking = null })
+                DialogAction(Str.t("取消"), onClick = { picking = null })
             }
             return@AppDialog
         }
@@ -144,10 +145,10 @@ internal fun DispatchPasteDialog(
         val result = parsed
         if (result == null) {
             // ---------- 输入 ----------
-            AppText("粘贴导入", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            AppText(Str.t("粘贴导入"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(6.dp))
             AppText(
-                "一行一条：匹配内容 | 目标 | 模板 | 附加项；也认 JSON（单条或整份配置）",
+                Str.t("一行一条：匹配内容 | 目标 | 模板 | 附加项；也认 JSON（单条或整份配置）"),
                 fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -170,9 +171,9 @@ internal fun DispatchPasteDialog(
             )
             Spacer(Modifier.height(10.dp))
             DialogActions {
-                DialogAction("取消", onClick = onDismiss)
+                DialogAction(Str.t("取消"), onClick = onDismiss)
                 DialogAction(
-                    "解析",
+                    Str.t("解析"),
                     primary = true,
                     onClick = { parsed = TextRules.parse(text, labels) },
                 )
@@ -181,15 +182,15 @@ internal fun DispatchPasteDialog(
         }
 
         // ---------- 预览 ----------
-        AppText("导入预览", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        AppText(Str.t("导入预览"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(6.dp))
         val badLines = result.errors.size
         val waiting = result.ambiguous.count { chosen[it.lineNo] == null }
         AppText(
-            "识别到 ${effective.size} 条 · 新增 ${merged.added}、跳过 ${merged.skipped}" +
+            Str.t("识别到 %d 条 · 新增 %d、跳过 %d", effective.size, merged.added, merged.skipped) +
                 when {
-                    badLines > 0 -> " · $badLines 行有问题"
-                    waiting > 0 -> " · $waiting 条待选应用"
+                    badLines > 0 -> Str.t(" · %d 行有问题", badLines)
+                    waiting > 0 -> Str.t(" · %d 条待选应用", waiting)
                     else -> ""
                 },
             fontSize = 12.sp,
@@ -207,15 +208,15 @@ internal fun DispatchPasteDialog(
                     else -> rule.target
                 }
                 val tag = when {
-                    line.error != null -> "第 ${line.lineNo} 行：${line.error}"
-                    line.candidates.isNotEmpty() && pkg.isBlank() -> "选择应用"
-                    pkg.isNotBlank() && names[pkg] == null -> "未安装"
+                    line.error != null -> Str.t("第 %d 行：%s", line.lineNo, line.error)
+                    line.candidates.isNotEmpty() && pkg.isBlank() -> Str.t("选择应用")
+                    pkg.isNotBlank() && names[pkg] == null -> Str.t("未安装")
                     pkg.isNotBlank() &&
-                        RuleMerge.dispatchKey(rule!!.copy(target = pkg)) in localKeys -> "已存在"
-                    else -> "新增"
+                        RuleMerge.dispatchKey(rule!!.copy(target = pkg)) in localKeys -> Str.t("已存在")
+                    else -> Str.t("新增")
                 }
                 val tone = when (tag) {
-                    "未安装", "选择应用" -> Color(0xFFE0A030)
+                    Str.t("未安装"), Str.t("选择应用") -> Color(0xFFE0A030)
                     else -> MiuixTheme.colorScheme.primary
                 }
                 Row(
@@ -248,7 +249,7 @@ internal fun DispatchPasteDialog(
                             AppText(
                                 "${matchLabel(rule.matchMode)} ${matchSummary(rule.match)} · " +
                                     actionLabel(rule.action) +
-                                    if (rule.clearClipboardBeforeJump) " · 跳转前清空系统剪贴板" else "",
+                                    if (rule.clearClipboardBeforeJump) " · " + Str.t("跳转前清空系统剪贴板") else "",
                                 fontSize = 11.sp,
                                 maxLines = 2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -263,14 +264,14 @@ internal fun DispatchPasteDialog(
         Spacer(Modifier.height(10.dp))
         DialogActions {
             DialogAction(
-                "重新粘贴",
+                Str.t("重新粘贴"),
                 onClick = {
                     parsed = null
                     chosen = emptyMap()
                 },
             )
             DialogAction(
-                if (effective.isEmpty()) "无可导入" else "导入 ${effective.size} 条",
+                if (effective.isEmpty()) Str.t("无可导入") else Str.t("导入 %d 条", effective.size),
                 primary = true,
                 onClick = { if (effective.isNotEmpty()) apply() },
             )
@@ -302,34 +303,34 @@ internal fun DispatchExportScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         val body = preview
         if (body == null) {
-            HintState.show("没有可保存内容")
+            HintState.show(Str.t("没有可保存内容"))
             return@rememberLauncherForActivityResult
         }
         runCatching {
             context.contentResolver.openOutputStream(uri)?.use { it.write(body.toByteArray()) }
                 ?: error("no stream")
         }.onSuccess {
-            HintState.show("已保存到文件")
+            HintState.show(Str.t("已保存到文件"))
         }.onFailure {
-            HintState.show("保存失败：${it.message ?: it.javaClass.simpleName}")
+            HintState.show(Str.t("保存失败：%s", it.message ?: it.javaClass.simpleName))
         }
     }
 
     val scrollBehavior = MiuixScrollBehavior()
 
     NxbPageScaffold(
-        title = "导出为文本",
-        largeTitle = "导出为文本",
-        subtitle = "勾选规则，预览后复制或存文件",
+        title = Str.t("导出为文本"),
+        largeTitle = Str.t("导出为文本"),
+        subtitle = Str.t("勾选规则，预览后复制或存文件"),
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(NxbIcons.back, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
         actions = {
             AppText(
-                if (allOn) "取消全选" else "全选",
+                if (allOn) Str.t("取消全选") else Str.t("全选"),
                 fontSize = 15.sp,
                 color = MiuixTheme.colorScheme.primary,
                 fontWeight = FontWeight.Medium,
@@ -352,13 +353,13 @@ internal fun DispatchExportScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                item { SmallTitle("规则（${picked.size}/${rules.size}）") }
+                item { SmallTitle(Str.t("规则（%d/%d）", picked.size, rules.size)) }
                 if (rules.isEmpty()) {
                     item {
                         GroupCard {
                             BasicComponent(
-                                title = "还没有直达规则",
-                                summary = "先加一条规则再来导出",
+                                title = Str.t("还没有直达规则"),
+                                summary = Str.t("先加一条规则再来导出"),
                             )
                         }
                     }
@@ -411,9 +412,7 @@ internal fun DispatchExportScreen(
                 }
                 item {
                     AppText(
-                        "文本格式：一行一条，目标写包名或应用名都行；" +
-                            "值里带竖线、匹配内容是正则多行，或开了「跳转前清空剪贴板」的规则" +
-                            "会自动写成单行 JSON，导入端同样认。",
+                        Str.t("文本格式：一行一条，目标写包名或应用名都行；值里带竖线、匹配内容是正则多行，或开了「跳转前清空剪贴板」的规则会自动写成单行 JSON，导入端同样认。"),
                         fontSize = 11.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -429,7 +428,7 @@ internal fun DispatchExportScreen(
                         .padding(horizontal = 12.dp)
                         .padding(bottom = listBottomPadding(14.dp)),
                 ) {
-                    PrimaryButton("预览并导出 ${picked.size} 条") {
+                    PrimaryButton(Str.t("预览并导出 %d 条", picked.size)) {
                         preview = TextRules.encode(picked)
                     }
                 }
@@ -440,10 +439,10 @@ internal fun DispatchExportScreen(
     AppDialog(show = preview != null, onDismiss = { preview = null }) {
         val body = preview ?: ""
         if (preview != null) {
-            AppText("导出预览", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            AppText(Str.t("导出预览"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(6.dp))
             AppText(
-                "${picked.size} 条 · ${body.length} 字",
+                Str.t("%d 条 · %d 字", picked.size, body.length),
                 fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -462,17 +461,17 @@ internal fun DispatchExportScreen(
             }
             Spacer(Modifier.height(10.dp))
             DialogActions {
-                DialogAction("关闭", onClick = { preview = null })
+                DialogAction(Str.t("关闭"), onClick = { preview = null })
                 DialogAction(
-                    "存文件",
+                    Str.t("存文件"),
                     onClick = { saveLauncher.launch("exlink-dispatch.txt") },
                 )
                 DialogAction(
-                    "复制",
+                    Str.t("复制"),
                     primary = true,
                     onClick = {
                         copyText(context, body)
-                        HintState.show("已复制 ${picked.size} 条")
+                        HintState.show(Str.t("已复制 %d 条", picked.size))
                         preview = null
                     },
                 )

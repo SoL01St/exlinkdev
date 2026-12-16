@@ -89,17 +89,17 @@ object TextRules {
         // 单行 JSON：导出时对那些没法写进行格式的规则就是这么降级的
         if (line.startsWith("{")) {
             val obj = runCatching { JSONObject(line) }.getOrNull()
-                ?: return Line(no, error = "这行像 JSON，但读不出来")
+                ?: return Line(no, error = Str.t("这行像 JSON，但读不出来"))
             val rule = runCatching { DispatchRule.fromJson(obj) }.getOrNull()
-                ?: return Line(no, error = "JSON 里的字段对不上")
-            if (rule.target.isBlank()) return Line(no, error = "缺少 target")
+                ?: return Line(no, error = Str.t("JSON 里的字段对不上"))
+            if (rule.target.isBlank()) return Line(no, error = Str.t("缺少 target"))
             return Line(no, rule = rule)
         }
 
         val parts = line.split('|').map { it.trim() }
-        if (parts.size < 2) return Line(no, error = "至少要写「匹配内容 | 目标」两段")
-        if (parts[0].isEmpty()) return Line(no, error = "匹配内容是空的")
-        if (parts[1].isEmpty()) return Line(no, error = "目标应用是空的")
+        if (parts.size < 2) return Line(no, error = Str.t("至少要写「匹配内容 | 目标」两段"))
+        if (parts[0].isEmpty()) return Line(no, error = Str.t("匹配内容是空的"))
+        if (parts[1].isEmpty()) return Line(no, error = Str.t("目标应用是空的"))
 
         val tpl = parts.getOrElse(2) { "" }
         var rule = DispatchRule(
@@ -120,18 +120,18 @@ object TextRules {
                 "name" -> rule = rule.copy(name = value)
                 "mode" -> rule = rule.copy(
                     matchMode = modeOf(value) ?: return Line(
-                        no, error = "mode 只能是 host / exact / regex / text",
+                        no, error = Str.t("mode 只能是 host / exact / regex / text"),
                     ),
                 )
                 "extract" -> rule = rule.copy(extract = value)
                 "action" -> rule = rule.copy(
                     action = actionOf(value) ?: return Line(
-                        no, error = "action 只能是 view / send / scheme / copy",
+                        no, error = Str.t("action 只能是 view / send / scheme / copy"),
                     ),
                 )
                 "source" -> rule = rule.copy(
                     source = sourceOf(value) ?: return Line(
-                        no, error = "source 只能是 both / click / copy",
+                        no, error = Str.t("source 只能是 both / click / copy"),
                     ),
                 )
                 "activity" -> rule = rule.copy(activity = value)
@@ -142,7 +142,7 @@ object TextRules {
                 "copyafter" -> Unit
                 "pinned" -> rule = rule.copy(pinned = true)
                 "off" -> rule = rule.copy(enabled = false)
-                else -> return Line(no, error = "看不懂的附加项「$item」")
+                else -> return Line(no, error = Str.t("看不懂的附加项「%s」", item))
             }
         }
 
@@ -150,7 +150,7 @@ object TextRules {
         return when {
             pkg != null -> Line(no, rule = rule.copy(target = pkg))
             candidates.isNotEmpty() -> Line(no, rule = rule, rawTarget = parts[1], candidates = candidates)
-            else -> Line(no, rawTarget = parts[1], error = miss ?: "找不到应用「${parts[1]}」")
+            else -> Line(no, rawTarget = parts[1], error = miss ?: Str.t("找不到应用「%s」", parts[1]))
         }
     }
 
@@ -164,7 +164,7 @@ object TextRules {
         byLabel: Map<String, List<String>>,
     ): Triple<String?, List<String>, String?> {
         val t = raw.trim()
-        if (t.isEmpty()) return Triple(null, emptyList(), "目标应用是空的")
+        if (t.isEmpty()) return Triple(null, emptyList(), Str.t("目标应用是空的"))
         if (t.contains('.')) return Triple(t, emptyList(), null)
         val key = norm(t)
         val exact = byLabel[key].orEmpty().distinct()
@@ -174,7 +174,7 @@ object TextRules {
         return when {
             fuzzy.size == 1 -> Triple(fuzzy[0], emptyList(), null)
             fuzzy.isNotEmpty() -> Triple(null, fuzzy.take(8), null)
-            else -> Triple(null, emptyList(), "找不到应用「$t」")
+            else -> Triple(null, emptyList(), Str.t("找不到应用「%s」", t))
         }
     }
 

@@ -50,6 +50,7 @@ import androidx.compose.ui.zIndex
 import io.github.sol01st.nobrowser.core.TargetApp
 import io.github.sol01st.nobrowser.data.InstalledApps
 import io.github.sol01st.nobrowser.data.UiPrefs
+import io.github.sol01st.nobrowser.core.Str
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
@@ -66,10 +67,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val WarnColor = Color(0xFFE5484D)
 
-/** PullToRefresh 默认文案是英文，这里给出简体中文四态。 */
-private val RefreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新…", "刷新完成")
+/** PullToRefresh 默认文案：随语言切换重建，不能用 const（Str.t 是函数调用）。 */
+private val refreshTexts: List<String>
+    get() = listOf(Str.t("下拉刷新"), Str.t("松开刷新"), Str.t("正在刷新…"), Str.t("刷新完成"))
 
-private const val ScreenTitle = "接管应用内点击"
+private val screenTitle: String
+    get() = Str.t("接管应用内点击")
 
 @Composable
 fun AppsScreen(
@@ -253,10 +256,10 @@ fun AppsScreen(
     var menuBounds by remember { mutableStateOf(Rect.Zero) }
     val scrollBehavior = MiuixScrollBehavior(state = barState)
     NxbPageScaffold(
-        title = "应用",
-        largeTitle = ScreenTitle,
+        title = Str.t("应用"),
+        largeTitle = screenTitle,
         // 副标题只在展开态显示：折叠态只留「应用」两个字
-        floatingSubtitle = if (sorting) "拖动调整顺序，完成后点右上角" else "点击链接时选择用浏览器或应用打开",
+        floatingSubtitle = if (sorting) Str.t("拖动调整顺序，完成后点右上角") else Str.t("点击链接时选择用浏览器或应用打开"),
         fallbackBarHeight = 196.dp,
         scrollBehavior = scrollBehavior,
         actions = {
@@ -276,7 +279,7 @@ fun AppsScreen(
             ) {
                 Icon(
                     if (sorting) NxbIcons.check else NxbIcons.sort,
-                    contentDescription = if (sorting) "完成排序" else "排序",
+                    contentDescription = if (sorting) Str.t("完成排序") else Str.t("排序"),
                 )
             }
         },
@@ -293,7 +296,7 @@ fun AppsScreen(
             ) {
                 if (pkg != null) {
                     GlassPopupItem(
-                        text = "从首页移除",
+                        text = Str.t("从首页移除"),
                         onClick = {
                             menuPkg = null
                             onRemoveApp(pkg)
@@ -310,7 +313,7 @@ fun AppsScreen(
             // 折叠由 PullToRefresh 统一驱动，不要再给 LazyColumn 挂 nestedScroll。
             contentPadding = PaddingValues(top = barHeight),
             topAppBarScrollBehavior = scrollBehavior,
-            refreshTexts = RefreshTexts,
+            refreshTexts = refreshTexts,
         ) {
             LazyColumn(
                 state = listState,
@@ -323,11 +326,11 @@ fun AppsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                item { SmallTitle("已接管的应用") }
+                item { SmallTitle(Str.t("已接管的应用")) }
                 if (!installedLoaded) {
                     item {
                         AppText(
-                            "正在读取应用列表…",
+                            Str.t("正在读取应用列表…"),
                             fontSize = 13.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             modifier = Modifier.padding(start = 20.dp, top = 12.dp),
@@ -337,7 +340,7 @@ fun AppsScreen(
                 if (sorting) {
                     item {
                         AppText(
-                            "长按任意一行后拖动调整顺序；顺序只影响本页显示，不影响拦截判定。",
+                            Str.t("长按任意一行后拖动调整顺序；顺序只影响本页显示，不影响拦截判定。"),
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 2.dp),
@@ -397,8 +400,8 @@ fun AppsScreen(
                                 title = labelOf(app),
                                 // 应用页只表达「接不接管」；规则细节在规则页看，这里不再堆摘要
                                 summary = when {
-                                    !isInstalled -> "未安装"
-                                    !app.enabled -> "已关闭接管"
+                                    !isInstalled -> Str.t("未安装")
+                                    !app.enabled -> Str.t("已关闭接管")
                                     else -> null
                                 },
                                 startAction = { AppIcon(pkg, size = 36.dp) },
@@ -407,7 +410,7 @@ fun AppsScreen(
                                         // 排序模式里只留把手，避免误触开关或误入编辑页
                                         Icon(
                                             NxbIcons.drag,
-                                            contentDescription = "拖动排序",
+                                            contentDescription = Str.t("拖动排序"),
                                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                         )
                                     } else {
@@ -437,14 +440,14 @@ private fun ModuleBanner(enabled: Boolean?) {
     val ok = enabled == true
     val accent = if (ok) MiuixTheme.colorScheme.primary else WarnColor
     val title = when (enabled) {
-        null -> "模块状态未知"
-        true -> "模块已激活"
-        false -> "模块未激活"
+        null -> Str.t("模块状态未知")
+        true -> Str.t("模块已激活")
+        false -> Str.t("模块未激活")
     }
     val desc = when (enabled) {
-        null -> "没连上 LSPosed 框架：请在 LSPosed 里启用本模块，然后重新打开本应用"
-        true -> "LSPosed 已启用本模块，作用域内应用重启后生效"
-        false -> "框架已连接，但还没有目标进程注入：确认作用域已勾选并重启目标应用"
+        null -> Str.t("没连上 LSPosed 框架：请在 LSPosed 里启用本模块，然后重新打开本应用")
+        true -> Str.t("LSPosed 已启用本模块，作用域内应用重启后生效")
+        false -> Str.t("框架已连接，但还没有目标进程注入：确认作用域已勾选并重启目标应用")
     }
     GroupCard(modifier = Modifier.padding(bottom = 2.dp)) {
         Column(

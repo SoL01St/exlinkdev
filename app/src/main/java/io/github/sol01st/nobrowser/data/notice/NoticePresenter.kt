@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.core.BrowserResolver
 import io.github.sol01st.nobrowser.core.DispatchRule
 import io.github.sol01st.nobrowser.core.OpenIntent
@@ -68,13 +69,13 @@ object NoticePresenter {
         // 没命中规则时按系统默认浏览器来展示：右下角气泡认的就是它，
         // 不能拿 ExLink 自己的名字顶上，否则会弹出「不用内置浏览器打开 + 一长串链接」
         val displayPkg = installedTarget ?: BrowserResolver.resolve(ctx, url)
-        val appName = BrowserResolver.label(ctx, displayPkg) ?: "浏览器"
-        val title = if (installedTarget != null) "确定打开 $appName" else "用 $appName 打开"
+        val appName = BrowserResolver.label(ctx, displayPkg) ?: Str.t("浏览器")
+        val title = if (installedTarget != null) Str.t("确定打开 %s", appName) else Str.t("用 %s 打开", appName)
         // 正文不再放链接：那条 URL 对用户没有信息量，还容易被当成可点的东西。
         // 大卡下行写「前往 <规则名> 查看内容」：命中规则时用规则自己的名字，
         // 没命中（或目标已卸载）就是走浏览器，直接写「浏览器」。
-        val ruleLabel = effectiveRule?.name?.takeIf { it.isNotBlank() } ?: "浏览器"
-        val body = "前往${ruleLabel}查看内容"
+        val ruleLabel = effectiveRule?.name?.takeIf { it.isNotBlank() } ?: Str.t("浏览器")
+        val body = Str.t("前往%s查看内容", ruleLabel)
         val appIcon = AppIcon.bitmap(ctx, displayPkg)
         val autoClearSec = NoticePrefs.autoClearSeconds(ctx)
         val timeoutMs = autoClearSec * 1000L
@@ -106,7 +107,7 @@ object NoticePresenter {
                 ctx, title, body, contentIntent,
                 appIcon = appIcon,
                 // 胶囊里只有几个字的空间，带上应用名才有辨识度
-                shortText = "打开$appName",
+                shortText = Str.t("打开%s", appName),
                 timeoutMs = timeoutMs,
             ) ?: StandardNotice.build(
                 ctx, title, body, contentIntent,

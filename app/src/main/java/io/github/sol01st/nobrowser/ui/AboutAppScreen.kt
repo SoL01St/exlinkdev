@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import io.github.sol01st.nobrowser.core.Str
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -38,12 +39,12 @@ fun AboutAppScreen(onBack: () -> Unit) {
         }
     }
     NxbPageScaffold(
-        title = "关于应用",
-        largeTitle = "关于应用",
+        title = Str.t("关于应用"),
+        largeTitle = Str.t("关于应用"),
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(NxbIcons.back, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
     ) { barHeight ->
@@ -60,62 +61,62 @@ fun AboutAppScreen(onBack: () -> Unit) {
             ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            item { SmallTitle("说明") }
+            item { SmallTitle(Str.t("说明")) }
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "未命中的链接不受影响",
-                        summary = "按原方式打开，通常是系统浏览器",
+                        title = Str.t("未命中的链接不受影响"),
+                        summary = Str.t("按原方式打开，通常是系统浏览器"),
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "规则与接管相互独立",
-                        summary = "「应用」页管拦截，「规则」页管去向",
+                        title = Str.t("规则与接管相互独立"),
+                        summary = Str.t("「应用」页管拦截，「规则」页管去向"),
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "点击与复制相互独立",
-                        summary = "接管决定点击时是否弹胶囊，复制黑名单决定复制后是否弹气泡，两者独立。",
+                        title = Str.t("点击与复制相互独立"),
+                        summary = Str.t("接管决定点击时是否弹胶囊，复制黑名单决定复制后是否弹气泡，两者独立。"),
                     )
                 }
             }
 
-            item { SmallTitle("常见问题") }
+            item { SmallTitle(Str.t("常见问题")) }
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "点击无响应",
-                        summary = "确认应用已重启且勾选 LSPosed 作用域；扫码、分享页主动放行",
+                        title = Str.t("点击无响应"),
+                        summary = Str.t("确认应用已重启且勾选 LSPosed 作用域；扫码、分享页主动放行"),
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "复制不弹气泡",
-                        summary = "检查「显示在其他应用上层」授权，或应用是否命中复制黑名单",
+                        title = Str.t("复制不弹气泡"),
+                        summary = Str.t("检查「显示在其他应用上层」授权，或应用是否命中复制黑名单"),
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "框架服务未连接",
-                        summary = "模块未激活，需在 LSPosed 启用后重启设备",
+                        title = Str.t("框架服务未连接"),
+                        summary = Str.t("模块未激活，需在 LSPosed 启用后重启设备"),
                     )
                 }
             }
 
-            item { SmallTitle("隐私与开源") }
+            item { SmallTitle(Str.t("隐私与开源")) }
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "本地处理",
-                        summary = "拦截、分发全程本机完成，无账号体系、无遥测上报",
+                        title = Str.t("本地处理"),
+                        summary = Str.t("拦截、分发全程本机完成，无账号体系、无遥测上报"),
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "本地存储",
-                        summary = "规则与配置默认仅存本机；WebDAV 备份需手动启用",
+                        title = Str.t("本地存储"),
+                        summary = Str.t("规则与配置默认仅存本机；WebDAV 备份需手动启用"),
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "规则来源",
-                        summary = "内置规则取自公开仓库",
+                        title = Str.t("规则来源"),
+                        summary = Str.t("内置规则取自公开仓库"),
                         endActions = { NxbArrow() },
                         onClick = {
                             openUrl("https://github.com/SoL01St/exlink-rules")
@@ -123,8 +124,8 @@ fun AboutAppScreen(onBack: () -> Unit) {
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "开源许可",
-                        summary = "MIT，源码公开可审计",
+                        title = Str.t("开源许可"),
+                        summary = Str.t("MIT，源码公开可审计"),
                         endActions = { NxbArrow() },
                         onClick = {
                             openUrl("https://github.com/SoL01St/exlinkdev/blob/main/LICENSE")

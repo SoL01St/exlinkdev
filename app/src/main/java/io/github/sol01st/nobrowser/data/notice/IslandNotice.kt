@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.os.Bundle
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.R
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,7 +39,7 @@ object IslandNotice {
     private const val KEY_ACTION = "miui.focus.action_jump_0"
 
     /** 右侧按钮上的字。 */
-    private const val ACTION_TITLE = "前往"
+    private val ACTION_TITLE: String get() = Str.t("前往")
 
     /**
      * @param appName 大卡上行的小字，直接用应用名

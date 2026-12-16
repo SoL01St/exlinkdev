@@ -7,6 +7,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import io.github.sol01st.nobrowser.core.Constants
+import io.github.sol01st.nobrowser.core.LangState
 import io.github.sol01st.nobrowser.core.DispatchRule
 import io.github.sol01st.nobrowser.core.UrlUtil
 import io.github.sol01st.nobrowser.data.notice.NoticePresenter
@@ -44,7 +45,11 @@ class ChooserPosProvider : ContentProvider() {
     private var lastSources: List<String> = emptyList()
     private var lastSourceAt: Long = 0L
 
-    override fun onCreate(): Boolean = true
+    override fun onCreate(): Boolean {
+        // provider 也是独立进程：通知文案要用同一份语言
+        context?.let { LangState.load(it) }
+        return true
+    }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val ctx = context ?: return null

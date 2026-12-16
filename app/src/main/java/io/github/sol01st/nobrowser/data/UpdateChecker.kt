@@ -1,5 +1,7 @@
 package io.github.sol01st.nobrowser.data
 
+import io.github.sol01st.nobrowser.core.Str
+
 import android.content.Context
 import io.github.sol01st.nobrowser.BuildConfig
 import java.io.IOException
@@ -31,14 +33,14 @@ object UpdateChecker {
     }
 
     fun check(): Result {
-        var lastReason = "网络错误"
+        var lastReason = Str.t("网络错误")
         for (url in listOf(RAW, CDN)) {
             val body = runCatching { fetch(url) }
-                .onFailure { lastReason = it.message?.takeIf { m -> m.isNotBlank() } ?: "网络错误" }
+                .onFailure { lastReason = it.message?.takeIf { m -> m.isNotBlank() } ?: Str.t("网络错误") }
                 .getOrNull() ?: continue
             val tag = VERSION_RE.find(body)?.groupValues?.get(1)?.trim()
             if (tag.isNullOrEmpty()) {
-                lastReason = "响应中缺少版本号"
+                lastReason = Str.t("响应中缺少版本号")
                 continue
             }
             return if (isNewer(tag, BuildConfig.VERSION_NAME)) {

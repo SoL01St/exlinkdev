@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import io.github.sol01st.nobrowser.data.KeepAlive
+import io.github.sol01st.nobrowser.core.Str
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -51,12 +52,12 @@ fun BackgroundRunScreen(onBack: () -> Unit) {
     val listState = rememberLazyListState()
     val scrollBehavior = MiuixScrollBehavior(state = rememberTopAppBarState())
     NxbPageScaffold(
-        title = "后台运行建议",
-        largeTitle = "后台运行建议",
+        title = Str.t("后台运行建议"),
+        largeTitle = Str.t("后台运行建议"),
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(NxbIcons.back, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
     ) { barHeight ->
@@ -73,15 +74,15 @@ fun BackgroundRunScreen(onBack: () -> Unit) {
             ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            item { SmallTitle("建议设置") }
+            item { SmallTitle(Str.t("建议设置")) }
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "忽略电池优化",
+                        title = Str.t("忽略电池优化"),
                         summary = if (ignoringBattery) {
-                            "省电策略不再限制复制气泡"
+                            Str.t("省电策略不再限制复制气泡")
                         } else {
-                            "点此行在系统设置中选择「无限制」"
+                            Str.t("点此行在系统设置中选择「无限制」")
                         },
                         onClick = {
                             context.startActivity(KeepAlive.batteryOptimizationIntent(context))
@@ -93,11 +94,11 @@ fun BackgroundRunScreen(onBack: () -> Unit) {
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "允许自启动",
+                        title = Str.t("允许自启动"),
                         summary = if (autoStart) {
-                            "进程被清理后自动恢复，气泡与位置记忆保留"
+                            Str.t("进程被清理后自动恢复，气泡与位置记忆保留")
                         } else {
-                            "进程可能被系统清理，重新打开即可恢复"
+                            Str.t("进程可能被系统清理，重新打开即可恢复")
                         },
                         onClick = {
                             context.startActivity(KeepAlive.appDetailsIntent(context))

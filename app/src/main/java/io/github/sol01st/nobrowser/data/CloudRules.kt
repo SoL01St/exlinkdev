@@ -1,5 +1,7 @@
 package io.github.sol01st.nobrowser.data
 
+import io.github.sol01st.nobrowser.core.Str
+
 import io.github.sol01st.nobrowser.core.DispatchRule
 import io.github.sol01st.nobrowser.core.RulesCodec
 import org.json.JSONArray
@@ -26,7 +28,7 @@ object CloudRules {
     /** 阻塞网络调用，必须在 IO 线程执行。 */
     fun fetch(address: String, timeoutMs: Int = TIMEOUT_MS): List<DispatchRule> {
         val url = address.trim()
-        require(url.startsWith("http://") || url.startsWith("https://")) { "地址需以 http(s):// 开头" }
+        require(url.startsWith("http://") || url.startsWith("https://")) { Str.t("地址需以 http(s):// 开头") }
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
@@ -36,7 +38,7 @@ object CloudRules {
         }
         try {
             val code = conn.responseCode
-            check(code in 200..299) { "服务器返回 $code" }
+            check(code in 200..299) { Str.t("服务器返回 %d", code) }
             val text = conn.inputStream.bufferedReader().use { it.readText() }
             return parse(text)
         } finally {
@@ -77,16 +79,16 @@ const val OFFICIAL_RULES_MIRROR =
 fun fetchOfficial(onProgress: (String) -> Unit = {}): Pair<List<DispatchRule>, String> {
     val errors = mutableListOf<String>()
     val sources = listOf(
-        Triple("官方仓库", OFFICIAL_RULES_URL, 6_000),
-        Triple("jsDelivr 镜像", OFFICIAL_RULES_MIRROR, TIMEOUT_MS),
+        Triple(Str.t("官方仓库"), OFFICIAL_RULES_URL, 6_000),
+        Triple(Str.t("jsDelivr 镜像"), OFFICIAL_RULES_MIRROR, TIMEOUT_MS),
     )
     sources.forEachIndexed { index, (label, url, timeout) ->
-        onProgress(if (index == 0) "正在连接$label…" else "主源无响应，正在试 $label…")
+        onProgress(if (index == 0) Str.t("正在连接%s…", label) else Str.t("主源无响应，正在试 %s…", label))
         val list = runCatching { CloudRules.fetch(url, timeout) }
             .onFailure { errors += "$label：${describeNetError(it)}" }
             .getOrNull()
         if (list != null && list.isNotEmpty()) return list to label
-        if (list != null) errors += "$label：返回 0 条"
+        if (list != null) errors += Str.t("%s：返回 0 条", label)
     }
     throw IllegalStateException(errors.joinToString("；"))
 }
@@ -102,9 +104,9 @@ private fun describeNetError(t: Throwable): String {
     return when {
         raw.isEmpty() -> t.javaClass.simpleName
         raw.equals("timeout", ignoreCase = true) || raw.contains("timed out", ignoreCase = true) ->
-            "连接超时"
+            Str.t("连接超时")
         raw.startsWith("Failed to connect", ignoreCase = true) ->
-            "连不上 " + raw.substringAfter("connect to ", raw).trim()
+            Str.t("连不上 %s", raw.substringAfter("connect to ", raw).trim())
         else -> raw
     }
 }

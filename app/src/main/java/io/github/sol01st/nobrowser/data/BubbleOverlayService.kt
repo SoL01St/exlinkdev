@@ -26,6 +26,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.sol01st.nobrowser.R
+import io.github.sol01st.nobrowser.core.LangState
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.core.BrowserResolver
 import io.github.sol01st.nobrowser.core.Constants
 import io.github.sol01st.nobrowser.core.DispatchRule
@@ -85,6 +87,8 @@ class BubbleOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // 气泡服务是独立进程：语言要自己读一份，否则这里拼出来的文案永远是中文
+        LangState.load(this)
         instance = this
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         startForeground(NOTIFICATION_ID, buildNotification())
@@ -148,7 +152,7 @@ class BubbleOverlayService : Service() {
         val targetPkg = if (uiInstalled) uiPkg else resolveBrowserPkg(UrlUtil.findUri(url) ?: url)
         val appInfo = runCatching { pm.getApplicationInfo(targetPkg, 0) }.getOrNull()
         val label = appInfo?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() }
-            ?: "浏览器"
+            ?: Str.t("浏览器")
 
         val density = resources.displayMetrics.density
         val padH = (16 * density).toInt()
@@ -164,11 +168,12 @@ class BubbleOverlayService : Service() {
             // 应用名单独染成柔和的蓝，和「打开」区分开（饱和度别太高，浅色下容易刺眼）
             val accent = if (isDark()) Color.parseColor("#8FB4E8") else Color.parseColor("#4E7FC4")
             val base = if (isDark()) Color.WHITE else Color.parseColor("#1A1A1A")
-            val span = android.text.SpannableStringBuilder("打开" + label)
+            val openWord = Str.t("打开")
+            val span = android.text.SpannableStringBuilder(openWord + label)
             span.setSpan(
                 android.text.style.ForegroundColorSpan(accent),
-                2,
-                2 + label.length,
+                openWord.length,
+                openWord.length + label.length,
                 android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
             this.text = span
@@ -1004,7 +1009,7 @@ class BubbleOverlayService : Service() {
         if (handler == null) {
             record("fallback", "browser", targetPkg = null)
             dbg("unresolved -> browser ${intent.dataString}")
-            toast("目标应用不接受此链接，改用浏览器")
+            toast(Str.t("目标应用不接受此链接，改用浏览器"))
             openBrowser(openUrl, small)
             return
         }
@@ -1015,7 +1020,7 @@ class BubbleOverlayService : Service() {
         }.onFailure {
             record("failed", "start")
             dbg("startActivity failed ${it.javaClass.simpleName}")
-            toast("启动失败：" + it.javaClass.simpleName)
+            toast(Str.t("启动失败：%s", it.javaClass.simpleName))
             openBrowser(openUrl, small)
         }
     }
@@ -1086,7 +1091,7 @@ class BubbleOverlayService : Service() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "复制气泡", NotificationManager.IMPORTANCE_MIN),
+                NotificationChannel(CHANNEL_ID, Str.t("复制气泡"), NotificationManager.IMPORTANCE_MIN),
             )
         }
         val intent = packageManager.getLaunchIntentForPackage(packageName)
@@ -1101,7 +1106,7 @@ class BubbleOverlayService : Service() {
         return Notification.Builder(this, CHANNEL_ID)
             // 透明小图标：前台服务的通知去不掉，但状态栏那一格可以留空
             .setSmallIcon(R.drawable.ic_stat_blank)
-            .setContentTitle("复制气泡")
+            .setContentTitle(Str.t("复制气泡"))
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setOngoing(true)

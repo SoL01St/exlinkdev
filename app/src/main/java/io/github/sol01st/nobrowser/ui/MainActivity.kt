@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
+import io.github.sol01st.nobrowser.core.LangState
 import io.github.sol01st.nobrowser.data.ThemePrefs
 import io.github.sol01st.nobrowser.data.UiPrefs
 
@@ -18,6 +19,8 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val mode = ThemePrefs.load(this)
         ThemeState.mode = mode
+        // 语言也要在第一帧之前同步读：子页面首帧拿到默认中文会闪一下
+        LangState.load(this)
         // 冷启动第一帧的窗口底色跟上当前主题，避免深色模式闪白
         val dark = when (mode) {
             ThemeMode.DARK -> true

@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.data.RestoreGroup
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -64,9 +65,9 @@ fun RestoreDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        AppText(group.label, fontSize = 14.sp)
+                        AppText(Str.t(group.label), fontSize = 14.sp)
                         AppText(
-                            group.hint,
+                            Str.t(group.hint),
                             fontSize = 11.sp,
                             maxLines = 1,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -82,25 +83,24 @@ fun RestoreDialog(
         Spacer(Modifier.height(8.dp))
         AppText(
             if (allChecked) {
-                "全部勾选＝整包覆盖：本机现有的应用规则、开关、主题偏好都会被备份内容替换" +
-                    "（共 $entryCount 项数据）"
+                Str.t("全部勾选＝整包覆盖：本机现有的应用规则、开关、主题偏好都会被备份内容替换（共 %d 项数据）", entryCount)
             } else {
-                "只覆盖勾选的部分，其余保持本机现状"
+                Str.t("只覆盖勾选的部分，其余保持本机现状")
             },
             fontSize = 11.sp,
             color = if (allChecked) warnColor else MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(14.dp))
         DialogActions {
-            DialogAction("取消", onClick = onDismiss)
+            DialogAction(Str.t("取消"), onClick = onDismiss)
             DialogAction(
-                if (allChecked) "覆盖恢复" else "恢复",
+                if (allChecked) Str.t("覆盖恢复") else Str.t("恢复"),
                 primary = !allChecked,
                 destructive = allChecked,
                 onClick = {
                     val selected = checked.filterValues { it }.keys.toSet()
                     if (selected.isEmpty()) {
-                        HintState.show("请至少选择一项")
+                        HintState.show(Str.t("请至少选择一项"))
                     } else {
                         onConfirm(selected)
                     }

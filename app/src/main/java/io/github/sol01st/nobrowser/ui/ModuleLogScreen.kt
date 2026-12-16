@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.data.ModuleLog
 import io.github.sol01st.nobrowser.data.ModuleLogEntry
 import io.github.sol01st.nobrowser.data.RuleAudit
@@ -80,7 +81,7 @@ private fun LogDetailContent(
     )
     Spacer(Modifier.height(4.dp))
     AppText(
-        entry.reason,
+        Str.t(entry.reason),
         fontSize = 12.sp,
         color = if (entry.intercepted || entry.isDirectOk) {
             MiuixTheme.colorScheme.primary
@@ -91,33 +92,33 @@ private fun LogDetailContent(
     if (entry.detailHint.isNotBlank()) {
         Spacer(Modifier.height(6.dp))
         AppText(
-            entry.detailHint,
+            Str.t(entry.detailHint),
             fontSize = 11.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
     }
     Spacer(Modifier.height(12.dp))
 
-    entry.packageName?.let { DetailRow("应用", it) }
+    entry.packageName?.let { DetailRow(Str.t("应用"), it) }
     if (entry.isDirect) {
-        DetailRow("规则", entry.rule ?: "未命中规则")
-        if (entry.actionLabel.isNotBlank()) DetailRow("动作", entry.actionLabel)
-        entry.via?.let { DetailRow("通道", it) }
-        entry.result?.let { DetailRow("结果", it) }
+        DetailRow(Str.t("规则"), entry.rule ?: Str.t("未命中规则"))
+        if (entry.actionLabel.isNotBlank()) DetailRow(Str.t("动作"), Str.t(entry.actionLabel))
+        entry.via?.let { DetailRow(Str.t("通道"), it) }
+        entry.result?.let { DetailRow(Str.t("结果"), it) }
     } else if (entry.isDispatch) {
-        DetailRow("交给", label)
-        if (entry.actionLabel.isNotBlank()) DetailRow("动作", entry.actionLabel)
+        DetailRow(Str.t("交给"), label)
+        if (entry.actionLabel.isNotBlank()) DetailRow(Str.t("动作"), Str.t(entry.actionLabel))
     } else {
-        entry.caller?.let { DetailRow("发起方", it) }
-        entry.target?.let { DetailRow("目标页", it) }
+        entry.caller?.let { DetailRow(Str.t("发起方"), it) }
+        entry.target?.let { DetailRow(Str.t("目标页"), it) }
     }
-    entry.keys?.let { DetailRow("取值字段", it) }
-    entry.url?.let { DetailRow("链接", it) }
+    entry.keys?.let { DetailRow(Str.t("取值字段"), it) }
+    entry.url?.let { DetailRow(Str.t("链接"), it) }
 
     Spacer(Modifier.height(16.dp))
     DialogActions {
-        DialogAction("关闭", onClick = onDismiss)
-        DialogAction("复制", primary = true, onClick = onCopy)
+        DialogAction(Str.t("关闭"), onClick = onDismiss)
+        DialogAction(Str.t("复制"), primary = true, onClick = onCopy)
     }
 }
 
@@ -209,7 +210,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
     // 包名 → 应用名缓存，避免每条记录都去问 PackageManager
     val appLabels = remember { mutableStateMapOf<String, String>() }
     fun labelOf(pkg: String?): String {
-        if (pkg.isNullOrBlank()) return "未知应用"
+        if (pkg.isNullOrBlank()) return Str.t("未知应用")
         appLabels[pkg]?.let { return it }
         val label = runCatching {
             pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
@@ -222,8 +223,8 @@ fun ModuleLogScreen(onBack: () -> Unit) {
         runCatching {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("module-log", text))
-        }.onSuccess { HintState.show("已复制到剪贴板") }
-            .onFailure { HintState.show("复制失败") }
+        }.onSuccess { HintState.show(Str.t("已复制到剪贴板")) }
+            .onFailure { HintState.show(Str.t("复制失败")) }
     }
 
     val clickLogs = remember(entries) { entries.filter { !it.isDirect } }
@@ -238,7 +239,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
 
     fun copyAll() {
         if (shown.isEmpty()) {
-            HintState.show("没有可复制内容")
+            HintState.show(Str.t("没有可复制内容"))
             return
         }
         copyText(ModuleLog.toText(shown.map { it.entry }))
@@ -253,7 +254,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                 it.write(ModuleLog.toText(shown.map { row -> row.entry }).toByteArray())
             } ?: error("no stream")
         }.isSuccess
-        HintState.show(if (ok) "已导出 ${shown.size} 条" else "导出失败")
+        HintState.show(if (ok) Str.t("已导出 %d 条", shown.size) else Str.t("导出失败"))
     }
 
     /** 诊断报告：自检明细 + hook.log 尾部，和「日志 txt」不是一个东西。 */
@@ -266,13 +267,13 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                 it.write(buildSelfCheckReport(context, audits).toByteArray())
             } ?: error("no stream")
         }.isSuccess
-        HintState.show(if (ok) "诊断报告已导出" else "导出失败")
+        HintState.show(if (ok) Str.t("诊断报告已导出") else Str.t("导出失败"))
     }
 
     fun clearLog() {
         val ok = runCatching { hookLogFile(context).delete() }.getOrDefault(false)
         issues = emptyList()
-        HintState.show(if (ok) "日志已清空" else "没有日志可清空")
+        HintState.show(if (ok) Str.t("日志已清空") else Str.t("没有日志可清空"))
     }
 
     fun refresh() {
@@ -308,18 +309,18 @@ fun ModuleLogScreen(onBack: () -> Unit) {
     // 和首页一致：大标题上滑折叠成中间小标题
     val scrollBehavior = MiuixScrollBehavior()
     NxbPageScaffold(
-        title = "日志",
-        largeTitle = "日志",
+        title = Str.t("日志"),
+        largeTitle = Str.t("日志"),
         subtitle = when {
-            !loaded -> "正在读取…"
-            selfCheck.brokenTotal > 0 -> "${selfCheck.brokenTotal} 条规则失效"
-            tab == 0 -> "最近 ${shown.size} 条 · 拦截 ${shown.count { it.entry.intercepted }} 条"
-            else -> "最近 ${shown.size} 条 · 直达 ${shown.count { it.entry.result == "ok" }} 条"
+            !loaded -> Str.t("正在读取…")
+            selfCheck.brokenTotal > 0 -> Str.t("%d 条规则失效", selfCheck.brokenTotal)
+            tab == 0 -> Str.t("最近 %d 条 · 拦截 %d 条", shown.size, shown.count { it.entry.intercepted })
+            else -> Str.t("最近 %d 条 · 直达 %d 条", shown.size, shown.count { it.entry.result == "ok" })
         },
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(NxbIcons.back, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
         actions = {
@@ -329,7 +330,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                 onClick = { menuShow = true },
                 modifier = Modifier.onGloballyPositioned { menuBounds = it.boundsInWindow() },
             ) {
-                Icon(NxbIcons.more, contentDescription = "更多")
+                Icon(NxbIcons.more, contentDescription = Str.t("更多"))
             }
         },
         overlay = { bd ->
@@ -341,32 +342,32 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                 backdrop = bd,
             ) {
                     GlassPopupItem(
-                        text = "复制到剪贴板",
-                        summary = "当前 ${shown.size} 条",
+                        text = Str.t("复制到剪贴板"),
+                        summary = Str.t("当前 %d 条", shown.size),
                         onClick = { copyAll() },
                     )
                     GlassPopupItem(
-                        text = "导出日志 txt",
-                        summary = "当前 ${shown.size} 条",
+                        text = Str.t("导出日志 txt"),
+                        summary = Str.t("当前 %d 条", shown.size),
                         onClick = {
                             if (shown.isEmpty()) {
-                                HintState.show("没有可导出内容")
+                                HintState.show(Str.t("没有可导出内容"))
                             } else {
                                 exportLauncher.launch(ModuleLog.defaultFileName())
                             }
                         },
                     )
                     GlassPopupItem(
-                        text = "导出诊断报告",
-                        summary = "自检明细 + 日志尾部",
+                        text = Str.t("导出诊断报告"),
+                        summary = Str.t("自检明细 + 日志尾部"),
                         onClick = {
                             menuShow = false
                             reportLauncher.launch("exlink-diagnose-" + System.currentTimeMillis() + ".txt")
                         },
                     )
                     GlassPopupItem(
-                        text = "清空日志",
-                        summary = "删除 hook.log，不影响规则",
+                        text = Str.t("清空日志"),
+                        summary = Str.t("删除 hook.log，不影响规则"),
                         onClick = {
                             menuShow = false
                             clearLog()
@@ -420,7 +421,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                 // 两项分段：点击（被接管应用里拦了什么）、复制（气泡直达成没成）。
                 // 放列表里跟着滚，不跟顶栏折叠抢位置。
                 TabRowWithContour(
-                    tabs = listOf("点击", "复制"),
+                    tabs = listOf(Str.t("点击"), Str.t("复制")),
                     selectedTabIndex = tab,
                     onTabSelected = { tab = it },
                     modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
@@ -432,17 +433,17 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                     AppText(
                         when {
                             tab == 1 ->
-                                "还没有直达记录。\n\n复制一条链接、等气泡弹出来点一下，再回到这一页就会出现；" +
-                                    "只有经手过气泡的复制才会记在这里。"
+                                Str.t("还没有直达记录。\n\n复制一条链接、等气泡弹出来点一下，再回到这一页就会出现；") +
+                                    Str.t("只有经手过气泡的复制才会记在这里。")
 
                             !rootOk ->
-                                "还没有记录。\n\n到微信等被接管的应用里点一次链接，再回到这一页就会出现。"
+                                Str.t("还没有记录。\n\n到微信等被接管的应用里点一次链接，再回到这一页就会出现。")
 
                             clickLogs.isEmpty() ->
-                                "还没有判定记录。\n\n到任一被接管的应用里点一次链接，再回到这一页会自动出现。"
+                                Str.t("还没有判定记录。\n\n到任一被接管的应用里点一次链接，再回到这一页会自动出现。")
 
                             else ->
-                                "暂时没有可显示的记录。"
+                                Str.t("暂时没有可显示的记录。")
                         },
                         fontSize = 13.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -483,7 +484,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                                     MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 }
                                 AppText(
-                                    entry.reason,
+                                    Str.t(entry.reason),
                                     fontSize = 11.sp,
                                     color = accent,
                                     maxLines = 1,
@@ -511,21 +512,21 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                             }
                             when {
                                 entry.isDirect -> AppText(
-                                    (entry.rule ?: "未命中规则") +
-                                        if (entry.actionLabel.isNotBlank()) " · ${entry.actionLabel}" else "",
+                                    (entry.rule ?: Str.t("未命中规则")) +
+                                        if (entry.actionLabel.isNotBlank()) " · ${Str.t(entry.actionLabel)}" else "",
                                     fontSize = 13.sp,
                                     maxLines = 1,
                                 )
 
                                 entry.isDispatch -> AppText(
-                                    "交给 ${labelOf(entry.packageName)}" +
-                                        if (entry.actionLabel.isNotBlank()) " · ${entry.actionLabel}" else "",
+                                    Str.t("交给 %s", labelOf(entry.packageName)) +
+                                        if (entry.actionLabel.isNotBlank()) " · ${Str.t(entry.actionLabel)}" else "",
                                     fontSize = 13.sp,
                                     maxLines = 1,
                                 )
 
                                 entry.samePage -> {
-                                    AppText("${entry.shortCaller}（页面内跳转）", fontSize = 13.sp, maxLines = 1)
+                                    AppText(Str.t("%s（页面内跳转）", entry.shortCaller), fontSize = 13.sp, maxLines = 1)
                                     AppText(
                                         entry.caller ?: "",
                                         fontSize = 10.sp,
@@ -556,7 +557,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                             }
                             entry.keys?.let {
                                 AppText(
-                                    "取值字段：$it",
+                                    Str.t("取值字段：%s", it),
                                     fontSize = 11.sp,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
@@ -566,7 +567,7 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                 }
             }
 
-            item { SmallTitle("说明") }
+            item { SmallTitle(Str.t("说明")) }
             item {
                 GroupCard {
                     Column(
@@ -577,26 +578,26 @@ fun ModuleLogScreen(onBack: () -> Unit) {
                     ) {
                         AppText(
                             if (tab == 0) {
-                                "· 已拦截 = 命中了规则，改交给规则里指定的应用\n" +
-                                    "· 已分发 = 拦截后真正把链接交出去了，显示交给谁、怎么打开\n" +
-                                    "· 页面未登记 = 这个发起页面不在任何规则里，照原样打开\n" +
-                                    "· 目标页不匹配 = 发起页面登记了，但打开的目标页不在登记范围\n" +
-                                    "· 没取到链接 = 两端都对上了，只是那个字段里没有链接\n" +
-                                    "· 扫码 / 白名单 = 故意放行，不参与拦截"
+                                Str.t("· 已拦截 = 命中了规则，改交给规则里指定的应用\n") +
+                                    Str.t("· 已分发 = 拦截后真正把链接交出去了，显示交给谁、怎么打开\n") +
+                                    Str.t("· 页面未登记 = 这个发起页面不在任何规则里，照原样打开\n") +
+                                    Str.t("· 目标页不匹配 = 发起页面登记了，但打开的目标页不在登记范围\n") +
+                                    Str.t("· 没取到链接 = 两端都对上了，只是那个字段里没有链接\n") +
+                                    Str.t("· 扫码 / 白名单 = 故意放行，不参与拦截")
                             } else {
-                                "· 已打开 = 点了气泡，目标应用被正常拉起\n" +
-                                    "· 正在打开 = 已发起，结果等系统回调\n" +
-                                    "· 退回浏览器 = 目标不收这条链接，改用浏览器打开\n" +
-                                    "· 打开失败 = 系统拒绝了这次启动\n" +
-                                    "· 通道 = 实际走的启动方式（root / 前台跳板 / PendingIntent / 直接启动）"
+                                Str.t("· 已打开 = 点了气泡，目标应用被正常拉起\n") +
+                                    Str.t("· 正在打开 = 已发起，结果等系统回调\n") +
+                                    Str.t("· 退回浏览器 = 目标不收这条链接，改用浏览器打开\n") +
+                                    Str.t("· 打开失败 = 系统拒绝了这次启动\n") +
+                                    Str.t("· 通道 = 实际走的启动方式（root / 前台跳板 / PendingIntent / 直接启动）")
                             },
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
                         AppText(
-                            "列表只显示最近 $MAX_SHOWN 条（新的在前），同一次操作被应用重复触发时会" +
-                                "合并成一条并标 ×N。点一条看完整链接、通道和原因；" +
-                                "文件本身保留更多，要留档请用右上角「导出日志 txt」。",
+                            Str.t("列表只显示最近 %d 条（新的在前），同一次操作被应用重复触发时会", MAX_SHOWN) +
+                                Str.t("合并成一条并标 ×N。点一条看完整链接、通道和原因；") +
+                                Str.t("文件本身保留更多，要留档请用右上角「导出日志 txt」。"),
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )

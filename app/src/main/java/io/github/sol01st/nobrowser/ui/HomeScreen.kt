@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sol01st.nobrowser.BuildConfig
 import io.github.sol01st.nobrowser.data.ModuleState
+import io.github.sol01st.nobrowser.core.Str
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -113,23 +114,23 @@ fun HomeScreen(
     }
     // 框架信息要问 binder：binder 可能比界面晚到（moduleEnabled 从 null 变为 true/false），
     // 那时 AppRoot 的 listener 会更新 moduleEnabled，这里跟着重查一次，避免一直停在「未连接」。
-    var deviceFrameworkLine by remember { mutableStateOf("读取中…") }
+    var deviceFrameworkLine by remember { mutableStateOf(Str.t("读取中…")) }
     LaunchedEffect(moduleEnabled) {
         val info = withContext(Dispatchers.IO) { ModuleState.query() }
         deviceFrameworkLine = if (!info.connected) {
-            "未连接"
+            Str.t("未连接")
         } else {
             val name = listOfNotNull(info.framework, info.version)
                 .filter { it.isNotBlank() }
                 .joinToString(" ")
-                .ifBlank { "框架" }
-            if (info.apiVersion > 0) "已连接 · $name · API ${info.apiVersion}" else "已连接 · $name"
+                .ifBlank { Str.t("框架") }
+            if (info.apiVersion > 0) Str.t("已连接 · %s · API %d", name, info.apiVersion) else Str.t("已连接 · %s", name)
         }
     }
     NxbPageScaffold(
-        title = "首页",
-        largeTitle = "不用内置浏览器打开",
-        subtitle = "点链接、复制链接，按规则分发",
+        title = Str.t("首页"),
+        largeTitle = Str.t("不用内置浏览器打开"),
+        subtitle = Str.t("点链接、复制链接，按规则分发"),
         fallbackBarHeight = 196.dp,
         scrollBehavior = scrollBehavior,
     ) { barHeight ->
@@ -173,20 +174,20 @@ fun HomeScreen(
 
             item {
                 GroupCard {
-                    BasicComponent(title = "设备名称", summary = deviceName)
+                    BasicComponent(title = Str.t("设备名称"), summary = deviceName)
                     GroupDivider()
-                    BasicComponent(title = "系统版本", summary = systemVersion)
+                    BasicComponent(title = Str.t("系统版本"), summary = systemVersion)
                     GroupDivider()
-                    BasicComponent(title = "Android 版本", summary = androidLine)
+                    BasicComponent(title = Str.t("Android 版本"), summary = androidLine)
                     GroupDivider()
-                    BasicComponent(title = "框架服务", summary = deviceFrameworkLine)
+                    BasicComponent(title = Str.t("框架服务"), summary = deviceFrameworkLine)
                 }
             }
 
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "版本信息",
+                        title = Str.t("版本信息"),
                         endActions = { NxbArrow() },
                         onClick = onOpenVersion,
                     )
@@ -196,7 +197,7 @@ fun HomeScreen(
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "关于应用",
+                        title = Str.t("关于应用"),
                         endActions = { NxbArrow() },
                         onClick = onOpenAboutApp,
                     )
@@ -246,10 +247,10 @@ private fun UpdateBannerCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    StatusTag("新版本", accent, true)
+                    StatusTag(Str.t("新版本"), accent, true)
                     Spacer(Modifier.width(6.dp))
                     AppText(
-                        "发现新版本 $version",
+                        Str.t("发现新版本 %s", version),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = onSurface,
@@ -257,7 +258,7 @@ private fun UpdateBannerCard(
                 }
                 Spacer(Modifier.height(6.dp))
                 AppText(
-                    "点击前往下载，当前版本 ${BuildConfig.VERSION_NAME}",
+                    Str.t("点击前往下载，当前版本 %s", BuildConfig.VERSION_NAME),
                     fontSize = 13.sp,
                     color = summaryColor,
                 )
@@ -266,7 +267,7 @@ private fun UpdateBannerCard(
             IconButton(onClick = onDismiss) {
                 Icon(
                     NxbIcons.close,
-                    contentDescription = "忽略该版本",
+                    contentDescription = Str.t("忽略该版本"),
                     modifier = Modifier.size(18.dp),
                     tint = summaryColor,
                 )
@@ -301,15 +302,15 @@ private fun StatusHeroCard(
         label = "homeCardColor",
     )
     val title = when (state) {
-        true -> "已激活"
-        false -> "未生效"
-        else -> "未激活"
+        true -> Str.t("已激活")
+        false -> Str.t("未生效")
+        else -> Str.t("未激活")
     }
-    val clickLine = if (enabledApps > 0) "$enabledApps 个应用接管中" else "还没有应用接管"
+    val clickLine = if (enabledApps > 0) Str.t("%d 个应用接管中", enabledApps) else Str.t("还没有应用接管")
     val copyLine = when {
-        rulesCount == 0 -> "暂无规则"
-        rulesOn -> "$rulesEnabled 条规则启用中"
-        else -> "$rulesCount 条规则已暂停"
+        rulesCount == 0 -> Str.t("暂无规则")
+        rulesOn -> Str.t("%d 条规则启用中", rulesEnabled)
+        else -> Str.t("%d 条规则已暂停", rulesCount)
     }
     val onSurface = MiuixTheme.colorScheme.onSurface
     val summaryColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -346,7 +347,7 @@ private fun StatusHeroCard(
                     // 大勾溢出到右下角，右侧文字留出空间，避免被圆环盖住。
                     Column(modifier = Modifier.padding(end = 96.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            StatusTag("点击接管", tone.accent, enabledApps > 0)
+                            StatusTag(Str.t("点击接管"), tone.accent, enabledApps > 0)
                             Spacer(Modifier.width(6.dp))
                             Crossfade(
                                 targetState = clickLine,
@@ -357,7 +358,7 @@ private fun StatusHeroCard(
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            StatusTag("复制直达", tone.accent, rulesOn && rulesEnabled > 0)
+                            StatusTag(Str.t("复制直达"), tone.accent, rulesOn && rulesEnabled > 0)
                             Spacer(Modifier.width(6.dp))
                             Crossfade(
                                 targetState = copyLine,
@@ -368,7 +369,7 @@ private fun StatusHeroCard(
                             }
                         }
                         AppText(
-                            frameworkLine ?: "等待版本信息",
+                            frameworkLine ?: Str.t("等待版本信息"),
                             modifier = Modifier.padding(top = 8.dp),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
@@ -430,7 +431,7 @@ private fun StatusTag(label: String, color: Color, enabled: Boolean) {
  * 所以改成「状态文字 + 箭头」，整行点击即入口。
  */
 @Composable
-internal fun StatusPill(ok: Boolean, okText: String = "已允许", badText: String = "未开启") {
+internal fun StatusPill(ok: Boolean, okText: String = Str.t("已允许"), badText: String = Str.t("未开启")) {
     val dark = LocalDarkTheme.current
     // 对齐状态卡的绿：字色用同一颗 #36D167，底用状态卡浅绿压淡（深色下加透明避免过艳）。
     val accent = ToneOk.accent

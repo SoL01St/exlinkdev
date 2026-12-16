@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sol01st.nobrowser.data.Changelog
+import io.github.sol01st.nobrowser.core.Str
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.glass.GlassIconButton
@@ -38,12 +39,12 @@ fun ChangelogScreen(onBack: () -> Unit) {
     val scrollBehavior = MiuixScrollBehavior()
 
     NxbPageScaffold(
-        title = "更新日志",
-        largeTitle = "更新日志",
+        title = Str.t("更新日志"),
+        largeTitle = Str.t("更新日志"),
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(NxbIcons.back, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
     ) { barHeight ->
@@ -66,7 +67,7 @@ fun ChangelogScreen(onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                     ) {
-                        AppText("暂无更新日志", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        AppText(Str.t("暂无更新日志"), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     }
                 }
             }

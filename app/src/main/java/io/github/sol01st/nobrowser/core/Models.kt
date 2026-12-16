@@ -464,6 +464,9 @@ object RulesCodec {
      */
     const val CONFIG_CHOOSER_FOLLOW = "chooserFollow"
 
+    /** 界面语言：zh / en。宿主进程读这份来翻译胶囊、提示与日志文案。 */
+    const val CONFIG_LANG = "lang"
+
     fun encode(
         apps: List<TargetApp>,
         logging: Boolean = true,
@@ -476,6 +479,7 @@ object RulesCodec {
         smallWindow: String = SmallWindowMode.OFF.value,
         gestures: GestureConfig = GestureConfig(),
         chooserFollow: Boolean = true,
+        lang: String = "zh",
     ): String = JSONObject()
         .put("schemaVersion", SCHEMA_VERSION)
         .put("exportedAt", System.currentTimeMillis())
@@ -491,9 +495,18 @@ object RulesCodec {
         .put(CONFIG_SMALL_WINDOW, smallWindow)
         .put(CONFIG_GESTURES, gestures.toJson())
         .put(CONFIG_CHOOSER_FOLLOW, chooserFollow)
+        .put(CONFIG_LANG, lang)
         .toString()
 
     /** 胶囊是否跟随点击位置，缺省 true（老配置没有这个字段时按跟随处理）。 */
+    /** 界面语言，缺省 zh（老配置没有这个字段时按中文处理）。 */
+    fun langOf(json: String?): String {
+        if (json.isNullOrBlank()) return "zh"
+        return runCatching { JSONObject(json).optString(CONFIG_LANG, "zh") }
+            .getOrDefault("zh")
+            .ifBlank { "zh" }
+    }
+
     fun chooserFollowOf(json: String?): Boolean {
         if (json.isNullOrBlank()) return true
         return runCatching {

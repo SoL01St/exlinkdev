@@ -30,6 +30,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.core.DispatchRule
 import io.github.sol01st.nobrowser.core.TargetApp
 import io.github.sol01st.nobrowser.data.RuleStore
@@ -75,27 +76,27 @@ fun ExportRulesScreen(
             context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
                 ?: error("no stream")
         }.onSuccess {
-            HintState.show("已导出 ${pickedApps.size} 个应用、${pickedRules.size} 条规则")
+            HintState.show(Str.t("已导出 %d 个应用、%d 条规则", pickedApps.size, pickedRules.size))
         }.onFailure {
-            HintState.show("导出失败：${it.message ?: it.javaClass.simpleName}")
+            HintState.show(Str.t("导出失败：%s", it.message ?: it.javaClass.simpleName))
         }
     }
 
     val scrollBehavior = MiuixScrollBehavior()
 
     NxbPageScaffold(
-        title = "导出规则",
-        largeTitle = "导出规则",
-        subtitle = "勾选内容，导出为 JSON",
+        title = Str.t("导出规则"),
+        largeTitle = Str.t("导出规则"),
+        subtitle = Str.t("勾选内容，导出为 JSON"),
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(NxbIcons.back, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
         actions = {
             AppText(
-                if (allOn) "取消全选" else "全选",
+                if (allOn) Str.t("取消全选") else Str.t("全选"),
                 fontSize = 15.sp,
                 color = MiuixTheme.colorScheme.primary,
                 fontWeight = FontWeight.Medium,
@@ -121,11 +122,11 @@ fun ExportRulesScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                item { SmallTitle("接管应用规则（${pickedApps.size}/${apps.size}）") }
+                item { SmallTitle(Str.t("接管应用规则（%d/%d）", pickedApps.size, apps.size)) }
                 item {
                     GroupCard {
                         if (apps.isEmpty()) {
-                            BasicComponent(title = "还没有接管任何应用", summary = "在「应用」页添加")
+                            BasicComponent(title = Str.t("还没有接管任何应用"), summary = Str.t("在「应用」页添加"))
                         }
                         apps.forEachIndexed { i, app ->
                             if (i > 0) GroupDivider()
@@ -136,7 +137,7 @@ fun ExportRulesScreen(
                                 title = app.appName.ifBlank {
                                     labels[app.packageName] ?: app.packageName
                                 },
-                                summary = "${app.packageName} · 拦截规则 ${app.rules.size} 条",
+                                summary = Str.t("%s · 拦截规则 %d 条", app.packageName, app.rules.size),
                                 onToggle = {
                                     appSel = appSel.toMutableList().also {
                                         it[i] = !it.getOrElse(i) { false }
@@ -147,11 +148,11 @@ fun ExportRulesScreen(
                     }
                 }
 
-                item { SmallTitle("直达规则（${pickedRules.size}/${dispatch.size}）") }
+                item { SmallTitle(Str.t("直达规则（%d/%d）", pickedRules.size, dispatch.size)) }
                 item {
                     GroupCard {
                         if (dispatch.isEmpty()) {
-                            BasicComponent(title = "还没有规则", summary = "在「规则」页添加")
+                            BasicComponent(title = Str.t("还没有规则"), summary = Str.t("在「规则」页添加"))
                         }
                         dispatch.forEachIndexed { i, rule ->
                             if (i > 0) GroupDivider()
@@ -176,8 +177,8 @@ fun ExportRulesScreen(
 
                 item {
                     AppText(
-                        "导出的 JSON 里带着当前的行为开关，导入时只认规则，开关不会互相覆盖。" +
-                            "重复的规则会覆盖，不重复的新增。",
+                        Str.t("导出的 JSON 里带着当前的行为开关，导入时只认规则，开关不会互相覆盖。") +
+                            Str.t("重复的规则会覆盖，不重复的新增。"),
                         fontSize = 11.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -194,7 +195,7 @@ fun ExportRulesScreen(
                         .padding(bottom = listBottomPadding(14.dp)),
                 ) {
                     PrimaryButton(
-                        "导出 ${pickedApps.size} 个应用 · ${pickedRules.size} 条规则",
+                        Str.t("导出 %d 个应用 · %d 条规则", pickedApps.size, pickedRules.size),
                     ) {
                         saveLauncher.launch("exlink-rules.json")
                     }

@@ -150,6 +150,7 @@ class RuleStore(context: Context) {
             RulesCodec.smallWindowModeOf(saved).value,
             RulesCodec.gesturesOf(saved),
                 RulesCodec.chooserFollowOf(saved),
+            LangPrefs.load(app).key,
         )
     }
 
@@ -178,6 +179,7 @@ class RuleStore(context: Context) {
                 RulesCodec.smallWindowModeOf(saved).value,
                 RulesCodec.gesturesOf(saved),
                 RulesCodec.chooserFollowOf(saved),
+            LangPrefs.load(app).key,
             ),
         ).commit()
     }
@@ -207,6 +209,7 @@ class RuleStore(context: Context) {
                 RulesCodec.smallWindowModeOf(saved).value,
                 config,
                 RulesCodec.chooserFollowOf(saved),
+            LangPrefs.load(app).key,
             ),
         ).commit()
     }
@@ -232,6 +235,7 @@ class RuleStore(context: Context) {
                 RulesCodec.smallWindowModeOf(saved).value,
                 RulesCodec.gesturesOf(saved),
                 follow,
+                LangPrefs.load(app).key,
             ),
         ).commit()
     }
@@ -253,6 +257,7 @@ class RuleStore(context: Context) {
                 mode.value,
                 RulesCodec.gesturesOf(saved),
                 RulesCodec.chooserFollowOf(saved),
+            LangPrefs.load(app).key,
             ),
         ).commit()
     }
@@ -278,6 +283,7 @@ class RuleStore(context: Context) {
                 RulesCodec.smallWindowModeOf(saved).value,
                 RulesCodec.gesturesOf(saved),
                 RulesCodec.chooserFollowOf(saved),
+            LangPrefs.load(app).key,
             ),
         ).commit()
     }
@@ -309,6 +315,7 @@ class RuleStore(context: Context) {
                 RulesCodec.smallWindowModeOf(saved).value,
                 RulesCodec.gesturesOf(saved),
                 RulesCodec.chooserFollowOf(saved),
+            LangPrefs.load(app).key,
             ),
         ).commit()
     }

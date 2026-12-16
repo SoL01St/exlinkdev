@@ -13,6 +13,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import io.github.sol01st.nobrowser.BuildConfig
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.R
 
 /**
@@ -34,10 +35,10 @@ object UpdateNotifier {
         if (nm.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "更新提醒",
+            Str.t("更新提醒"),
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "自动检查更新时发现新版本会在这里提醒"
+            description = Str.t("自动检查更新时发现新版本会在这里提醒")
             setShowBadge(false)
             enableVibration(false)
             setSound(null, null)
@@ -79,8 +80,8 @@ object UpdateNotifier {
         )
         val notification: Notification = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notice_link)
-            .setContentTitle("发现新版本 $version")
-            .setContentText("点击前往下载，当前版本 ${BuildConfig.VERSION_NAME}")
+            .setContentTitle(Str.t("发现新版本 %s", version))
+            .setContentText(Str.t("点击前往下载，当前版本 %s", BuildConfig.VERSION_NAME))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)

@@ -65,6 +65,9 @@ import io.github.sol01st.nobrowser.data.ModuleState
 import io.github.sol01st.nobrowser.data.RuleStore
 import io.github.sol01st.nobrowser.data.ScopeManager
 import io.github.sol01st.nobrowser.data.UiPrefs
+import io.github.sol01st.nobrowser.core.LangState
+import io.github.sol01st.nobrowser.core.Str
+import io.github.sol01st.nobrowser.data.LangPrefs
 import io.github.sol01st.nobrowser.data.UpdateChecker
 import io.github.sol01st.nobrowser.data.UpdateNotifier
 import io.github.sol01st.nobrowser.data.XposedConnection
@@ -309,6 +312,12 @@ fun AppRoot() {
     }
     val tap = rememberTapHaptics()
 
+    // 冷启动读一次语言：早于任何页面首帧，避免先中文闪一下再变英文。
+    // 之后切换由设置页直接改 LangState（mutableStateOf），Compose 自动重组，不用 recreate。
+    // Load persisted language synchronously before child screens compose, so nested page titles
+    // do not briefly render with the default Chinese state.
+    remember(context) { LangState.lang = LangPrefs.load(context); Unit }
+
     LaunchedEffect(Unit) {
         installed = withContext(Dispatchers.IO) { InstalledApps.load(context) }
         val info = withContext(Dispatchers.IO) { ModuleState.query() }
@@ -358,7 +367,7 @@ fun AppRoot() {
             val json = store.exportJson(list)
             val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
             if (!ok) {
-                HintState.show("规则未下发：LSPosed 未连接，本机无 root")
+                HintState.show(Str.t("规则未下发：LSPosed 未连接，本机无 root"))
             }
         }
     }
@@ -395,7 +404,7 @@ fun AppRoot() {
         if (pkg !in notified) {
             notified.add(pkg)
             prefs.edit().putStringSet("pkg", notified).apply()
-            HintState.show("已加入作用域，重启应用后生效")
+            HintState.show(Str.t("已加入作用域，重启应用后生效"))
         }
     }
 
@@ -413,7 +422,7 @@ fun AppRoot() {
                 val installedPkgs = installed.map { it.pkg }.toHashSet()
                 when {
                     remote == null -> if (!silent) {
-                        HintState.show("读取作用域失败：LSPosed 未连接或未启用模块")
+                        HintState.show(Str.t("读取作用域失败：LSPosed 未连接或未启用模块"))
                     }
                     remote.isEmpty() -> {
                         val pkgs = apps.filter { it.enabled && it.packageName in installedPkgs }
@@ -424,7 +433,7 @@ fun AppRoot() {
                         }
                         if (!silent) {
                             HintState.show(
-                                if (ok) "已写入作用域" else "写入作用域失败",
+                                if (ok) Str.t("已写入作用域") else Str.t("写入作用域失败"),
                             )
                         }
                     }
@@ -437,7 +446,7 @@ fun AppRoot() {
                             }
                         }
                         persist(updated)
-                        if (!silent) HintState.show("已同步作用域：${remote.size} 个应用")
+                        if (!silent) HintState.show(Str.t("已同步作用域：%d 个应用", remote.size))
                     }
                 }
                 val info = withContext(Dispatchers.IO) { ModuleState.query() }
@@ -492,7 +501,7 @@ fun AppRoot() {
             val ok = withContext(Dispatchers.IO) { ScopeManager.setScope(pkg, enabled) }
             // 成功不提示：开关与应用页行的状态本身就是反馈，只在下发失败时说话
             if (silent || ok) return@launch
-            HintState.show("作用域同步失败：LSPosed 未启用模块")
+            HintState.show(Str.t("作用域同步失败：LSPosed 未启用模块"))
         }
     }
 
@@ -641,7 +650,7 @@ fun AppRoot() {
                                 onOpen = { route = Route.Edit(it) },
                                 onRemoveApp = { pkg -> removeApp(pkg) },
                                 onBuiltInLongPress = {
-                                    HintState.show("内置应用不可删除，可关闭接管开关")
+                                    HintState.show(Str.t("内置应用不可删除，可关闭接管开关"))
                                 },
                                 onAdd = {
                                     tap()
@@ -839,7 +848,7 @@ fun AppRoot() {
                     exit = fadeOut(tween(110)) + scaleOut(animationSpec = tween(110), targetScale = 0.8f),
                 ) {
                     AddAppFab(
-                        contentDescription = if (fabTab == Tab.Rules) "新增规则" else "添加应用",
+                        contentDescription = if (fabTab == Tab.Rules) Str.t("新增规则") else Str.t("添加应用"),
                         modifier = Modifier
                             .alpha(fabAlpha)
                             .graphicsLayer {
@@ -896,23 +905,23 @@ private fun BottomBar(
         items = listOf(
             GlassNavigationItem(
                 icon = NxbIcons.home,
-                label = "首页",
-                contentDescription = "首页",
+                label = Str.t("首页"),
+                contentDescription = Str.t("首页"),
             ),
             GlassNavigationItem(
                 icon = NxbIcons.grid,
-                label = "应用",
-                contentDescription = "应用",
+                label = Str.t("应用"),
+                contentDescription = Str.t("应用"),
             ),
             GlassNavigationItem(
                 icon = NxbIcons.link,
-                label = "规则",
-                contentDescription = "规则",
+                label = Str.t("规则"),
+                contentDescription = Str.t("规则"),
             ),
             GlassNavigationItem(
                 icon = NxbIcons.settings,
-                label = "设置",
-                contentDescription = "设置",
+                label = Str.t("设置"),
+                contentDescription = Str.t("设置"),
             ),
         ),
         selectedIndex = when (current) {

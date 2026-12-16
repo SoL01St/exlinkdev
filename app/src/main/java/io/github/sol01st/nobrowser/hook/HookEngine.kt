@@ -48,6 +48,7 @@ import io.github.sol01st.nobrowser.core.RulesCodec
 import io.github.sol01st.nobrowser.core.SmallWindow
 import io.github.sol01st.nobrowser.core.SmallWindowMode
 import io.github.sol01st.nobrowser.core.TargetApp
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.core.UrlUtil
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
@@ -198,6 +199,7 @@ internal object HookEngine {
         smallWindowMode = RulesCodec.smallWindowModeOf(raw)
         gestures = RulesCodec.gesturesOf(raw)
         chooserFollow = RulesCodec.chooserFollowOf(raw)
+        applyLang(raw)
         configSignature = signatureOf(raw)
         i("attached to $packageName, rules=${app.rules.size}, ask=${app.askEachTime}, dispatch=${dispatchRules.size}")
         install(module, loader)
@@ -224,6 +226,7 @@ internal object HookEngine {
         smallWindowMode = RulesCodec.smallWindowModeOf(raw)
         gestures = RulesCodec.gesturesOf(raw)
         chooserFollow = RulesCodec.chooserFollowOf(raw)
+        applyLang(raw)
         i("config reloaded for $packageName, ask=${currentApp?.askEachTime}, dispatch=${dispatchRules.size}")
     }
 
@@ -271,6 +274,21 @@ internal object HookEngine {
                 .also { reloadMethod = it } ?: return
         }
         runCatching { method.invoke(prefs) }
+    }
+
+    /**
+     * 宿主进程里也要按用户的界面语言说话（胶囊文案、提示、日志）。
+     *
+     * 语言写在同一份远程配置里，宿主读配置时顺带同步一次；
+     * 宿主拿不到模块自己的 SharedPreferences，所以只能走这条通道。
+     */
+    private fun applyLang(raw: String?) {
+        val lang = RulesCodec.langOf(raw)
+        if (lang == "en") {
+            io.github.sol01st.nobrowser.core.LangState.lang = io.github.sol01st.nobrowser.data.AppLang.EN
+        } else {
+            io.github.sol01st.nobrowser.core.LangState.lang = io.github.sol01st.nobrowser.data.AppLang.ZH
+        }
     }
 
     private fun signatureOf(raw: String?): Int =
@@ -1751,7 +1769,7 @@ internal object HookEngine {
                 putExtra(Intent.EXTRA_TEXT, url)
                 putExtra(Constants.EXTRA_GUARD, true)
             }
-            val chooser = Intent.createChooser(send, "分享链接").apply {
+            val chooser = Intent.createChooser(send, Str.t("分享链接")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             val small = SmallWindow.bundle(activity, smallWindowMode.forClick)
@@ -1952,8 +1970,8 @@ internal object HookEngine {
             // 点击仍然按旧行为走（不带 setPackage，系统自己决定谁接）
             addRow(
                 defaultPkg,
-                defaultPkg?.let { labelOf(it) } ?: "系统浏览器",
-                if (defaultPkg != null) "系统默认" else null,
+                defaultPkg?.let { labelOf(it) } ?: Str.t("系统浏览器"),
+                if (defaultPkg != null) Str.t("系统默认") else null,
             ) {
                 dialog.dismiss()
                 i("browser pick default pkg=${defaultPkg ?: "-"} url=$url")
@@ -1992,8 +2010,8 @@ internal object HookEngine {
                 textSize = 11f * activity.resources.displayMetrics.scaledDensity
             }
             val widestText = runCatching {
-                var w = labelPaint.measureText(defaultPkg?.let { labelOf(it) } ?: "系统浏览器")
-                if (defaultPkg != null) w = maxOf(w, subPaint.measureText("系统默认"))
+                var w = labelPaint.measureText(defaultPkg?.let { labelOf(it) } ?: Str.t("系统浏览器"))
+                if (defaultPkg != null) w = maxOf(w, subPaint.measureText(Str.t("系统默认")))
                 others.forEach { e -> w = maxOf(w, labelPaint.measureText(e.label)) }
                 w
             }.getOrDefault(0f)
@@ -2545,7 +2563,7 @@ internal object HookEngine {
             // 「直达规则目标」用的目标图标：命中去向规则时换成目标应用，没命中仍是系统默认浏览器。
             // 目标没装或图标取不到时安静退回浏览器图标，不能让整个胶囊因为一次取图标失败就不弹。
             val initialTargetPkg = destination?.target?.takeIf { it.isNotBlank() }
-            var ruleLabel: String = initialTargetPkg?.let { cachedLabel(it) } ?: "浏览器打开"
+            var ruleLabel: String = initialTargetPkg?.let { cachedLabel(it) } ?: Str.t("浏览器打开")
             var ruleIconBmp: android.graphics.Bitmap? = initialTargetPkg?.let { pkg ->
                 cachedIcon(pkg) { activity.packageManager.getApplicationIcon(pkg) }
             } ?: defaultBrowserBmp
@@ -2613,9 +2631,9 @@ internal object HookEngine {
              * 换了动作就换图标，不会再挂着宿主图标；指定浏览器卸了也退回通用浏览器图标。
              */
             fun visualFor(action: GestureAction): Pair<android.graphics.Bitmap?, String> = when (action) {
-                GestureAction.INSIDE -> hostIconBmp to "应用内打开"
-                GestureAction.SYSTEM -> defaultBrowserBmp to "系统默认浏览器"
-                GestureAction.BROWSER_PICK -> browserGlyphBmp to "其他浏览器打开"
+                GestureAction.INSIDE -> hostIconBmp to Str.t("应用内打开")
+                GestureAction.SYSTEM -> defaultBrowserBmp to Str.t("系统默认浏览器")
+                GestureAction.BROWSER_PICK -> browserGlyphBmp to Str.t("其他浏览器打开")
                 GestureAction.BROWSER_FIXED -> {
                     val pkg = gestures.fixedBrowser
                     val bmp = if (pkg.isNotBlank() && isPackageEnabled(activity, pkg)) {
@@ -2623,13 +2641,13 @@ internal object HookEngine {
                     } else {
                         null
                     }
-                    if (bmp != null) bmp to (cachedLabel(pkg) ?: "指定浏览器打开")
-                    else browserGlyphBmp to "其他浏览器打开"
+                    if (bmp != null) bmp to (cachedLabel(pkg) ?: Str.t("指定浏览器打开"))
+                    else browserGlyphBmp to Str.t("其他浏览器打开")
                 }
                 GestureAction.RULE -> ruleIconBmp to ruleLabel
-                GestureAction.COPY -> copyGlyphBmp to "复制链接"
-                GestureAction.SHARE -> shareGlyphBmp to "分享链接"
-                GestureAction.NONE -> noneGlyphBmp to "无动作"
+                GestureAction.COPY -> copyGlyphBmp to Str.t("复制链接")
+                GestureAction.SHARE -> shareGlyphBmp to Str.t("分享链接")
+                GestureAction.NONE -> noneGlyphBmp to Str.t("无动作")
             }
 
             /** 胶囊的一半：圆角跟着高度走，只保留朝外两侧，按下时铺一层淡色。 */
@@ -2747,7 +2765,7 @@ internal object HookEngine {
                         runCatching {
                             android.widget.Toast.makeText(
                                 activity.applicationContext,
-                                "已复制链接",
+                                Str.t("已复制链接"),
                                 android.widget.Toast.LENGTH_SHORT,
                             ).show()
                         }
@@ -2786,7 +2804,7 @@ internal object HookEngine {
                 }
                 runCatching {
                     val pkg = rule?.target?.takeIf { it.isNotBlank() }
-                    ruleLabel = pkg?.let { cachedLabel(it) } ?: "浏览器打开"
+                    ruleLabel = pkg?.let { cachedLabel(it) } ?: Str.t("浏览器打开")
                     ruleIconBmp = pkg?.let { target ->
                         cachedIcon(target) { activity.packageManager.getApplicationIcon(target) }
                     } ?: defaultBrowserBmp
@@ -2821,7 +2839,7 @@ internal object HookEngine {
             // 分隔线兼当拖动把手：加宽到 2dp 才看得见，按住这条线才能拖胶囊
             val divider = View(activity).apply {
                 setBackgroundColor(dividerColor)
-                contentDescription = "拖动"
+                contentDescription = Str.t("拖动")
             }
 
             card.addView(

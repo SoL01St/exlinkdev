@@ -29,6 +29,10 @@ import io.github.sol01st.nobrowser.data.RuleStore
 import io.github.sol01st.nobrowser.data.ScopeManager
 import io.github.sol01st.nobrowser.data.ThemePrefs
 import io.github.sol01st.nobrowser.data.UiPrefs
+import io.github.sol01st.nobrowser.core.LangState
+import io.github.sol01st.nobrowser.core.Str
+import io.github.sol01st.nobrowser.data.AppLang
+import io.github.sol01st.nobrowser.data.LangPrefs
 import io.github.sol01st.nobrowser.core.SmallWindowMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -45,9 +49,14 @@ import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 
 
 private fun themeTitle(mode: ThemeMode): String = when (mode) {
-    ThemeMode.SYSTEM -> "跟随系统"
-    ThemeMode.LIGHT -> "浅色模式"
-    ThemeMode.DARK -> "深色模式"
+    ThemeMode.SYSTEM -> Str.t("跟随系统")
+    ThemeMode.LIGHT -> Str.t("浅色模式")
+    ThemeMode.DARK -> Str.t("深色模式")
+}
+
+private fun langTitle(lang: AppLang): String = when (lang) {
+    AppLang.ZH -> "中文"
+    AppLang.EN -> "English"
 }
 
 @Composable
@@ -106,7 +115,7 @@ fun SettingsScreen(
         coroutineScope.launch {
             val json = store.exportJson(store.load())
             val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
-            if (!ok) HintState.show("未下发：LSPosed 未连接，本机无 root")
+            if (!ok) HintState.show(Str.t("未下发：LSPosed 未连接，本机无 root"))
         }
     }
 
@@ -115,8 +124,8 @@ fun SettingsScreen(
     val scrollBehavior = MiuixScrollBehavior(state = barState)
 
     NxbPageScaffold(
-        title = "设置",
-        largeTitle = "设置",
+        title = Str.t("设置"),
+        largeTitle = Str.t("设置"),
         scrollBehavior = scrollBehavior,
     ) { barHeight ->
         LazyColumn(
@@ -134,11 +143,11 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             // ===== 外观 =====
-            item { SmallTitle("外观") }
+            item { SmallTitle(Str.t("外观")) }
             item {
                 GroupCard {
                     GlassDropdownPreference(
-                        title = "主题模式",
+                        title = Str.t("主题模式"),
                         items = ThemeMode.entries.map { themeTitle(it) },
                         selectedIndex = ThemeMode.entries.indexOf(ThemeState.mode),
                         backdrop = LocalGlassBackdrop.current,
@@ -148,11 +157,30 @@ fun SettingsScreen(
                             ThemePrefs.save(context, mode)
                         },
                     )
+                    GroupDivider()
+                    GlassDropdownPreference(
+                        title = Str.t("语言"),
+                        items = AppLang.entries.map { langTitle(it) },
+                        selectedIndex = AppLang.entries.indexOf(LangState.lang),
+                        backdrop = LocalGlassBackdrop.current,
+                        onSelectedIndexChange = { index ->
+                            val lang = AppLang.entries[index]
+                            LangState.lang = lang
+                            LangPrefs.save(context, lang)
+                            // 宿主进程读的是远程配置里的 lang：只存偏好它看不到，
+                            // 胶囊/通知/日志的文案就还停在旧语言。
+                            store.saveChooserFollow(store.loadChooserFollow())
+                            coroutineScope.launch {
+                                val json = store.exportJson(store.load())
+                                withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
+                            }
+                        },
+                    )
                 }
             }
 
             // ===== 复制直达 =====
-            item { SmallTitle("复制直达") }
+            item { SmallTitle(Str.t("复制直达")) }
             item {
                 GroupCard {
                     BasicComponent(
@@ -164,16 +192,16 @@ fun SettingsScreen(
                         },
                     ) {
                         Text(
-                            text = "显示在其他应用上层",
+                            text = Str.t("显示在其他应用上层"),
                             fontSize = MiuixTheme.textStyles.headline1.fontSize,
                             fontWeight = FontWeight.Medium,
                             color = MiuixTheme.colorScheme.onBackground,
                         )
-                        val stateText = if (overlayAllowed) "已允许" else "未授权"
+                        val stateText = if (overlayAllowed) Str.t("已允许") else Str.t("未授权")
                         val descText = if (overlayAllowed) {
-                            "复制后可在其他应用上弹出气泡 • "
+                            Str.t("复制后可在其他应用上弹出气泡 • ")
                         } else {
-                            "复制链接后右侧不会弹出跳转气泡 • "
+                            Str.t("复制链接后右侧不会弹出跳转气泡 • ")
                         }
                         Text(
                             text = buildAnnotatedString {
@@ -188,18 +216,18 @@ fun SettingsScreen(
                     }
                     GroupDivider()
                     BasicComponent(
-                        title = "通知",
-                        summary = "复制直达通知样式",
+                        title = Str.t("通知"),
+                        summary = Str.t("复制直达通知样式"),
                         endActions = { NxbArrow() },
                         onClick = onOpenNotice,
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "黑名单",
+                        title = Str.t("黑名单"),
                         summary = if (copyBlocklistCount == 0) {
-                            "未添加时复制直达对所有应用生效"
+                            Str.t("未添加时复制直达对所有应用生效")
                         } else {
-                            "这 $copyBlocklistCount 个应用的复制不弹出提示"
+                            Str.t("这 %d 个应用的复制不弹出提示", copyBlocklistCount)
                         },
                         endActions = { NxbArrow() },
                         onClick = onOpenCopyBlocklist,
@@ -208,12 +236,12 @@ fun SettingsScreen(
             }
 
             // ===== 点击接管 =====
-            item { SmallTitle("点击接管") }
+            item { SmallTitle(Str.t("点击接管")) }
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "胶囊手势",
-                        summary = "仅对开启「每次询问」的应用生效",
+                        title = Str.t("胶囊手势"),
+                        summary = Str.t("仅对开启「每次询问」的应用生效"),
                         endActions = { NxbArrow() },
                         onClick = onOpenGesture,
                     )
@@ -221,12 +249,12 @@ fun SettingsScreen(
             }
 
             // ===== 应用 =====
-            item { SmallTitle("应用") }
+            item { SmallTitle(Str.t("应用")) }
             item {
                 GroupCard {
                     GlassDropdownPreference(
-                        title = "使用小窗打开",
-                        items = SmallWindowMode.entries.map { it.title },
+                        title = Str.t("使用小窗打开"),
+                        items = SmallWindowMode.entries.map { Str.t(it.title) },
                         selectedIndex = SmallWindowMode.entries.indexOf(smallWindowMode),
                         backdrop = LocalGlassBackdrop.current,
                         onSelectedIndexChange = { index ->
@@ -235,11 +263,11 @@ fun SettingsScreen(
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "隐藏后台卡片",
+                        title = Str.t("隐藏后台卡片"),
                         summary = if (hideRecents) {
-                            "多任务界面不显示本应用"
+                            Str.t("多任务界面不显示本应用")
                         } else {
-                            "开启后多任务界面不显示本应用"
+                            Str.t("开启后多任务界面不显示本应用")
                         },
                         endActions = {
                             Switch(
@@ -259,11 +287,11 @@ fun SettingsScreen(
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "隐藏桌面图标",
+                        title = Str.t("隐藏桌面图标"),
                         summary = if (launcherVisible) {
-                            "开启后桌面不再显示图标"
+                            Str.t("开启后桌面不再显示图标")
                         } else {
-                            "已隐藏 · 请从 LSPosed 模块设置右下角「打开」进入本应用"
+                            Str.t("已隐藏 · 请从 LSPosed 模块设置右下角「打开」进入本应用")
                         },
                         endActions = {
                             Switch(
@@ -272,15 +300,15 @@ fun SettingsScreen(
                                     val ok = LauncherIconManager.setVisible(context, !hide)
                                     launcherVisible = LauncherIconManager.isVisible(context)
                                     // 成功不打扰，只在切换失败时提示
-                                    if (!ok) toast("切换失败")
+                                    if (!ok) toast(Str.t("切换失败"))
                                 },
                             )
                         },
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "后台运行建议",
-                        summary = "电池优化与自启动设置",
+                        title = Str.t("后台运行建议"),
+                        summary = Str.t("电池优化与自启动设置"),
                         endActions = { NxbArrow() },
                         onClick = onOpenBackgroundRun,
                     )
@@ -288,15 +316,15 @@ fun SettingsScreen(
             }
 
             // ===== 备份与恢复 =====
-            item { SmallTitle("数据") }
+            item { SmallTitle(Str.t("数据")) }
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "备份与恢复",
+                        title = Str.t("备份与恢复"),
                         summary = if (backupCount == 0) {
-                            "本地备份、云端 WebDAV、导入导出"
+                            Str.t("本地备份、云端 WebDAV、导入导出")
                         } else {
-                            "本地 $backupCount 份 · 云端 WebDAV · 导入导出"
+                            Str.t("本地 %d 份 · 云端 WebDAV · 导入导出", backupCount)
                         },
                         endActions = { NxbArrow() },
                         onClick = onOpenBackup,
@@ -305,12 +333,12 @@ fun SettingsScreen(
             }
 
             // ===== 诊断 =====
-            item { SmallTitle("诊断") }
+            item { SmallTitle(Str.t("诊断")) }
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "运行日志",
-                        summary = "规则自检 · 拦截 / 放行日志",
+                        title = Str.t("运行日志"),
+                        summary = Str.t("规则自检 · 拦截 / 放行日志"),
                         endActions = { NxbArrow() },
                         onClick = onOpenLogs,
                     )

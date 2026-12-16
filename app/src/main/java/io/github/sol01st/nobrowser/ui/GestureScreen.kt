@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sol01st.nobrowser.core.GestureAction
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.core.GestureConfig
 import io.github.sol01st.nobrowser.data.BrowserApps
 import io.github.sol01st.nobrowser.data.RuleStore
@@ -56,7 +57,7 @@ fun GestureScreen(onBack: () -> Unit) {
     var config by remember { mutableStateOf(store.loadGestures()) }
     /** 胶囊位置：跟随点击，或者固定住自己拖。 */
     var chooserFollow by remember { mutableStateOf(store.loadChooserFollow()) }
-    val chooserPlaceItems = listOf("跟随点击", "固定可拖动")
+    val chooserPlaceItems = listOf(Str.t("跟随点击"), Str.t("固定可拖动"))
     /** 正在为「指定浏览器打开」挑浏览器 */
     var pickingFixed by remember { mutableStateOf(false) }
     /** 这一轮挑浏览器是给哪个手势选的；取消时用它把动作回退成「其他浏览器打开」。 */
@@ -83,7 +84,7 @@ fun GestureScreen(onBack: () -> Unit) {
         scope.launch {
             val json = store.exportJson(store.load())
             val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
-            if (!ok) HintState.show("未下发：LSPosed 未连接，本机无 root")
+            if (!ok) HintState.show(Str.t("未下发：LSPosed 未连接，本机无 root"))
         }
     }
 
@@ -94,7 +95,7 @@ fun GestureScreen(onBack: () -> Unit) {
         scope.launch {
             val json = store.exportJson(store.load())
             val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
-            if (!ok) HintState.show("未下发：LSPosed 未连接，本机无 root")
+            if (!ok) HintState.show(Str.t("未下发：LSPosed 未连接，本机无 root"))
         }
     }
 
@@ -113,13 +114,13 @@ fun GestureScreen(onBack: () -> Unit) {
     BackHandler { onBack() }
 
     NxbPageScaffold(
-        title = "胶囊手势",
-        largeTitle = "胶囊手势",
-        floatingSubtitle = "仅对开启「每次询问」的应用生效",
+        title = Str.t("胶囊手势"),
+        largeTitle = Str.t("胶囊手势"),
+        floatingSubtitle = Str.t("仅对开启「每次询问」的应用生效"),
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(NxbIcons.back, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
     ) { barHeight ->
@@ -138,7 +139,7 @@ fun GestureScreen(onBack: () -> Unit) {
             item {
                 GroupCard {
                     GlassDropdownPreference(
-                        title = "胶囊位置",
+                        title = Str.t("胶囊位置"),
                         items = chooserPlaceItems,
                         selectedIndex = if (chooserFollow) 0 else 1,
                         backdrop = LocalGlassBackdrop.current,
@@ -147,18 +148,18 @@ fun GestureScreen(onBack: () -> Unit) {
                 }
             }
 
-            item { SmallTitle("左侧") }
+            item { SmallTitle(Str.t("左侧")) }
             item {
                 GroupCard {
                     GestureDropdown(
-                        title = "点击",
+                        title = Str.t("点击"),
                         action = config.leftClick,
                         fixedLabel = fixedLabel,
                         onPick = { action -> pick(action) { c, a -> c.copy(leftClick = a) } },
                     )
                     GroupDivider()
                     GestureDropdown(
-                        title = "长按",
+                        title = Str.t("长按"),
                         action = config.leftLong,
                         fixedLabel = fixedLabel,
                         onPick = { action -> pick(action) { c, a -> c.copy(leftLong = a) } },
@@ -166,18 +167,18 @@ fun GestureScreen(onBack: () -> Unit) {
                 }
             }
 
-            item { SmallTitle("右侧") }
+            item { SmallTitle(Str.t("右侧")) }
             item {
                 GroupCard {
                     GestureDropdown(
-                        title = "点击",
+                        title = Str.t("点击"),
                         action = config.rightClick,
                         fixedLabel = fixedLabel,
                         onPick = { action -> pick(action) { c, a -> c.copy(rightClick = a) } },
                     )
                     GroupDivider()
                     GestureDropdown(
-                        title = "长按",
+                        title = Str.t("长按"),
                         action = config.rightLong,
                         fixedLabel = fixedLabel,
                         onPick = { action -> pick(action) { c, a -> c.copy(rightLong = a) } },
@@ -188,13 +189,13 @@ fun GestureScreen(onBack: () -> Unit) {
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "恢复默认手势",
-                        summary = "四个手势回到初始状态，指定的浏览器一起清掉",
+                        title = Str.t("恢复默认手势"),
+                        summary = Str.t("四个手势回到初始状态，指定的浏览器一起清掉"),
                         onClick = {
                             pickingFixed = false
                             pendingSetter = null
                             commit(GestureConfig())
-                            HintState.show("已恢复默认手势")
+                            HintState.show(Str.t("已恢复默认手势"))
                         },
                     )
                 }
@@ -202,7 +203,7 @@ fun GestureScreen(onBack: () -> Unit) {
 
             item {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                    GESTURE_HINTS.forEachIndexed { index, line ->
+                    gestureHints().forEachIndexed { index, line ->
                         if (index > 0) Spacer(Modifier.height(7.dp))
                         AppText(
                             line,
@@ -229,22 +230,22 @@ fun GestureScreen(onBack: () -> Unit) {
             }
             pendingSetter = null
         }) {
-            AppText("指定浏览器", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            AppText(Str.t("指定浏览器"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
             AppText(
-                "这个手势以后固定用它打开；那个浏览器卸载后自动退回「其他浏览器打开」。",
+                Str.t("这个手势以后固定用它打开；那个浏览器卸载后自动退回「其他浏览器打开」。"),
                 fontSize = 11.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(10.dp))
             if (browsers.isEmpty()) {
-                BasicComponent(title = "没有找到可用的浏览器", onClick = { pickingFixed = false })
+                BasicComponent(title = Str.t("没有找到可用的浏览器"), onClick = { pickingFixed = false })
             } else {
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
                     items(browsers) { item ->
                         val current = item.packageName == config.fixedBrowser
                         BasicComponent(
-                            title = if (current) "${item.label}（当前）" else item.label,
+                            title = if (current) Str.t("%s（当前）", item.label) else item.label,
                             startAction = { AppIcon(item.packageName, size = 34.dp) },
                             onClick = {
                                 val next = (pendingSetter?.invoke(config, GestureAction.BROWSER_FIXED) ?: config)
@@ -271,10 +272,11 @@ private fun GestureDropdown(
 ) {
     val entries = GestureAction.entries
     val items = entries.map { entry ->
+        val label = Str.t(entry.label)
         if (entry == GestureAction.BROWSER_FIXED && fixedLabel != null) {
-            "${entry.label} · $fixedLabel"
+            "$label · $fixedLabel"
         } else {
-            entry.label
+            label
         }
     }
     GlassDropdownPreference(
@@ -290,13 +292,13 @@ private fun GestureDropdown(
  * 页面底部的动作说明：一行一条，八个动作按下拉里的顺序排，最后补一条拖动胶囊。
  * 只讲「选这个会怎样」，不描述任何默认手势。
  */
-private val GESTURE_HINTS = listOf(
-    "应用内打开：用原应用自己的浏览器打开，等于这次没被接管。",
-    "系统默认浏览器：交给系统默认浏览器。",
-    "其他浏览器打开：弹列表，这次自己挑一个。",
-    "指定浏览器打开：固定用选好的那个浏览器。",
-    "直达规则目标：按规则跳目标应用，没命中用默认浏览器。",
-    "复制链接：把链接复制到剪贴板。",
-    "分享链接：调用系统分享面板。",
-    "拖动胶囊：按住中间的分隔线，可以移动位置。",
+private fun gestureHints(): List<String> = listOf(
+    Str.t("应用内打开：用原应用自己的浏览器打开，等于这次没被接管。"),
+    Str.t("系统默认浏览器：交给系统默认浏览器。"),
+    Str.t("其他浏览器打开：弹列表，这次自己挑一个。"),
+    Str.t("指定浏览器打开：固定用选好的那个浏览器。"),
+    Str.t("直达规则目标：按规则跳目标应用，没命中用默认浏览器。"),
+    Str.t("复制链接：把链接复制到剪贴板。"),
+    Str.t("分享链接：调用系统分享面板。"),
+    Str.t("拖动胶囊：按住中间的分隔线，可以移动位置。"),
 )

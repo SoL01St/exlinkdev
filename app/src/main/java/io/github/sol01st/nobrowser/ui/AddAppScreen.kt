@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sol01st.nobrowser.data.InstalledApps
+import io.github.sol01st.nobrowser.core.Str
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.glass.GlassIconButton
@@ -76,7 +77,7 @@ fun AddAppScreen(
                     Uri.parse("package:" + context.packageName),
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
-        }.onFailure { HintState.show("无法打开系统设置，请手动授予「读取应用列表」") }
+        }.onFailure { HintState.show(Str.t("无法打开系统设置，请手动授予「读取应用列表」")) }
     }
 
     // 从系统设置返回后立刻重新读一次，用户不用再手动点
@@ -109,12 +110,12 @@ fun AddAppScreen(
     // 和首页一致：大标题上滑折叠成中间小标题
     val scrollBehavior = MiuixScrollBehavior()
     NxbPageScaffold(
-        title = "添加应用",
-        largeTitle = "添加应用",
+        title = Str.t("添加应用"),
+        largeTitle = Str.t("添加应用"),
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(NxbIcons.back, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
     ) { barHeight ->
@@ -161,13 +162,13 @@ fun AddAppScreen(
                 item {
                     Column(Modifier.padding(16.dp)) {
                         AppText(
-                            "没有可添加的应用",
+                            Str.t("没有可添加的应用"),
                             fontSize = 13.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
                         Spacer(Modifier.height(6.dp))
                         AppText(
-                            "列表一直是空的？点这里检查「读取应用列表」权限",
+                            Str.t("列表一直是空的？点这里检查「读取应用列表」权限"),
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.primary,
                             modifier = Modifier
@@ -188,23 +189,22 @@ fun AddAppScreen(
             markTipShown()
         },
     ) {
-            AppText("授权读取应用", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            AppText(Str.t("授权读取应用"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(10.dp))
             AppText(
-                "添加应用要先读取本机已安装的应用，但系统这次没有把列表给到本应用。\n\n" +
-                    "到「系统设置 → 应用管理 → 不用内置浏览器打开 → 权限」里打开" +
-                    "「读取应用列表 / 获取应用列表」，然后回来点「重新检测」。",
+                Str.t("添加应用要先读取本机已安装的应用，但系统这次没有把列表给到本应用。\n\n") +
+                    Str.t("到「系统设置 → 应用管理 → 不用内置浏览器打开 → 权限」里打开「读取应用列表 / 获取应用列表」，然后回来点「重新检测」。"),
                 fontSize = 13.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(16.dp))
             DialogActions {
-                DialogAction("重新检测", onClick = {
+                DialogAction(Str.t("重新检测"), onClick = {
                     showAppListTip = false
                     onReload()
-                    HintState.show("正在重新读取应用列表")
+                    HintState.show(Str.t("正在重新读取应用列表"))
                 })
-                DialogAction("去授权", primary = true, onClick = {
+                DialogAction(Str.t("去授权"), primary = true, onClick = {
                     showAppListTip = false
                     markTipShown()
                     settingsLauncher.launch(

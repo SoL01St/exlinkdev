@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.core.DispatchRule
 import io.github.sol01st.nobrowser.core.RuleMerge
 import io.github.sol01st.nobrowser.core.RulesCodec
@@ -127,18 +128,18 @@ fun BackupScreen(
     fun stageRestore(text: String) {
         if (FullBackup.isFull(text)) {
             val snap = FullBackup.decode(text)
-            if (snap == null) toast("备份内容为空") else pendingFull = snap
+            if (snap == null) toast(Str.t("备份内容为空")) else pendingFull = snap
             return
         }
         // 旧格式规则文件里既有 list 也有 dispatch，两个都要读，否则导出的直达规则恢复不回来
         val parsed = store.importJson(text).orEmpty()
         val dispatch = RulesCodec.decodeDispatch(text)
         if (parsed.isEmpty() && dispatch.isEmpty()) {
-            toast("文件格式不正确")
+            toast(Str.t("文件格式不正确"))
             return
         }
         if (RulesCodec.schemaVersionOf(text) > RulesCodec.SCHEMA_VERSION) {
-            toast("备份来自更高版本，部分字段会被忽略")
+            toast(Str.t("备份来自更高版本，部分字段会被忽略"))
         }
         pendingApps = parsed
         pendingDispatch = dispatch
@@ -150,21 +151,21 @@ fun BackupScreen(
         val file = runCatching { store.backup() }.getOrNull()
         creating = false
         if (file == null) {
-            BackupStatus.recordLocal(context, System.currentTimeMillis(), "创建失败")
+            BackupStatus.recordLocal(context, System.currentTimeMillis(), Str.t("创建失败"))
             reloadStates()
-            toast("创建备份失败")
+            toast(Str.t("创建备份失败"))
             return
         }
         BackupStatus.recordLocal(context, FullBackup.timeOf(file.name).takeIf { it > 0L }
             ?: System.currentTimeMillis())
         reloadStates()
-        toast("已创建 ${file.name}")
+        toast(Str.t("已创建 %s", file.name))
         if (!autoUpload) return
         if (!dav.ready) {
-            toast("已创建，云端未配置")
+            toast(Str.t("已创建，云端未配置"))
             return
         }
-        busy = "正在上传…"
+        busy = Str.t("正在上传…")
         scope.launch {
             val content = file.readText()
             val result = withContext(Dispatchers.IO) {
@@ -174,14 +175,14 @@ fun BackupScreen(
             result.onSuccess {
                 BackupStatus.recordCloud(context, System.currentTimeMillis())
                 cloudState = BackupStatus.cloud(context)
-                lastResult = "已创建并上传：${file.name}"
-                toast("已上传")
+                lastResult = Str.t("已创建并上传：%s", file.name)
+                toast(Str.t("已上传"))
             }.onFailure {
                 val msg = it.message?.takeIf { m -> m.isNotBlank() } ?: it.javaClass.simpleName
                 BackupStatus.recordCloud(context, System.currentTimeMillis(), msg)
                 cloudState = BackupStatus.cloud(context)
-                lastResult = "上传失败：$msg"
-                toast("上传失败：$msg")
+                lastResult = Str.t("上传失败：%s", msg)
+                toast(Str.t("上传失败：%s", msg))
             }
         }
     }
@@ -189,22 +190,22 @@ fun BackupScreen(
     fun testConnection() {
         if (busy.isNotEmpty()) return
         if (!dav.ready) {
-            toast("请填写服务器、账号和密码")
+            toast(Str.t("请填写服务器、账号和密码"))
             dialogOpen = true
             return
         }
-        busy = "正在测试连接…"
+        busy = Str.t("正在测试连接…")
         testResult = ""
         scope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { WebDavClient.test(dav) } }
             busy = ""
             result.onSuccess {
-                testResult = "可用 · ${timeShort(System.currentTimeMillis())}"
-                toast("连接正常")
+                testResult = Str.t("可用 · %s", timeShort(System.currentTimeMillis()))
+                toast(Str.t("连接正常"))
             }.onFailure {
                 val msg = it.message?.takeIf { m -> m.isNotBlank() } ?: it.javaClass.simpleName
-                testResult = "失败 · $msg"
-                toast("连接失败：$msg")
+                testResult = Str.t("失败 · %s", msg)
+                toast(Str.t("连接失败：%s", msg))
             }
         }
     }
@@ -219,7 +220,7 @@ fun BackupScreen(
                     it.write(FullBackup.encode(context).toByteArray())
                 } ?: error("no stream")
             }.isSuccess
-            toast(if (ok) "已导出完整配置" else "导出失败")
+            toast(if (ok) Str.t("已导出完整配置") else Str.t("导出失败"))
         }
     }
 
@@ -230,17 +231,17 @@ fun BackupScreen(
         val text = runCatching {
             context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
         }.getOrNull()
-        if (text.isNullOrBlank()) toast("读取文件失败") else stageRestore(text)
+        if (text.isNullOrBlank()) toast(Str.t("读取文件失败")) else stageRestore(text)
     }
 
     NxbPageScaffold(
-        title = "备份与恢复",
-        largeTitle = "备份与恢复",
-        subtitle = "本地与 WebDAV 云端",
+        title = Str.t("备份与恢复"),
+        largeTitle = Str.t("备份与恢复"),
+        subtitle = Str.t("本地与 WebDAV 云端"),
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(NxbIcons.back, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
     ) { barHeight ->
@@ -258,13 +259,13 @@ fun BackupScreen(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             // ===== 备份 =====
-            item { SmallTitle("备份") }
+            item { SmallTitle(Str.t("备份")) }
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "创建备份",
+                        title = Str.t("创建备份"),
                         summary = if (creating) {
-                            "正在写入…"
+                            Str.t("正在写入…")
                         } else {
                             lastBackupSummary(
                                 localState,
@@ -276,19 +277,19 @@ fun BackupScreen(
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "备份记录",
+                        title = Str.t("备份记录"),
                         summary = if (localFiles.isEmpty()) {
-                            "还没有本地备份"
+                            Str.t("还没有本地备份")
                         } else {
-                            "本地 ${localFiles.size} 份 · 可恢复 / 分享 / 删除"
+                            Str.t("本地 %d 份 · 可恢复 / 分享 / 删除", localFiles.size)
                         },
                         endActions = { NxbArrow() },
                         onClick = onOpenRecords,
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "从文件恢复",
-                        summary = "系统文件选择器，自动识别完整配置或旧版规则",
+                        title = Str.t("从文件恢复"),
+                        summary = Str.t("系统文件选择器，自动识别完整配置或旧版规则"),
                         onClick = {
                             importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                         },
@@ -297,39 +298,39 @@ fun BackupScreen(
             }
 
             // ===== 云端 =====
-            item { SmallTitle("云端 WebDAV") }
+            item { SmallTitle(Str.t("云端 WebDAV")) }
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "WebDAV 连接",
+                        title = Str.t("WebDAV 连接"),
                         summary = if (dav.ready) {
                             dav.server.trim().removePrefix("https://").removePrefix("http://")
                         } else {
-                            "未配置 · 点此填写"
+                            Str.t("未配置 · 点此填写")
                         },
                         endActions = { NxbArrow() },
                         onClick = { dialogOpen = true },
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "测试连接",
+                        title = Str.t("测试连接"),
                         summary = when {
                             busy.isNotEmpty() -> busy
                             testResult.isNotBlank() -> testResult
-                            else -> "确认地址、账号与目录可用"
+                            else -> Str.t("确认地址、账号与目录可用")
                         },
                         enabled = busy.isEmpty(),
                         onClick = { testConnection() },
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "创建后自动上云",
+                        title = Str.t("创建后自动上云"),
                         summary = if (!autoUpload) {
-                            "开启后创建备份会同时上传"
+                            Str.t("开启后创建备份会同时上传")
                         } else if (!dav.ready) {
-                            "云端未配置，暂不会上传"
+                            Str.t("云端未配置，暂不会上传")
                         } else {
-                            "每次创建备份顺手推一份到云端目录"
+                            Str.t("每次创建备份顺手推一份到云端目录")
                         },
                         endActions = {
                             Switch(
@@ -337,7 +338,7 @@ fun BackupScreen(
                                 onCheckedChange = { on ->
                                     autoUpload = on
                                     CloudBackupPrefs.setAutoUpload(context, on)
-                                    if (on && !dav.ready) toast("云端未配置")
+                                    if (on && !dav.ready) toast(Str.t("云端未配置"))
                                 },
                             )
                         },
@@ -345,16 +346,16 @@ fun BackupScreen(
                     if (dav.ready) {
                         GroupDivider()
                         BasicComponent(
-                            title = "移除云端配置",
-                            summary = "清掉地址、账号、密码与自动上传",
+                            title = Str.t("移除云端配置"),
+                            summary = Str.t("清掉地址、账号、密码与自动上传"),
                             onClick = { confirmClearCloud = true },
                         )
                     }
                     if (lastResult.isNotBlank()) {
                         GroupDivider()
                         BasicComponent(
-                            title = "最近一次",
-                            summary = lastResult,
+                            title = Str.t("最近一次"),
+                            summary = Str.t(lastResult),
                             enabled = false,
                             onClick = {},
                         )
@@ -363,16 +364,14 @@ fun BackupScreen(
             }
 
             // ===== 自动备份 =====
-            item { SmallTitle("自动备份") }
+            item { SmallTitle(Str.t("自动备份")) }
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "自动备份",
+                        title = Str.t("自动备份"),
                         summary = when {
-                            !autoEnabled -> "开启后按周期自动备份"
-                            else -> "周期 ${
-                                AutoBackup.freqLabel(autoFreq)
-                            } · 本地备份${if (autoUpload && dav.ready) "并上传云端" else ""}"
+                            !autoEnabled -> Str.t("开启后按周期自动备份")
+                            else -> Str.t("周期 %s · 本地备份%s", AutoBackup.freqLabel(autoFreq), if (autoUpload && dav.ready) Str.t("并上传云端") else "")
                         },
                         endActions = {
                             Switch(
@@ -387,7 +386,7 @@ fun BackupScreen(
                     if (autoEnabled) {
                         GroupDivider()
                         GlassDropdownPreference(
-                            title = "备份周期",
+                            title = Str.t("备份周期"),
                             items = AutoBackup.FREQS.map { AutoBackup.freqLabel(it) },
                             selectedIndex = AutoBackup.FREQS.indexOf(autoFreq).coerceAtLeast(0),
                             backdrop = LocalGlassBackdrop.current,
@@ -399,11 +398,11 @@ fun BackupScreen(
                         )
                         GroupDivider()
                         BasicComponent(
-                            title = "仅在 Wi-Fi 上传",
+                            title = Str.t("仅在 Wi-Fi 上传"),
                             summary = if (autoWifi) {
-                                "移动网络下只备份本地，不上传云端"
+                                Str.t("移动网络下只备份本地，不上传云端")
                             } else {
-                                "任何网络都尝试上传云端"
+                                Str.t("任何网络都尝试上传云端")
                             },
                             endActions = {
                                 Switch(
@@ -420,7 +419,7 @@ fun BackupScreen(
             }
             item {
                 AppText(
-                    "闹钟由系统统一排队，省电策略下可能晚几个小时；应用被完全冻结时这一轮会跳过。",
+                    Str.t("闹钟由系统统一排队，省电策略下可能晚几个小时；应用被完全冻结时这一轮会跳过。"),
                     fontSize = 11.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
@@ -428,18 +427,18 @@ fun BackupScreen(
             }
 
             // ===== 文件导出 =====
-            item { SmallTitle("文件导出") }
+            item { SmallTitle(Str.t("文件导出")) }
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "导出规则",
-                        summary = "勾选单条或多条，接管应用与规则分开选",
+                        title = Str.t("导出规则"),
+                        summary = Str.t("勾选单条或多条，接管应用与规则分开选"),
                         onClick = onOpenExportRules,
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "导出完整配置",
-                        summary = "规则 + 全部设置项，自己留档",
+                        title = Str.t("导出完整配置"),
+                        summary = Str.t("规则 + 全部设置项，自己留档"),
                         onClick = { exportFullLauncher.launch(FullBackup.fileName()) },
                     )
                 }
@@ -447,8 +446,8 @@ fun BackupScreen(
 
             item {
                 AppText(
-                    "备份是明文 JSON，含规则与设置（不含 WebDAV 密码）。" +
-                        "密码用系统 Keystore 加密后存在应用私有目录。",
+                    Str.t("备份是明文 JSON，含规则与设置（不含 WebDAV 密码）。") +
+                        Str.t("密码用系统 Keystore 加密后存在应用私有目录。"),
                     fontSize = 11.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -468,7 +467,7 @@ fun BackupScreen(
             CloudBackupPrefs.save(context, cfg)
             dav = cfg
             testResult = ""
-            toast("连接设置已保存")
+            toast(Str.t("连接设置已保存"))
         },
     )
 
@@ -476,8 +475,8 @@ fun BackupScreen(
     val fullSnap = rememberLastNonNull(pendingFull)
     RestoreDialog(
         show = pendingFull != null,
-        title = "恢复完整配置",
-        detail = fullSnap?.let { "备份时间 ${timeFull(it.time)} · 共 ${it.entryCount} 项" } ?: "",
+        title = Str.t("恢复完整配置"),
+        detail = fullSnap?.let { Str.t("备份时间 %s · 共 %d 项", timeFull(it.time), it.entryCount) } ?: "",
         entryCount = fullSnap?.entryCount ?: 0,
         onDismiss = { pendingFull = null },
         onConfirm = { groups ->
@@ -489,24 +488,21 @@ fun BackupScreen(
                 SnapshotApply.applyFull(context, store, snap, groups)
             }.getOrNull()
             if (parsed == null) {
-                toast("恢复失败")
+                toast(Str.t("恢复失败"))
             } else {
                 onRestore(parsed)
                 reloadStates()
                 val added = RuleMerge.addedBetween(before, store.loadDispatch())
                 store.markImported(added)
-                lastResult = "已恢复：${
-                    if (groups.containsAll(RestoreGroup.ALL)) {
-                        "全部配置"
-                    } else {
-                        groups.joinToString("、") { it.label }
-                    }
-                }" + if (added.isEmpty()) "" else " · 新增 ${added.size} 条"
+                lastResult = Str.t("已恢复：%s%s",
+                    if (groups.containsAll(RestoreGroup.ALL)) Str.t("全部配置") else groups.joinToString("、") { it.label },
+                    if (added.isEmpty()) "" else Str.t(" · 新增 %d 条", added.size),
+                )
                 toast(
                     if (added.isEmpty()) {
-                        "已恢复，界面设置重开应用后生效"
+                        Str.t("已恢复，界面设置重开应用后生效")
                     } else {
-                        "已恢复，" + RuleMerge.hintOf(added)
+                        Str.t("已恢复，") + RuleMerge.hintOf(added)
                     },
                 )
             }
@@ -515,11 +511,11 @@ fun BackupScreen(
 
     SimpleDialog(
         show = confirmClearCloud,
-        title = "移除云端配置",
-        text = "会清掉 WebDAV 地址、账号、密码和「创建后自动上云」开关。\n\n" +
-            "云端目录里已有的备份文件不会被删除，下次重新填好连接还能继续用。",
-        confirmText = "移除",
-        cancelText = "取消",
+        title = Str.t("移除云端配置"),
+        text = Str.t("会清掉 WebDAV 地址、账号、密码和「创建后自动上云」开关。\n\n") +
+            Str.t("云端目录里已有的备份文件不会被删除，下次重新填好连接还能继续用。"),
+        confirmText = Str.t("移除"),
+        cancelText = Str.t("取消"),
         onDismiss = { confirmClearCloud = false },
         onConfirm = {
             confirmClearCloud = false
@@ -527,18 +523,18 @@ fun BackupScreen(
             dav = DavConfig()
             autoUpload = false
             testResult = ""
-            lastResult = "已移除云端配置"
-            toast("已移除")
+            lastResult = Str.t("已移除云端配置")
+            toast(Str.t("已移除"))
         },
     )
 
     val appsParsed = rememberLastNonNull(pendingApps)
     SimpleDialog(
         show = pendingApps != null,
-        title = "导入规则",
-        text = "文件里有 ${appsParsed?.size ?: 0} 个应用规则、${pendingDispatch.size} 条规则；" +
-            "应用规则按包名合并；规则只新增不覆盖，重名自动补 ①②③。",
-        confirmText = "导入",
+        title = Str.t("导入规则"),
+        text = Str.t("文件里有 %d 个应用规则、%d 条规则；", appsParsed?.size ?: 0, pendingDispatch.size) +
+            Str.t("应用规则按包名合并；规则只新增不覆盖，重名自动补 ①②③。"),
+        confirmText = Str.t("导入"),
         onDismiss = {
             pendingApps = null
             pendingDispatch = emptyList()
@@ -554,7 +550,7 @@ fun BackupScreen(
             val added = RuleMerge.addedBetween(before, store.loadDispatch())
             store.markImported(added)
             toast(
-                "新增 ${applied.appAdded} 个应用、" +
+                Str.t("新增 %d 个应用、", applied.appAdded) +
                     RuleMerge.hintOf(added, applied.ruleSkipped),
             )
         },
@@ -584,10 +580,10 @@ private fun DavConfigDialog(
     }
 
     AppDialog(show = show, onDismiss = onDismiss) {
-        AppText("WebDAV 连接", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        AppText(Str.t("WebDAV 连接"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(6.dp))
         AppText(
-            "坚果云：账号填邮箱，密码填「应用密码」而非登录密码。",
+            Str.t("坚果云：账号填邮箱，密码填「应用密码」而非登录密码。"),
             fontSize = 11.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
@@ -599,32 +595,32 @@ private fun DavConfigDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             DavField(
-                label = "服务器地址",
+                label = Str.t("服务器地址"),
                 value = server,
                 onValueChange = { server = it },
             )
             DavField(
-                label = "账号 / 邮箱",
+                label = Str.t("账号 / 邮箱"),
                 value = user,
                 onValueChange = { user = it },
             )
             DavField(
-                label = "密码 / 应用密码",
+                label = Str.t("密码 / 应用密码"),
                 value = pass,
                 password = true,
                 onValueChange = { pass = it },
             )
             DavField(
-                label = "远程目录",
+                label = Str.t("远程目录"),
                 value = dir,
                 onValueChange = { dir = it },
             )
         }
         Spacer(Modifier.height(14.dp))
         DialogActions {
-            DialogAction("取消", onClick = onDismiss)
+            DialogAction(Str.t("取消"), onClick = onDismiss)
             DialogAction(
-                "保存",
+                Str.t("保存"),
                 primary = true,
                 onClick = {
                     onSave(
@@ -677,7 +673,7 @@ private fun DavField(
         )
         if (password) {
             AppText(
-                if (revealed) "隐藏" else "显示",
+                if (revealed) Str.t("隐藏") else Str.t("显示"),
                 fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.primary,
                 modifier = Modifier
@@ -702,12 +698,12 @@ private fun lastBackupSummary(
     val parts = mutableListOf<String>()
     val localTime = local?.time ?: fallbackLocal
     parts += when {
-        localTime <= 0L -> "本地 未备份"
-        local == null -> "本地 ${timeShort(localTime)}"
-        else -> "本地 ${timeShort(localTime)}${if (local.ok) "" else " 失败"}"
+        localTime <= 0L -> Str.t("本地 未备份")
+        local == null -> Str.t("本地 %s", timeShort(localTime))
+        else -> Str.t("本地 %s%s", timeShort(localTime), if (local.ok) "" else Str.t("失败"))
     }
     if (cloud != null) {
-        parts += "云端 ${timeShort(cloud.time)}${if (cloud.ok) "" else " 失败"}"
+        parts += Str.t("云端 %s%s", timeShort(cloud.time), if (cloud.ok) "" else Str.t("失败"))
     }
     return parts.joinToString(" · ")
 }

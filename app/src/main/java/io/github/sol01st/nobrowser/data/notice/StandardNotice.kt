@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.graphics.drawable.IconCompat
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.R
 
 /**
@@ -32,10 +33,10 @@ object StandardNotice {
         if (nm.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "链接提醒",
+            Str.t("链接提醒"),
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "复制到链接时提醒可以直接跳到对应应用"
+            description = Str.t("复制到链接时提醒可以直接跳到对应应用")
             setShowBadge(false)
             enableVibration(false)
             setSound(null, null)

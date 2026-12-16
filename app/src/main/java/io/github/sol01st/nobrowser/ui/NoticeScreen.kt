@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import io.github.sol01st.nobrowser.data.NoticePrefs
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.data.notice.IslandSupport
 import io.github.sol01st.nobrowser.data.notice.LiveNotice
 import io.github.sol01st.nobrowser.data.notice.NoticePresenter
@@ -62,17 +63,17 @@ fun NoticeScreen(onBack: () -> Unit) {
     // 三个通知样式共用一个自动清除时长
     var autoClearSec by remember { mutableStateOf(NoticePrefs.autoClearSeconds(context)) }
     val autoClearOptions = remember {
-        listOf(3 to "3 秒", 5 to "5 秒", 10 to "10 秒", 30 to "30 秒", 0 to "不自动清除")
+        listOf(3 to Str.t("3 秒"), 5 to Str.t("5 秒"), 10 to Str.t("10 秒"), 30 to Str.t("30 秒"), 0 to Str.t("不自动清除"))
     }
     // 设备能力：非小米、没声明超级岛、协议太低时，这一项直接不出现
     val islandAvailable = remember { IslandSupport.isAvailable(context) }
     val noticeOptions = remember(islandAvailable) {
         buildList {
-            add(NoticeStyle.NONE to "无")
-            add(NoticeStyle.STANDARD to "标准通知")
+            add(NoticeStyle.NONE to Str.t("无"))
+            add(NoticeStyle.STANDARD to Str.t("标准通知"))
             // Android 16 才有 Live Updates，低版本上这一档和标准通知完全一样，索性不列
-            if (LiveNotice.supported()) add(NoticeStyle.LIVE to "实时通知")
-            if (islandAvailable) add(NoticeStyle.MI_ISLAND to "小米超级岛")
+            if (LiveNotice.supported()) add(NoticeStyle.LIVE to Str.t("实时通知"))
+            if (islandAvailable) add(NoticeStyle.MI_ISLAND to Str.t("小米超级岛"))
         }
     }
     // 大卡片能不能显示，取决于系统界面里的焦点通知白名单有没有被放开。
@@ -108,7 +109,7 @@ fun NoticeScreen(onBack: () -> Unit) {
                 Manifest.permission.POST_NOTIFICATIONS,
             ) == true
             if (canAskAgain) {
-                toast("没有通知权限，保持关闭")
+                toast(Str.t("没有通知权限，保持关闭"))
             } else {
                 runCatching {
                     context.startActivity(
@@ -116,18 +117,18 @@ fun NoticeScreen(onBack: () -> Unit) {
                             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
                     )
                 }
-                toast("请先在通知设置中开启本应用通知")
+                toast(Str.t("请先在通知设置中开启本应用通知"))
             }
         }
     }
 
     NxbPageScaffold(
-        title = "通知",
-        largeTitle = "通知",
+        title = Str.t("通知"),
+        largeTitle = Str.t("通知"),
         scrollBehavior = scrollBehavior,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(NxbIcons.back, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
     ) { barHeight ->
@@ -144,11 +145,11 @@ fun NoticeScreen(onBack: () -> Unit) {
             ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            item { SmallTitle("通知") }
+            item { SmallTitle(Str.t("通知")) }
             item {
                 GroupCard {
                     GlassDropdownPreference(
-                        title = "通知样式",
+                        title = Str.t("通知样式"),
                         items = noticeOptions.map { it.second },
                         selectedIndex = noticeOptions.indexOfFirst { it.first == noticeStyle }
                             .coerceAtLeast(0),
@@ -172,7 +173,7 @@ fun NoticeScreen(onBack: () -> Unit) {
                     if (noticeStyle != NoticeStyle.NONE) {
                         GroupDivider()
                         GlassDropdownPreference(
-                            title = "自动清除通知",
+                            title = Str.t("自动清除通知"),
                             items = autoClearOptions.map { it.second },
                             selectedIndex = autoClearOptions.indexOfFirst { it.first == autoClearSec }
                                 .coerceAtLeast(0),
@@ -187,20 +188,20 @@ fun NoticeScreen(onBack: () -> Unit) {
                     if (noticeStyle == NoticeStyle.MI_ISLAND) {
                         GroupDivider()
                         BasicComponent(
-                            title = "需要移除焦点通知白名单",
-                            summary = "系统只放行自家应用，需在 HyperCeiler 开启「移除焦点通知白名单」。" +
+                            title = Str.t("需要移除焦点通知白名单"),
+                            summary = Str.t("系统只放行自家应用，需在 HyperCeiler 开启「移除焦点通知白名单」。") +
                                 (
                                     if (hyperCeilerInstalled) {
-                                        "已检测到 HyperCeiler"
+                                        Str.t("已检测到 HyperCeiler")
                                     } else {
-                                        "未检测到 HyperCeiler，需先安装"
+                                        Str.t("未检测到 HyperCeiler，需先安装")
                                     }
                                     ),
                         )
                         GroupDivider()
                         BasicComponent(
-                            title = "外发光效果",
-                            summary = if (islandGlow) "岛边缘带一圈光晕" else "默认不发光",
+                            title = Str.t("外发光效果"),
+                            summary = if (islandGlow) Str.t("岛边缘带一圈光晕") else Str.t("默认不发光"),
                             endActions = {
                                 Switch(
                                     checked = islandGlow,
@@ -214,8 +215,8 @@ fun NoticeScreen(onBack: () -> Unit) {
                     }
                     GroupDivider()
                     BasicComponent(
-                        title = "常驻通知",
-                        summary = "复制气泡依赖前台服务，系统要求保留一条通知。点此行可关闭，关闭后气泡照常工作",
+                        title = Str.t("常驻通知"),
+                        summary = Str.t("复制气泡依赖前台服务，系统要求保留一条通知。点此行可关闭，关闭后气泡照常工作"),
                         endActions = { NxbArrow() },
                         onClick = {
                             runCatching {
@@ -225,24 +226,24 @@ fun NoticeScreen(onBack: () -> Unit) {
                                         .putExtra(Settings.EXTRA_CHANNEL_ID, "bubble_overlay")
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                                 )
-                            }.onFailure { toast("无法打开通知设置，请手动关闭") }
+                            }.onFailure { toast(Str.t("无法打开通知设置，请手动关闭")) }
                         },
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "发送测试通知",
+                        title = Str.t("发送测试通知"),
                         summary = if (noticeStyle == NoticeStyle.NONE) {
-                            "请选择通知样式"
+                            Str.t("请选择通知样式")
                         } else {
-                            "用一条示例链接验证通知能否显示"
+                            Str.t("用一条示例链接验证通知能否显示")
                         },
                         onClick = {
                             when {
-                                noticeStyle == NoticeStyle.NONE -> toast("请选择通知样式")
-                                !hasNoticePermission() -> toast("没有通知权限")
+                                noticeStyle == NoticeStyle.NONE -> toast(Str.t("请选择通知样式"))
+                                !hasNoticePermission() -> toast(Str.t("没有通知权限"))
                                 else -> {
                                     NoticePresenter.push(context, "", "https://example.com/test")
-                                    toast("已发送，请查看通知栏")
+                                    toast(Str.t("已发送，请查看通知栏"))
                                 }
                             }
                         },
