@@ -15,6 +15,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -34,6 +38,8 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.TopAppBarState
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 
 
@@ -150,19 +156,36 @@ fun SettingsScreen(
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "显示在其他应用上层",
-                        summary = if (overlayAllowed) {
-                            "复制后可在其他应用上弹出气泡 • 已允许"
-                        } else {
-                            "复制链接后右侧不会弹出跳转气泡 • 未授权"
-                        },
                         endActions = {
                             NxbArrow()
                         },
                         onClick = {
                             context.startActivity(KeepAlive.overlayPermissionIntent(context))
                         },
-                    )
+                    ) {
+                        Text(
+                            text = "显示在其他应用上层",
+                            fontSize = MiuixTheme.textStyles.headline1.fontSize,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.onBackground,
+                        )
+                        val stateText = if (overlayAllowed) "已允许" else "未授权"
+                        val descText = if (overlayAllowed) {
+                            "复制后可在其他应用上弹出气泡 • "
+                        } else {
+                            "复制链接后右侧不会弹出跳转气泡 • "
+                        }
+                        Text(
+                            text = buildAnnotatedString {
+                                append(descText)
+                                withStyle(style = SpanStyle(fontWeight = FontWeight.Bold)) {
+                                    append(stateText)
+                                }
+                            },
+                            fontSize = MiuixTheme.textStyles.body2.fontSize,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
                     GroupDivider()
                     BasicComponent(
                         title = "通知",
@@ -174,7 +197,7 @@ fun SettingsScreen(
                     BasicComponent(
                         title = "黑名单",
                         summary = if (copyBlocklistCount == 0) {
-                            "未添加时对所有应用生效"
+                            "未添加时复制直达对所有应用生效"
                         } else {
                             "这 $copyBlocklistCount 个应用的复制不弹出提示"
                         },
