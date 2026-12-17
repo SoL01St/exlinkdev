@@ -2345,8 +2345,19 @@ internal object HookEngine {
     /** 跟随点击时，手指坐标的有效期：超过这个时间就认为不是刚才那一下，退回记住的位置。 */
     private const val TOUCH_FRESH_MS = 2000L
 
-    /** 跟随点击时，胶囊与手指之间留的间距（上方放不下就翻到下方）。 */
+    /** 跟随点击时，胶囊与手指之间留的间距。 */
     private const val FOLLOW_GAP_DP = 12
+
+    /** 胶囊离可用区上下沿至少留这么多，贴着屏幕边弹出看着像卡住了。 */
+    private const val FOLLOW_EDGE_MARGIN_DP = 18
+
+    /**
+     * 手指落在可用区这个比例之下时优先向上弹。
+     *
+     * 0.55 而不是 0.5：拇指自然停留的位置略偏下，取中点会让一半的日常点击都往上翻，
+     * 反而失去「默认下方」的意义。0.55 时只有明显靠下的点击才翻。
+     */
+    private const val FOLLOW_LOWER_PREFER_ABOVE = 0.55f
 
     /** 手指移动超过这个距离就取消长按判定（防止按住时手抖触发长按）。 */
     private const val CHOOSER_SLOP_DP = 10
@@ -2376,11 +2387,11 @@ internal object HookEngine {
     /**
      * 网格每格的宽度。
      *
-     * 72dp × 4 = 288dp，加上卡片两侧留白约 300dp（420dp 屏的 71%）。
-     * 早前每格 96dp 时四颗 26dp 的图标之间空得发慌；微信那个菜单的格宽
-     * 也是 67dp 这个量级，图标占比一上来就紧凑了。
+     * 66dp × 4 = 264dp，加上卡片两侧阴影留白共 284dp（420dp 屏的 68%）。
+     * 早前 96dp 时四颗图标之间空得发慌、72dp 时仍然偏松，66dp 配上 28dp 的
+     * 图标（占比 42%）就紧凑了；「应用内」这种三字 11sp 也刚好放得下。
      */
-    private const val GRID_CELL_DP = 72
+    private const val GRID_CELL_DP = 66
 
     /** 浏览器选择列表的卡片宽度、图标尺寸与最多显示条数（超出滚动）。 */
     /**
@@ -3123,10 +3134,16 @@ internal object HookEngine {
             }
 
             /**
-             * 跟随点击：胶囊摆在手指上方，上方放不下就翻到下方，左右居中于手指并夹回屏内。
+             * 跟随点击：优先摆在手指下方，摆不下或点在下半屏时翻到上方；
+             * 左右居中于手指并夹回屏内。
              *
              * 坐标换算：手指是屏幕坐标；Dialog 的原点在宿主窗口可用区左上，
              * 所以要减窗口位置和它自己的系统栏 inset。
+             *
+             * 为什么不能只判「下方放不下」：判断用的是卡片顶部是否超出可用高度，
+             * 也就是说只要卡片能整个塞进去就不翻——在屏幕底部点一条链接时，
+             * 卡片确实塞得下，但会紧贴着导航栏弹出，把刚点的那条消息盖住。
+             * 所以再加一条位置规则：手指落在可用区的下半部分就直接往上弹。
              */
             fun followTarget(width: Int, height: Int): Pair<Int, Int>? {
                 if (touchAt <= 0L) return null
@@ -3135,11 +3152,22 @@ internal object HookEngine {
                 val fingerY = touchY - bounds.top - (bars?.top ?: 0)
                 val gap = dp(FOLLOW_GAP_DP)
                 var vx = fingerX - width / 2
-                // 默认摆在手指**下方**：点链接的手指通常停在链接那一行，
-                // 往下展开才不会挡住刚点的那条内容。下面放不下（贴近底部、或者
-                // 胶囊很高）才翻到上方。
-                var vy = fingerY + gap
-                if (vy > maxY) vy = fingerY - height - gap
+
+                // 边缘余量：贴着实屏上下沿弹出看着像卡住了，也容易和导航栏/键盘撞上
+                val margin = dp(FOLLOW_EDGE_MARGIN_DP)
+                val need = height + margin
+                val roomBelow = availH - (fingerY + gap)
+                val roomAbove = fingerY - gap
+                // 点在下半屏优先向上：手指还压着刚点的那条内容，往下展开会盖住它
+                val preferAbove = fingerY > availH * FOLLOW_LOWER_PREFER_ABOVE
+
+                var vy = when {
+                    preferAbove && roomAbove >= need -> fingerY - gap - height
+                    !preferAbove && roomBelow >= need -> fingerY + gap
+                    // 首选的方向放不下：能翻就翻，两边都放不下就选宽敞的那侧
+                    roomAbove >= roomBelow -> fingerY - gap - height
+                    else -> fingerY + gap
+                }
                 val placed = vx.coerceIn(0, maxX) to vy.coerceIn(0, maxY)
                 lastFollowPos = placed
                 return placed
