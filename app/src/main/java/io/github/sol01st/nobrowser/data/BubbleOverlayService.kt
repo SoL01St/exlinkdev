@@ -50,6 +50,8 @@ class BubbleOverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private val handler = Handler(Looper.getMainLooper())
     private var bubble: View? = null
+    /** 入场扩窗用的外层容器（窗口 root）。气泡本体是 [bubble]，贴在容器左侧。 */
+    private var bubbleRoot: View? = null
     private var params: WindowManager.LayoutParams? = null
     private var hideRunnable: Runnable? = null
     /** 入场动画的三条 animator：用户在动画没跑完时就按下，得先把它们收尾再给按压反馈。 */
@@ -239,50 +241,76 @@ class BubbleOverlayService : Service() {
             insets
         }
 
-        // 入场起手：先把窗口整体挪到屏幕右缘外一点。gravity=END 时 x 越小越靠右，
-        // 让窗口自己动 —— 比给 view 做 translationX 干净，后者会被窗口边界裁掉一截。
+        // 入场：位移交给气泡本体的 translationX（跑在渲染线程，不会像每帧 updateViewLayout
+        // 那样掉帧）。做法：窗口(root)换成一层容器并加宽 enterSlide、右缘伸出屏幕外，气泡
+        // 贴容器左侧；气泡 translationX 从 +enterSlide（屏外）滑到 0（贴右），全程在窗口内
+        // 不被裁。加宽的那截在屏幕右外侧，不挡点击；窗口稳态就保持这个尺寸，拖动/飞出照旧。
         val enterSlide = (ENTER_SLIDE_DP * density).toInt()
-        introBaseX = lp.x
-        lp.x = introBaseX - enterSlide
-        // 先铺浅色初值：addView 那一帧就已经是透明的最小态，不会以终态闪一下再回退
+        // 容器 = 窗口 root，气泡本体贴它左侧；lp.width 设具体值时容器不会被背景拉宽。
+        // 必须给 row 明确的 FrameLayout.LayoutParams(WRAP_CONTENT, 贴左上)：
+        // 否则 row 带着原来的 WindowManager.LayoutParams 加进来，类型不匹配会被 FrameLayout
+        // 换成默认 MATCH_PARENT → 气泡背景拉满容器宽（880px），右半伸出屏幕被裁成一半。
+        val host = android.widget.FrameLayout(this).apply {
+            addView(
+                row,
+                android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.START,
+                ),
+            )
+        }
+        // introBaseX = 扩窗后窗口的稳态 x（比贴右基准左移 enterSlide）。
+        // 打断时 settleIntroX 会把 lp.x 拉回这里，气泡 translationX 归零后正好贴右。
+        introBaseX = lp.x - enterSlide
+        // 先铺透明最小态：addView 那一帧不可见，post 里扩窗+起动画，不会闪一下。
         row.alpha = 0f
         row.scaleX = ENTER_SCALE_START
         row.scaleY = ENTER_SCALE_START
 
-        runCatching { windowManager.addView(row, lp) }.onSuccess {
+        runCatching { windowManager.addView(host, lp) }.onSuccess {
             bubble = row
+            bubbleRoot = host
             params = lp
-            // 入场：整颗从贴边侧滑回来，同时淡入。
-            // 位移走窗口 x（屏幕坐标系，不受窗口尺寸裁剪），淡入与位移同步收尾。
-            row.alpha = 0f
-            row.scaleX = ENTER_SCALE_START
-            row.scaleY = ENTER_SCALE_START
-            introAnims = listOf(
-                android.animation.ValueAnimator.ofInt(introBaseX - enterSlide, introBaseX).apply {
-                    duration = ENTER_MS
-                    interpolator = DecelerateInterpolator(1.2f)
-                    addUpdateListener { a ->
-                        lp.x = a.animatedValue as Int
-                        runCatching { windowManager.updateViewLayout(row, lp) }
-                    }
-                    start()
-                },
-                android.animation.ObjectAnimator.ofFloat(row, View.ALPHA, 0f, 1f).apply {
-                    duration = ENTER_FADE_MS
-                    // 曲线放平（1.3→0.8）：淡入是缓慢浮现，而不是前几十毫秒就糊上来
-                    interpolator = DecelerateInterpolator(0.8f)
-                    start()
-                },
-                android.animation.ObjectAnimator.ofPropertyValuesHolder(
-                    row,
-                    android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, ENTER_SCALE_START, 1f),
-                    android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, ENTER_SCALE_START, 1f),
-                ).apply {
-                    duration = ENTER_FADE_MS
-                    interpolator = DecelerateInterpolator(1.4f)
-                    start()
-                },
-            )
+            // 等 row 量出真实宽度后一次性扩窗（只改一次窗口，不是每帧）。
+            row.post {
+                if (bubble !== row) return@post
+                val bubbleW = row.width.coerceAtLeast(1)
+                lp.width = bubbleW + enterSlide
+                lp.x = introBaseX
+                runCatching { windowManager.updateViewLayout(host, lp) }
+                // 容器贴左时 bubble 的左缘 = 窗口左缘；让 bubble 视觉贴右需右移：
+                // 容器宽 = bubbleW + enterSlide，bubble 贴左 → 它右缘 = 窗口左 + bubbleW；
+                // 窗口右缘 = 窗口左 + bubbleW + enterSlide（在屏外），故 bubble 初始贴左即
+                // 位于稳态贴右位置左侧 enterSlide 处。要让它从屏外滑入，起始 translationX
+                // 反而应把它推到窗口右缘 → +enterSlide，滑到 0 落在贴右位置。
+                row.translationX = enterSlide.toFloat()
+                // 位移走渲染线程；淡入、缩放与位移同步收尾。
+                introAnims = listOf(
+                    android.animation.ObjectAnimator.ofFloat(
+                        row, View.TRANSLATION_X, enterSlide.toFloat(), 0f,
+                    ).apply {
+                        duration = ENTER_MS
+                        // 长距离滑入：开头快、末段慢，落位不生硬
+                        interpolator = DecelerateInterpolator(1.6f)
+                        start()
+                    },
+                    android.animation.ObjectAnimator.ofFloat(row, View.ALPHA, 0f, 1f).apply {
+                        duration = ENTER_FADE_MS
+                        interpolator = DecelerateInterpolator(0.8f)
+                        start()
+                    },
+                    android.animation.ObjectAnimator.ofPropertyValuesHolder(
+                        row,
+                        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, ENTER_SCALE_START, 1f),
+                        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, ENTER_SCALE_START, 1f),
+                    ).apply {
+                        duration = ENTER_FADE_MS
+                        interpolator = DecelerateInterpolator(1.4f)
+                        start()
+                    },
+                )
+            }
             // 先按当前输入法高度夹一次，之后气泡存活期间持续跟随键盘的弹出 / 收起
             row.post { clampAboveIme() }
             startImeWatch()
@@ -400,6 +428,9 @@ class BubbleOverlayService : Service() {
     }
 
     /** 键盘弹起时把气泡抬到键盘上方；不动 desiredY，所以键盘收起能回到用户记的位置。 */
+    /** 窗口操作的 root：入场扩窗后是容器 [bubbleRoot]，否则就是气泡本体 [bubble]。 */
+    private fun winRoot(): View? = bubbleRoot ?: bubble
+
     private fun clampAboveIme() {
         val view = bubble ?: return
         val lp = params ?: return
@@ -412,7 +443,7 @@ class BubbleOverlayService : Service() {
         val target = if (hasIme) minOf(desiredY, limit) else desiredY
         if (target != lp.y) {
             lp.y = target.coerceAtLeast(0)
-            runCatching { windowManager.updateViewLayout(view, lp) }
+            winRoot()?.let { runCatching { windowManager.updateViewLayout(it, lp) } }
         }
     }
 
@@ -465,15 +496,16 @@ class BubbleOverlayService : Service() {
         view.scaleX = 1f
         view.scaleY = 1f
         view.translationY = 0f
+        view.translationX = 0f  // 入场位移走 translationX，打断必须归零，否则气泡停在屏外
         settleIntroX(view)
     }
 
     /** 入场位移中途被打断：把窗口挪回终态 x，否则气泡会停在偏屏幕外的位置。 */
-    private fun settleIntroX(view: View) {
+    private fun settleIntroX(@Suppress("UNUSED_PARAMETER") view: View) {
         val lp = params ?: return
         if (introBaseX == Int.MIN_VALUE || lp.x == introBaseX) return
         lp.x = introBaseX
-        runCatching { windowManager.updateViewLayout(view, lp) }
+        winRoot()?.let { runCatching { windowManager.updateViewLayout(it, lp) } }
     }
 
     /**
@@ -491,17 +523,19 @@ class BubbleOverlayService : Service() {
         introAnims = emptyList()
         // 入场没跑完就被收掉：先把窗口 x 拉回终态，别让下一次 show 从半路起步
         bubble?.let { settleIntroX(it) }
-        val view = bubble
+        val view = bubble          // 气泡本体：淡出动画作用在它上面
+        val root = bubbleRoot ?: view  // 窗口 root：addView/removeView 必须用容器
         bubble = null
+        bubbleRoot = null
         params = null
-        if (view == null) return
+        if (view == null || root == null) return
         if (!animated) {
-            runCatching { windowManager.removeView(view) }
+            runCatching { windowManager.removeView(root) }
             return
         }
         // 上一次的淡出还没走完就来了新的：直接把它清掉，别在窗口上留两份
         fading?.let { runCatching { windowManager.removeView(it) } }
-        fading = view
+        fading = root
         val density = resources.displayMetrics.density
         android.animation.ObjectAnimator.ofPropertyValuesHolder(
             view,
@@ -518,8 +552,8 @@ class BubbleOverlayService : Service() {
             interpolator = DecelerateInterpolator(1.3f)
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
-                    runCatching { windowManager.removeView(view) }
-                    if (fading === view) fading = null
+                    runCatching { windowManager.removeView(root) }
+                    if (fading === root) fading = null
                 }
             })
             start()
@@ -611,7 +645,7 @@ class BubbleOverlayService : Service() {
                     if (swiping) {
                         params?.let { lp ->
                             lp.x = (baseX - dx.toInt()).coerceAtLeast(-view.width)
-                            runCatching { windowManager.updateViewLayout(view, lp) }
+                            winRoot()?.let { runCatching { windowManager.updateViewLayout(it, lp) } }
                         }
                         // 越滑越淡，滑到阈值附近基本透明
                         val solid = 1f - (adx / (dismissPx * 1.4f)).coerceIn(0f, 1f)
@@ -626,7 +660,7 @@ class BubbleOverlayService : Service() {
                         val upper = if (lastIme in 1 until screenH) lastIme - bubbleH - margin else screenH - 40
                         params?.let { lp ->
                             lp.y = (baseY + dy.toInt()).coerceIn(0, upper.coerceAtLeast(0))
-                            runCatching { windowManager.updateViewLayout(view, lp) }
+                            winRoot()?.let { runCatching { windowManager.updateViewLayout(it, lp) } }
                         }
                         return@OnTouchListener true
                     }
@@ -658,7 +692,7 @@ class BubbleOverlayService : Service() {
                                     addUpdateListener { a ->
                                         params?.let { lp ->
                                             lp.x = a.animatedValue as Int
-                                            runCatching { windowManager.updateViewLayout(view, lp) }
+                                            winRoot()?.let { runCatching { windowManager.updateViewLayout(it, lp) } }
                                         }
                                     }
                                     start()
@@ -704,7 +738,7 @@ class BubbleOverlayService : Service() {
             interpolator = DecelerateInterpolator(1.4f)
             addUpdateListener { a ->
                 lp.x = a.animatedValue as Int
-                runCatching { windowManager.updateViewLayout(view, lp) }
+                winRoot()?.let { runCatching { windowManager.updateViewLayout(it, lp) } }
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
@@ -1127,11 +1161,11 @@ class BubbleOverlayService : Service() {
         private const val NOTIFICATION_ID = 1001
         private const val SHOW_MILLIS = 5000L
         /** 入场：从贴边侧滑回来 + 淡入，位移距离与时长。 */
-        private const val ENTER_SLIDE_DP = 40
-        private const val ENTER_MS = 450L
+        private const val ENTER_SLIDE_DP = 170
+        private const val ENTER_MS = 760L
         /** 淡入与缩放比位移先收尾：位移还在走、透明度已经到 1，观感更「稳」而不是一起停。 */
-        private const val ENTER_FADE_MS = 400L
-        private const val ENTER_SCALE_START = 0.90f
+        private const val ENTER_FADE_MS = 620L
+        private const val ENTER_SCALE_START = 0.86f
 
         /** 反射连续读不到几次才认定键盘真的收起（约 3 × 400ms），过滤键盘动画期间的空窗。 */
         private const val IME_ZERO_CONFIRM = 3

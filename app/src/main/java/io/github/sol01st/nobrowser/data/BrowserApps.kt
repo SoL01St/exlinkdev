@@ -74,7 +74,7 @@ object BrowserApps {
      * 先过一遍 [NOT_BROWSER_HINTS]：同厂的网盘/下载器名字里常带着浏览器关键词
      * （「夸克网盘」），不排掉就会混进浏览器组。
      */
-    private fun isBrowser(pkg: String, label: String): Boolean {
+    fun isBrowser(pkg: String, label: String): Boolean {
         val lower = label.lowercase()
         if (NOT_BROWSER_HINTS.any { lower.contains(it) }) return false
         if (pkg.lowercase() in KNOWN_BROWSERS) return true

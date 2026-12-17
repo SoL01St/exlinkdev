@@ -34,6 +34,7 @@ import android.view.ViewOutlineProvider
 import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.PathParser
@@ -80,6 +81,13 @@ internal object HookEngine {
     /** 当前显示中的胶囊。客户端专用页探测命中后靠它把胶囊关掉再放行。 */
     @Volatile
     private var activeChooser: Dialog? = null
+
+    /**
+     * 当前显示中的浏览器列表。和 [activeChooser] 一样是独立 Dialog 窗口，
+     * 切屏/进后台时一并关掉，避免窗口残留导致输入法焦点错乱（空白键盘）。
+     */
+    @Volatile
+    private var activePicker: Dialog? = null
 
     /** 最近一次胶囊成功上屏的时间（elapsedRealtime）；用来判断「这次到底弹没弹出来」。 */
     @Volatile
@@ -516,11 +524,28 @@ internal object HookEngine {
             override fun intercept(chain: XposedInterface.Chain): Any? {
                 val act = chain.getThisObject() as? Activity
                 if (act != null && resumedRef?.get() === act) resumedRef = null
+                // 宿主切到后台／最近任务时关掉浮层：菜单和列表都是独立 Dialog 窗口，
+                // 不跟着 Activity 生命周期走，切屏后会残留；叠加菜单为了不抢键盘焦点设的
+                // FLAG_ALT_FOCUSABLE_IM，切回来时输入法状态错乱 → 弹出一块空白键盘。
+                dismissFloatingPanels()
                 return chain.proceed()
             }
         }
         hookMethod(module, activityClass, "onResume", emptyArray(), onResume)
         hookMethod(module, activityClass, "onPause", emptyArray(), onPause)
+    }
+
+    /**
+     * 关掉当前浮层（点击菜单 + 浏览器列表）。宿主 onPause 时调用。
+     *
+     * 只 dismiss 还在显示的窗口；每个窗口自己的 onDismissListener 会照常收尾（关掉为
+     * 这次点击开的空白容器）。这里不直接调 closeContainer，避免打断正在进行的展开／跳转。
+     */
+    private fun dismissFloatingPanels() {
+        runCatching {
+            activeChooser?.let { d -> if (d.isShowing) d.dismiss() }
+            activePicker?.let { d -> if (d.isShowing) d.dismiss() }
+        }.onFailure { XLog.w("dismiss floating panels failed", it) }
     }
 
     /**
@@ -793,15 +818,20 @@ internal object HookEngine {
         }
 
         if (hit != null) {
-            // 与点击通道同理：这条链接给不出模板要的捕获组时，别再塞给目标应用，
-            // 交浏览器并把这个空白的网页容器关掉（它是宿主为这次链接刚开的）。
+            // 与点击通道同理：这条链接给不出模板要的捕获组时（微信常把分享链接截成只剩
+            // 接口基地址的残片，如 …/api/web/share），别再塞给目标应用，但也别替用户决定
+            // 直接开浏览器。按「没命中规则」走：照常弹菜单，容器留着给「应用内打开」用。
             val expanded = UrlUtil.expandOrNull(openUrl, hit)
             if (expanded == null) {
-                i("expand-fail(web) pkg=${activity.packageName} rule=${hit.name} -> browser url=$openUrl")
-                openExternal(activity, openUrl)
-                activity.window?.decorView?.postDelayed(
-                    { closeContainer(activity) },
-                    DISMISS_RESTORE_DELAY_MS,
+                i("expand-fail(web) pkg=${activity.packageName} rule=${hit.name} -> ask url=$openUrl")
+                deliver(
+                    activity = activity,
+                    app = app,
+                    origin = activity.intent ?: Intent(),
+                    url = openUrl,
+                    browserUrl = openUrl,
+                    destination = null,
+                    openInside = openInsideAction,
                 )
                 return true
             }
@@ -1216,8 +1246,11 @@ internal object HookEngine {
             // 用户看到的就是「点了没反应」；改成交给浏览器，至少打开一个页面。
             val expanded = UrlUtil.expandOrNull(openUrl, hit)
             if (expanded == null) {
-                i("expand-fail pkg=$pkg rule=${hit.name} -> browser url=$openUrl")
-                openExternal(host, openUrl)
+                i("expand-fail pkg=$pkg rule=${hit.name} -> ask url=$openUrl")
+                // 这条规则此刻用不了，但不能替用户做决定：直接丢给浏览器等于把这次询问悄悄吞掉。
+                // 按「没命中规则」走一遍——照常弹菜单，只是少一格目标应用，应用内 / 浏览器 /
+                // 复制链接都还在；关掉「每次询问」的应用仍按老路直开浏览器。
+                deliver(host, app, intent, openUrl, openUrl, null)
                 return null
             }
             deliver(host, app, intent, expanded, openUrl, hit)
@@ -1930,12 +1963,15 @@ internal object HookEngine {
             .distinctBy { it.packageName }
             .filter { it.enabled }
             .map { info ->
-                BrowserEntry(
+                val label = runCatching { pm.getApplicationLabel(info).toString() }
+                    .getOrDefault(info.packageName)
+                // 与模块进程的 BrowserApps 用同一套判定，别用 CATEGORY_APP_BROWSER：
+                // 1DM+ 这类下载器声明了那个 category，会被错认成浏览器混进列表。
+                val browser = io.github.sol01st.nobrowser.data.BrowserApps.isBrowser(
                     info.packageName,
-                    runCatching { pm.getApplicationLabel(info).toString() }
-                        .getOrDefault(info.packageName),
-                    info.packageName in browserPkgs,
+                    label,
                 )
+                BrowserEntry(info.packageName, label, browser)
             }
             .sortedWith(compareByDescending<BrowserEntry> { it.browser }.thenBy { it.label.lowercase() })
     }.getOrDefault(emptyList())
@@ -1946,9 +1982,15 @@ internal object HookEngine {
      * 两个 Dialog 同一帧上屏会互相抢焦点（第二个可能拿不到 window token，表现为
      * BadTokenException 或者点一下没反应），所以隔一帧再弹。
      */
-    private fun pickBrowser(activity: Activity, url: String, anchor: android.graphics.Rect?) {
+    private fun pickBrowser(
+        activity: Activity,
+        url: String,
+        anchor: android.graphics.Rect?,
+        originX: Int = -1,
+        originY: Int = -1,
+    ) {
         android.os.Handler(Looper.getMainLooper()).postDelayed({
-            runCatching { showBrowserPicker(activity, url, anchor) }
+            runCatching { showBrowserPicker(activity, url, anchor, originX, originY) }
                 .onFailure {
                     XLog.w("browser picker failed", it)
                     openExternal(activity, url)
@@ -2001,6 +2043,9 @@ internal object HookEngine {
         activity: Activity,
         url: String,
         anchor: android.graphics.Rect?,
+        /** 点菜单格子时记下的屏幕坐标；-1 表示没记到（长按触发等），退回 anchor。 */
+        originX: Int = -1,
+        originY: Int = -1,
     ) {
         if (activity.isFinishing || activity.isDestroyed) {
             openExternalDetached(activity, url)
@@ -2199,7 +2244,9 @@ internal object HookEngine {
             win.setGravity(Gravity.TOP or Gravity.START)
             win.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
             applyNoImeSteal(win)
-            win.attributes = win.attributes.apply { dimAmount = 0.10f }
+            // 遮罩不一步到位：先 0，等卡片开始动了再一起淡上来，
+            // 否则整屏「唰」地暗一下，跟卡片的出现不是一件事，看着发闷。
+            win.attributes = win.attributes.apply { dimAmount = 0f }
 
             val bounds = activity.windowManager.currentWindowMetrics.bounds
             val bars = activity.window?.decorView?.rootWindowInsets
@@ -2262,19 +2309,62 @@ internal object HookEngine {
             val innerH = (card.measuredHeight - shadowPad * 2).coerceAtLeast(1)
             val maxX = (screenW - innerW).coerceAtLeast(0)
             val maxY = (availH - innerH).coerceAtLeast(0)
-            var x = ((anchor?.let { (it.left + it.right) / 2 } ?: (screenW / 2)) - innerW / 2)
-            // 优先出现在胶囊上方；上面放不下再落到胶囊下方，最后才夹到可见范围内
-            var y = if (anchor != null) anchor.top - innerH - dp(6) else maxY / 2
-            if (y < 0) y = (anchor?.bottom ?: 0) + dp(6)
+            // 跟手定位：优先用点菜单格子时记下的屏幕坐标（由 pickBrowser 显式传进来，
+            // 不经过任何会被 ACTION_CANCEL 清掉的全局状态）。
+            // 没记到时才退回胶囊窗口位置 anchor，最后才退回屏幕中部，绝不落到 (0,0)。
+            // Dialog 原点在可用区左上（状态栏下方），屏幕坐标要减掉状态栏。
+            val hasOrigin = originX >= 0 && originY >= 0
+            val rawX = when {
+                hasOrigin -> originX
+                anchor != null -> (anchor.left + anchor.right) / 2
+                else -> bounds.width() / 2
+            }
+            val rawY = when {
+                hasOrigin -> originY
+                anchor != null -> (anchor.top + anchor.bottom) / 2
+                else -> bounds.height() / 2
+            }
+            val fingerX = rawX - bounds.left
+            val fingerY = rawY - bounds.top - (bars?.top ?: 0)
+            // 水平居中于触点，垂直优先在触点上方；上面放不下翻到下方
+            var x = fingerX - innerW / 2
+            var y = fingerY - innerH - dp(6)
+            if (y < 0) y = fingerY + dp(6)
             x = x.coerceIn(0, maxX)
             y = y.coerceIn(0, maxY)
-            val pos = win.attributes
-            pos.x = x - shadowPad
-            pos.y = y - shadowPad
-            win.attributes = pos
+
+            // 终态窗口坐标（内容区左上要减掉自绘阴影 padding）
+            val finalWinX = x - shadowPad
+            val finalWinY = y - shadowPad
+            val finalWinW = card.measuredWidth.coerceAtLeast(1)
+            val finalWinH = card.measuredHeight.coerceAtLeast(1)
+
+            // 展开起点：手指点的那一格（用作 pivot 轴心，窗口位置本身固定为终态）。
+            val cellHalf = dp(GRID_CELL_DP / 2)
+            val startFx = fingerX
+            val startFy = fingerY
+
+            // 尺寸可以先在这里定好（show 前设尺寸有效）；**位置必须在 show 之后再设**，
+            // 见下面 dialog.show() 后面那段：Dialog.show() 会把之前设的 x/y 清零。
+            win.setLayout(finalWinW, finalWinH)
+            win.attributes = win.attributes.apply {
+                x = finalWinX
+                y = finalWinY
+            }
+
+            // 展开观感改在卡片自己身上做：以点击那一格为轴心，缩放 + 淡入。
+            // 只动 View 的变换，不碰窗口几何，位置一定按 finalWinX/Y 落。
+            runCatching {
+                card.pivotX = (startFx - finalWinX).toFloat().coerceIn(0f, finalWinW.toFloat())
+                card.pivotY = (startFy - finalWinY).toFloat().coerceIn(0f, finalWinH.toFloat())
+            }
+            card.scaleX = PICKER_EXPAND_SCALE
+            card.scaleY = PICKER_EXPAND_SCALE
 
             pickerHold.add(activity)
+            activePicker = dialog
             dialog.setOnDismissListener {
+                if (activePicker === dialog) activePicker = null
                 pickerHold.remove(activity)
                 // 与胶囊一致的收尾：列表被取消（点空白 / 返回键）时，宿主为这次点击开的
                 // 空白容器还是空的，得关掉，否则白白停在「加载中…」的白页上
@@ -2288,16 +2378,64 @@ internal object HookEngine {
                     }
                 }, DISMISS_RESTORE_DELAY_MS)
             }
+            // 内容先藏起来：窗口从格子尺寸插值到列表尺寸期间，行会被挤压变形，
+            // 只让圆角卡片本身参与形变，落定后再把行内容淡进来。
+            scroll.alpha = 0f
             card.alpha = 0f
             dialog.show()
-            i("picker shown ${card.measuredWidth}x${card.measuredHeight}")
-            card.animate().alpha(1f).setDuration(CHOOSER_FADE_MS).start()
-            // 上屏之后再录制宿主背景：这时卡片已经拿到最终尺寸和屏幕位置
-            card.post {
+            // **show 之后再定位**：Dialog.show() 会把 show 之前设的 x/y 清零
+            // （实测 want=702,252 但 show 后 attributes 立刻变成 0,0，窗口落在屏幕左上角）。
+            // 这时 WindowManager 已经 attach，改 attributes 才会真正生效。
+            // 卡片此刻 alpha=0、窗口透明，挪位置不会被看到，不会闪。
+            val win3 = dialog.window
+            if (win3 != null) {
                 runCatching {
-                    CapsuleGlass.setup(density = card.resources.displayMetrics.density, dark = dark)
+                    val lp = win3.attributes
+                    lp.width = finalWinW
+                    lp.height = finalWinH
+                    lp.gravity = Gravity.TOP or Gravity.START
+                    lp.x = finalWinX
+                    lp.y = finalWinY
+                    win3.attributes = lp
+                }.onFailure { XLog.w("picker place failed", it) }
+            }
+            i("picker shown follow tap=$rawX,$rawY -> win=$finalWinX,$finalWinY ${finalWinW}x${finalWinH} hasOrigin=$hasOrigin")
+            card.post {
+                // 先录毛玻璃，再启动放大淡入动画。
+                // captureBackdrop 用 getLocationOnScreen 按布局坐标采样宿主背景，与卡片自身
+                // 的 alpha／scale 无关，但必须在 scale=1 时读位置，所以先还原缩放再录。
+                // 若等动画结束才录，整个过程卡片是纯色底（白），落定瞬间才变玻璃，会闪一块白。
+                runCatching {
+                    card.scaleX = 1f
+                    card.scaleY = 1f
+                    CapsuleGlass.setup(
+                        density = card.resources.displayMetrics.density,
+                        dark = dark,
+                    )
                     activity.window?.decorView?.let { host -> card.captureBackdrop(host) }
                 }.onFailure { XLog.w("picker glass setup failed", it) }
+                if (!card.glassReady) i("picker glass not ready, fallback to solid card")
+
+                // 录完玻璃再回到起始缩放，启动展开动画：全程都是毛玻璃，不会有纯白过程。
+                card.scaleX = PICKER_EXPAND_SCALE
+                card.scaleY = PICKER_EXPAND_SCALE
+                card.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(PICKER_EXPAND_MS)
+                    .setInterpolator(DecelerateInterpolator(1.5f))
+                    .start()
+                scroll.animate().alpha(1f).setDuration(PICKER_CONTENT_FADE_MS).start()
+                // 遮罩同步淡上来
+                val w2 = dialog.window
+                ValueAnimator.ofFloat(0f, PICKER_DIM).apply {
+                    duration = PICKER_EXPAND_MS
+                    addUpdateListener { anim ->
+                        runCatching { w2?.setDimAmount(anim.animatedValue as Float) }
+                    }
+                    start()
+                }
             }
         }.onFailure {
             pickerHold.remove(activity)
@@ -2429,6 +2567,9 @@ internal object HookEngine {
     private const val CHOOSER_LONG_PRESS_MS = 250L
     /** 胶囊出现/消失的淡入淡出时长。 */
     private const val CHOOSER_FADE_MS = 160L
+    /** 菜单入场：以点击点为轴心从 0.86 长大，时长与起始缩放。退出仍走 CHOOSER_FADE_MS。 */
+    private const val CHOOSER_ENTER_MS = 220L
+    private const val CHOOSER_ENTER_SCALE = 0.86f
 
     /** 胶囊被取消（点外面/返回键）后多久检查容器是否还藏着，过了就放回来。 */
     private const val DISMISS_RESTORE_DELAY_MS = 350L
@@ -2475,6 +2616,11 @@ internal object HookEngine {
     private const val PICKER_ICON_GAP_DP = 10
     private const val PICKER_ROW_TAIL_DP = 14
     private const val PICKER_ICON_DP = 24
+    /** 浏览器列表：形变时长、内容淡入、终态遮罩浓度。 */
+    private const val PICKER_EXPAND_MS = 240L
+    private const val PICKER_EXPAND_SCALE = 0.90f
+    private const val PICKER_CONTENT_FADE_MS = 140L
+    private const val PICKER_DIM = 0.10f
 
     /** 系统给「浏览器」这个角色留的分类，比看谁能打开 http 更准。 */
     private const val APP_BROWSER_CATEGORY = "android.intent.category.APP_BROWSER"
@@ -2776,12 +2922,12 @@ internal object HookEngine {
             var fadeOut: () -> Unit = {}
 
             /** 背景遮罩跟着一起淡，否则胶囊是渐变的、变暗却是一下子的事。 */
-            fun fadeDim(target: Float) {
+            fun fadeDim(target: Float, durationMs: Long = CHOOSER_FADE_MS) {
                 val w = dialog.window ?: return
                 val from = runCatching { w.attributes.dimAmount }.getOrDefault(0f)
                 if (kotlin.math.abs(from - target) < 0.001f) return
                 ValueAnimator.ofFloat(from, target).apply {
-                    duration = CHOOSER_FADE_MS
+                    duration = durationMs
                     addUpdateListener { anim ->
                         val v = anim.animatedValue as Float
                         runCatching { dialog.window?.setDimAmount(v) }
@@ -2798,6 +2944,8 @@ internal object HookEngine {
                     bar.animate().cancel()
                     bar.animate()
                         .alpha(0f)
+                        .scaleX(0.94f)
+                        .scaleY(0.94f)
                         .setDuration(CHOOSER_FADE_MS)
                         .withEndAction { runCatching { dialog.dismiss() } }
                         .start()
@@ -2829,6 +2977,23 @@ internal object HookEngine {
                 GestureAction.NONE -> noneGlyphBmp to Str.t("无动作")
             }
 
+            /**
+             * 本次胶囊里「最后点的那个控件」的屏幕中心，弹二级列表时当展开起点与落点锚点。
+             *
+             * 必须是本胶囊的局部状态、并由 pickBrowser 显式带走：以前用类字段 +
+             * 「2 秒内有效」的时间戳，菜单 fadeOut 时宿主 Activity 会收到 ACTION_CANCEL，
+             * 时间戳被清成 0，200ms 后列表就以为没触点、退回失效的窗口坐标（0,0），
+             * 表现就是永远在左上角展开。
+             */
+            var tapX = -1
+            var tapY = -1
+            fun captureTap(v: View) {
+                val loc = IntArray(2)
+                v.getLocationOnScreen(loc)
+                tapX = loc[0] + v.width / 2
+                tapY = loc[1] + v.height / 2
+            }
+
             /** 胶囊的一半：圆角跟着高度走，只保留朝外两侧，按下时铺一层淡色。 */
             fun segmentIcon(
                 bitmap: android.graphics.Bitmap?,
@@ -2849,6 +3014,7 @@ internal object HookEngine {
                     isClickable = true
                     isFocusable = true
                     setOnClickListener {
+                        captureTap(this)
                         // 长按已经被父容器处理过，这一下不再算点击。
                         // 淡出交给动作自己决定：「无动作」不该把胶囊关掉。
                         if (classicCard.consumeSuppressedClick()) return@setOnClickListener
@@ -2860,16 +3026,18 @@ internal object HookEngine {
             /** 「应用内打开」：实现见 [openInsideDirect]，这里只是绑定本次的 origin 与 browserUrl。 */
             fun openInsideNow() = openInsideDirect(activity, origin, browserUrl, openInside)
 
-            /** 胶囊在屏幕上的视觉位置，弹二级列表时当锚点。 */
+            /**
+             * 胶囊在屏幕上的真实位置（屏幕坐标，含状态栏偏移），弹二级列表时当锚点。
+             *
+             * 以前用 dialog.window.attributes.x/y：那是**窗口坐标**，既不含状态栏偏移，
+             * 又在菜单还没布局 / 已经开始淡出时是 0,0。列表拿到 (0,0) 再夹回屏内，
+             * 结果就是永远在左上角展开。改从已布局的 bar 直接取屏幕位置，任何时候都准。
+             */
             fun anchorRect(): android.graphics.Rect? {
-                val sh = dp(CHOOSER_SHADOW_DP)
-                val attrs = dialog.window?.attributes ?: return null
-                return android.graphics.Rect(
-                    attrs.x + sh,
-                    attrs.y + sh,
-                    attrs.x + sh + (bar.width - sh * 2),
-                    attrs.y + sh + (bar.height - sh * 2),
-                )
+                if (bar.width <= 0 || bar.height <= 0) return null
+                val loc = IntArray(2)
+                bar.getLocationOnScreen(loc)
+                return android.graphics.Rect(loc[0], loc[1], loc[0] + bar.width, loc[1] + bar.height)
             }
 
             /**
@@ -2891,14 +3059,14 @@ internal object HookEngine {
                         openInsideNow()
                     }
                     GestureAction.SYSTEM -> openExternal(activity, browserUrl)
-                    GestureAction.BROWSER_PICK -> pickBrowser(activity, browserUrl, anchorRect())
+                    GestureAction.BROWSER_PICK -> pickBrowser(activity, browserUrl, anchorRect(), tapX, tapY)
                     GestureAction.BROWSER_FIXED -> {
                         // 指定的浏览器卸了就直接退回列表，别让这个手势变成哑的
                         val pkg = gestures.fixedBrowser
                         if (pkg.isNotBlank() && isPackageEnabled(activity, pkg)) {
                             openExternal(activity, browserUrl, pkg)
                         } else {
-                            pickBrowser(activity, browserUrl, anchorRect())
+                            pickBrowser(activity, browserUrl, anchorRect(), tapX, tapY)
                         }
                     }
                     GestureAction.RULE -> {
@@ -3019,6 +3187,7 @@ internal object HookEngine {
                         setPadding(dp(2), dp(10), dp(2), dp(8))
                         isClickable = true
                         setOnClickListener {
+                            captureTap(this)
                             fadeOut()
                             performGesture(action)
                         }
@@ -3153,6 +3322,14 @@ internal object HookEngine {
             // 按不到 500ms 还会被当成普通点击直接跳目标应用，所以收到父层统一判定。
             // 长按的出口：右半边复制链接，左半边强制走系统浏览器，到点立刻执行、不等松手。
             classicCard.onLongPressIdle = { rightSide ->
+                // 长按没有「格子」可测，用被按住那半边的中心当触点：
+                // 不记的话 tapX 保持 -1，二级列表只能退回锚点，位置就不跟手了。
+                runCatching {
+                    val loc = IntArray(2)
+                    bar.getLocationOnScreen(loc)
+                    tapX = loc[0] + if (rightSide) bar.width * 3 / 4 else bar.width / 4
+                    tapY = loc[1] + bar.height / 2
+                }
                 // 长按的出口按配置走：右半边默认复制链接，左半边默认系统默认浏览器。
                 // 「无动作」时什么都不做，也不淡出——胶囊留着，用户还能点左右两边。
                 val action = if (rightSide) gestures.rightLong else gestures.leftLong
@@ -3269,11 +3446,15 @@ internal object HookEngine {
             )
 
             bar.alpha = 0f
+            bar.scaleX = CHOOSER_ENTER_SCALE
+            bar.scaleY = CHOOSER_ENTER_SCALE
             dialog.show()
             activeChooser = dialog
             lastChooserShownAt = SystemClock.elapsedRealtime()
-            bar.animate().alpha(1f).setDuration(CHOOSER_FADE_MS).start()
-            fadeDim(0.10f)
+            // 入场动画不在 show 后立刻启动：位置是在下面 bar.post 里 placeCapsule 才定下来的，
+            // 而且玻璃必须在 scale=1 时先录好（否则放大全程是纯色底，落定才变玻璃→闪白）。
+            // 遮罩不依赖位置，可以现在就淡。
+            fadeDim(0.10f, CHOOSER_ENTER_MS)
             dialog.setOnDismissListener {
                 if (activeChooser === dialog) activeChooser = null
                 // 用户没点任何一半（点胶囊外面、按返回键、Dialog 被系统收走）＝ 放弃这次跳转。
@@ -3299,10 +3480,39 @@ internal object HookEngine {
                 maxX = (screenW - (bar.width - shadowPad * 2)).coerceAtLeast(0)
                 maxY = (availH - (bar.height - shadowPad * 2)).coerceAtLeast(0)
                 placeCapsule(bar.width - shadowPad * 2, bar.height - shadowPad * 2)
-                // 上屏且位置确定后，初始化玻璃并录制宿主背景（两颗各自采样，互不影响）
+
+                // 玻璃必须先在 scale=1 时录好：captureBackdrop 按 getLocationOnScreen 读屏幕
+                // 位置，缩放态下读到的是缩小后的位置会错位。若等动画结束才录，整个过程卡片
+                // 是纯色底（白），落定瞬间才变玻璃——这正是上次「弹出纯白」的原因。
+                bar.scaleX = 1f
+                bar.scaleY = 1f
                 setupGlass(card, activity)
                 if (!useGrid && remember != null) {
                     setupGlass(allowCircle, activity)
+                }
+
+                // 入场：以手指点的那一格为轴心，从 0.86 长大到 1 + 淡入。
+                // 只动 bar 自身 transform，不碰窗口几何（位置已在 placeCapsule 定好）。
+                runCatching {
+                    val loc = IntArray(2)
+                    bar.getLocationOnScreen(loc)
+                    val fresh = touchAt > 0L && SystemClock.uptimeMillis() - touchAt <= TOUCH_FRESH_MS
+                    bar.pivotX = if (fresh) (touchX - loc[0]).toFloat().coerceIn(0f, bar.width.toFloat())
+                    else bar.width / 2f
+                    bar.pivotY = if (fresh) (touchY - loc[1]).toFloat().coerceIn(0f, bar.height.toFloat())
+                    else bar.height / 2f
+                }.onFailure { XLog.w("chooser pivot calc failed", it) }
+                bar.scaleX = CHOOSER_ENTER_SCALE
+                bar.scaleY = CHOOSER_ENTER_SCALE
+                bar.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(CHOOSER_ENTER_MS)
+                    .setInterpolator(DecelerateInterpolator(1.5f))
+                    .start()
+
+                if (!useGrid && remember != null) {
                     // 视觉 18dp 太小按不准：用一个 TouchDelegate 把热区撑到 44dp。
                     // **只向右、上、下扩，左边不动**——往左扩会盖住胶囊右半边，
                     // 点「直达规则目标」时会被这颗圆抢走。
