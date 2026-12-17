@@ -45,7 +45,6 @@ object UiPrefs {
     }
 
     private const val KEY_HIDE_RECENTS = "hide_recents"
-
     /**
      * 隐藏后台卡片：让本应用不出现在最近任务里（进程照常跑，只是不在多任务界面露脸）。
      * 只影响模块 App 自己，和规则无关。
@@ -61,8 +60,26 @@ object UiPrefs {
             .commit()
     }
 
-    private const val KEY_BUBBLE_Y = "bubble_overlay_y"
+    private const val KEY_CLICK_ALLOW_COLLAPSED = "click_allow_collapsed"
 
+    /**
+     * 点击跳转白名单页里被折叠起来的宿主应用包名。
+     *
+     * 只影响这个页面的呈现，不进配置文件、不下发给宿主。存「折叠的」而不是「展开的」：
+     * 以后新记住一个应用，它默认就是展开的，不用额外写一条记录。
+     */
+    fun clickAllowCollapsed(context: Context): Set<String> =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getStringSet(KEY_CLICK_ALLOW_COLLAPSED, null)?.toSet() ?: emptySet()
+
+    fun setClickAllowCollapsed(context: Context, packages: Set<String>) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(KEY_CLICK_ALLOW_COLLAPSED, packages)
+            .commit()
+    }
+
+    private const val KEY_BUBBLE_Y = "bubble_overlay_y"
     /** 气泡上次被拖到的 Y 像素；-1 表示没拖过，用默认位置。 */
     fun bubbleY(context: Context): Int =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)

@@ -532,6 +532,7 @@ object Str {
         put("所有应用都已在黑名单里", "All apps are blocked")
         put("已卸载", "Uninstalled")
         put("移出", "Remove")
+        put("%d 条", "%d")
         put("左侧", "Left side")
         put("右侧", "Right side")
         put("点击", "Tap")
