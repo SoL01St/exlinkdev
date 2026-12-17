@@ -95,7 +95,7 @@ fun ClickAllowScreen(store: RuleStore, onBack: () -> Unit) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         AppText(
                             if (entries.isEmpty()) {
-                                Str.t("白名单为空，每条命中的链接都会弹胶囊")
+                                Str.t("白名单为空，每条命中的链接都会弹菜单")
                             } else {
                                 Str.t("已记住 %d 条规则，这些链接点开直接跳转", entries.size)
                             },
@@ -104,7 +104,7 @@ fun ClickAllowScreen(store: RuleStore, onBack: () -> Unit) {
                         )
                         Spacer(Modifier.height(6.dp))
                         AppText(
-                            Str.t("弹胶囊时点亮勾选，再点「目标」或「应用内」，就会记住这个打开方式。") +
+                            Str.t("弹菜单时点亮勾选，再点「目标」或「应用内」，就会记住这个打开方式。") +
                                 Str.t("分应用记录，同一个应用里生效，别的应用照样会问。"),
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,

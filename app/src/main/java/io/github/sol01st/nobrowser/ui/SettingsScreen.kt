@@ -247,7 +247,7 @@ fun SettingsScreen(
             item {
                 GroupCard {
                     BasicComponent(
-                        title = Str.t("胶囊手势"),
+                        title = Str.t("菜单手势"),
                         summary = Str.t("仅对开启「每次询问」的应用生效"),
                         endActions = { NxbArrow() },
                         onClick = onOpenGesture,

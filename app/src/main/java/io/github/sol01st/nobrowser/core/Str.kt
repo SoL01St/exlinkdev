@@ -91,7 +91,6 @@ object Str {
 
         // ===== 设置 · 点击接管 =====
         put("点击接管", "Tap interception")
-        put("胶囊手势", "Capsule gestures")
         put("仅对开启「每次询问」的应用生效", "Only applies to apps set to \"Ask every time\"")
 
         // ===== 设置 · 应用 =====
@@ -487,7 +486,6 @@ object Str {
         put("规则与接管相互独立", "Rules and interception are independent")
         put("「应用」页管拦截，「规则」页管去向", "Apps controls interception; Rules controls routing")
         put("点击与复制相互独立", "Taps and copies are independent")
-        put("接管决定点击时是否弹胶囊，复制黑名单决定复制后是否弹气泡，两者独立。", "Interception controls link-tap capsules; the copy blocklist controls copy bubbles. They work independently.")
         put("常见问题", "FAQ")
         put("点击无响应", "Tap does nothing")
         put("确认应用已重启且勾选 LSPosed 作用域；扫码、分享页主动放行", "Restart the app and check its LSPosed scope. Scanning and sharing pages are intentionally allowed.")
@@ -534,7 +532,6 @@ object Str {
         put("所有应用都已在黑名单里", "All apps are blocked")
         put("已卸载", "Uninstalled")
         put("移出", "Remove")
-        put("胶囊位置", "Capsule position")
         put("左侧", "Left side")
         put("右侧", "Right side")
         put("点击", "Tap")
@@ -679,7 +676,6 @@ object Str {
         put("接管此应用", "Intercept this app")
         put("开启后需重启该应用才生效", "Restart the app for this change to take effect")
         put("点击链接时先询问", "Ask before opening links")
-        put("开启：弹出胶囊选择；关闭：直接跳转", "On: show the capsule chooser · Off: open directly")
         put("拦截规则（%d）", "Interception rules (%d)")
         put("还没有规则。点下面的「添加规则」，填入该应用的网页 Activity 即可。", "No rules yet. Tap Add rule below and enter this app's web activity.")
         put("入口 · ", "Caller · ")
@@ -986,7 +982,6 @@ object Str {
         put("这个链接是个「空壳中转页」，真实地址既不在地址栏里、也从 Intent 其它字段里挖不出来，所以照原样打开。这类多半是站外短链或陌生跳转域名被漏掉了。", "This link is an empty relay page: the real address is neither in the URL nor in any other Intent field, so it is opened as usual. These are usually off-site short links or unknown redirect domains that were missed.")
         put("这个页面只能在原来的应用里打开（服务通知、会员页、钱包页之类），交给浏览器会打不开，所以故意放行。", "This page can only be opened inside its original app (service notices, membership pages, wallet pages and the like); a browser cannot render it, so it is intentionally allowed.")
         put("这是邮件详情页本身，不是中转页，正文就在页面里，故意放行。", "This is the mail detail page itself, not a relay page; the content lives inside it, so it is intentionally allowed.")
-        put("同一次点击被应用重复触发，胶囊已经在了，这里不再重复弹一次。", "The app fired the same tap again; the capsule is already showing, so it is not popped up twice.")
         put("真实地址", "Real address")
         put("中转 → %s", "Relay → %s")
         put("· 中转页挖不出真链接 = 链接裹了一层中转地址，真实地址没挖出来\\n", "· Relay page, no real link = the link was wrapped in a relay address and the real address could not be extracted\\n")
@@ -997,13 +992,23 @@ object Str {
         put("· 已解包中转链接 = 外层中转地址已经拆出里面的真实地址\n", "· Relay link unwrapped = the outer relay address has been resolved to the real one\n")
 
         // ---- 点击跳转白名单 ----
+        put("菜单手势", "Menu gestures")
+        put("菜单样式", "Menu style")
+        put("开启：弹出菜单选择；关闭：直接跳转", "On: show the menu · Off: open directly")
+        put("接管决定点击时是否弹菜单，复制黑名单决定复制后是否弹气泡，两者独立。", "Interception controls link-tap menus; the copy blocklist controls copy bubbles. They work independently.")
+        put("菜单默认出现在点击位置下方，下方放不下才翻到上方。", "The menu opens below the tap by default, and flips above only when there is no room below.")
+        put("同一次点击被应用重复触发，菜单已经在了，这里不再重复弹一次。", "The app fired the same tap again; the menu is already showing, so it is not popped up twice.")
+        put("白名单为空，每条命中的链接都会弹菜单", "List is empty — every matched link still asks")
+        put("弹菜单时点亮勾选，再点「目标」或「应用内」，就会记住这个打开方式。", "Tick the box in the menu, then tap Target or In-app to remember that method.")
+        put("新版网格", "New grid")
+        put("经典胶囊", "Classic capsule")
+        put("无动作：这一格不显示，最多两个，保证至少两格可点。", "None: that slot is hidden; at most two, so two stay tappable.")
+        put("最多两个无动作：再多就不够两格可点了", "At most two None slots — otherwise fewer than two stay tappable")
+        put("直接打开 %s", "opens %s directly")
         put("始终允许", "Always allow")
 
         // ---- 网格胶囊 ----
         put("记住此目标打开方式", "Remember this open method")
-        put("胶囊样式", "Capsule style")
-        put("经典胶囊", "Classic capsule")
-        put("网格", "Grid")
         put("网格四格", "Grid slots")
         put("第 %d 格", "Slot %d")
         put("四格回到「目标 / 应用内 / 复制 / 其他」", "Reset to Target / In-app / Copy / Other")
@@ -1023,9 +1028,7 @@ object Str {
         put("点击跳转白名单", "Click-through allowlist")
         put("记住的规则下次直接跳转，不再询问", "Remembered rules open directly next time")
         put("已记住 %d 条规则", "%d rules remembered")
-        put("白名单为空，每条命中的链接都会弹胶囊", "List is empty — every matched link still asks")
         put("已记住 %d 条规则，这些链接点开直接跳转", "%d rules remembered — matching links open directly")
-        put("弹胶囊时点亮右侧的圆点再点右半边，就会记住这条规则。", "Tap the dot beside the capsule, then the right half, to remember this rule.")
         put("分应用记录，同一个应用里生效，别的应用照样会问。", " Remembered per app: it only applies inside that app, others still ask.")
         put("规则已变更，这条不再生效", "Rule changed — no longer in effect")
         put("%s · 直接打开 %s", "%s · opens %s directly")

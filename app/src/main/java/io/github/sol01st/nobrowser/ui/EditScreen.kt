@@ -133,7 +133,7 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                     GroupDivider()
                     BasicComponent(
                         title = Str.t("点击链接时先询问"),
-                        summary = Str.t("开启：弹出胶囊选择；关闭：直接跳转"),
+                        summary = Str.t("开启：弹出菜单选择；关闭：直接跳转"),
                         endActions = {
                             Switch(
                                 checked = askEachTime,

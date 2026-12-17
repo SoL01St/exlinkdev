@@ -470,12 +470,18 @@ enum class CapsuleStyle(val value: String, val label: String) {
     CLASSIC("classic", "经典胶囊"),
 
     /** 一排四个方格（图标 + 名字），动作全部可见，没有长按。 */
-    GRID("grid", "网格"),
+    GRID("grid", "新版网格"),
     ;
 
     companion object {
+        /**
+         * 缺省就是「新版网格」。
+         *
+         * 升级上来的老配置里没有 style 这个键，会走到这里拿到 GRID——这正是想要的：
+         * 新版默认网格。已经存过 `classic` 的不会被覆盖（那是用户主动选的）。
+         */
         fun from(value: String?): CapsuleStyle =
-            entries.firstOrNull { it.value == value } ?: CLASSIC
+            entries.firstOrNull { it.value == value } ?: GRID
     }
 }
 
@@ -491,7 +497,7 @@ enum class CapsuleStyle(val value: String, val label: String) {
  * 少于四个时补齐、多于四个时截断（见 [normalizeGrid]），保证布局永远是一排四格。
  */
 data class GestureConfig(
-    val style: CapsuleStyle = CapsuleStyle.CLASSIC,
+    val style: CapsuleStyle = CapsuleStyle.GRID,
     val leftClick: GestureAction = GestureAction.INSIDE,
     val leftLong: GestureAction = GestureAction.SYSTEM,
     val rightClick: GestureAction = GestureAction.RULE,

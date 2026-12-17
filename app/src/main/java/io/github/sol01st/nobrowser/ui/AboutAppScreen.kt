@@ -76,7 +76,7 @@ fun AboutAppScreen(onBack: () -> Unit) {
                     GroupDivider()
                     BasicComponent(
                         title = Str.t("点击与复制相互独立"),
-                        summary = Str.t("接管决定点击时是否弹胶囊，复制黑名单决定复制后是否弹气泡，两者独立。"),
+                        summary = Str.t("接管决定点击时是否弹菜单，复制黑名单决定复制后是否弹气泡，两者独立。"),
                     )
                 }
             }

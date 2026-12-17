@@ -104,8 +104,8 @@ fun GestureScreen(onBack: () -> Unit) {
     BackHandler { onBack() }
 
     NxbPageScaffold(
-        title = Str.t("胶囊手势"),
-        largeTitle = Str.t("胶囊手势"),
+        title = Str.t("菜单手势"),
+        largeTitle = Str.t("菜单手势"),
         floatingSubtitle = Str.t("仅对开启「每次询问」的应用生效"),
         scrollBehavior = scrollBehavior,
         navigationIcon = {
@@ -130,7 +130,7 @@ fun GestureScreen(onBack: () -> Unit) {
             item {
                 GroupCard {
                     GlassDropdownPreference(
-                        title = Str.t("胶囊样式"),
+                        title = Str.t("菜单样式"),
                         items = CapsuleStyle.entries.map { Str.t(it.label) },
                         selectedIndex = CapsuleStyle.entries.indexOf(config.style).coerceAtLeast(0),
                         backdrop = LocalGlassBackdrop.current,
@@ -388,5 +388,5 @@ private fun gestureHints(): List<String> = listOf(
     Str.t("复制链接：把链接复制到剪贴板。"),
     Str.t("分享链接：调用系统分享面板。"),
     Str.t("无动作：这一格不显示，最多两个，保证至少两格可点。"),
-    Str.t("胶囊总是跟在你点击的位置弹出，上方放不下就翻到下方。"),
+    Str.t("菜单默认出现在点击位置下方，下方放不下才翻到上方。"),
 )
