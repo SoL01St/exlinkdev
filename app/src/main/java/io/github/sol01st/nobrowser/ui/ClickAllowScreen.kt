@@ -104,7 +104,7 @@ fun ClickAllowScreen(store: RuleStore, onBack: () -> Unit) {
                         )
                         Spacer(Modifier.height(6.dp))
                         AppText(
-                            Str.t("弹胶囊时点亮右侧的圆点再点右半边，就会记住这条规则。") +
+                            Str.t("弹胶囊时点亮勾选，再点「目标」或「应用内」，就会记住这个打开方式。") +
                                 Str.t("分应用记录，同一个应用里生效，别的应用照样会问。"),
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -123,7 +123,11 @@ fun ClickAllowScreen(store: RuleStore, onBack: () -> Unit) {
                             hostPkg = entry.pkg,
                             hostLabel = hostLabel,
                             ruleName = entry.ruleName.ifBlank { entry.target },
-                            targetLabel = liveLabels[entry.target] ?: entry.target,
+                            method = if (entry.inside) {
+                                Str.t("应用内打开")
+                            } else {
+                                Str.t("直接打开 %s", liveLabels[entry.target] ?: entry.target)
+                            },
                             dead = dead,
                             onRemove = { remove(entry) },
                         )
@@ -145,7 +149,8 @@ private fun ClickAllowRow(
     hostPkg: String,
     hostLabel: String,
     ruleName: String,
-    targetLabel: String,
+    /** 记住的打开方式：跳目标应用，还是留在应用内。 */
+    method: String,
     dead: Boolean,
     onRemove: () -> Unit,
 ) {
@@ -167,7 +172,7 @@ private fun ClickAllowRow(
             AppText(ruleName, fontSize = 15.sp, maxLines = 1)
             Spacer(Modifier.height(2.dp))
             AppText(
-                Str.t("%s · 直接打开 %s", hostLabel, targetLabel),
+                "$hostLabel · $method",
                 fontSize = 12.sp,
                 maxLines = 1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,

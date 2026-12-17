@@ -998,6 +998,28 @@ object Str {
 
         // ---- 点击跳转白名单 ----
         put("始终允许", "Always allow")
+
+        // ---- 网格胶囊 ----
+        put("记住此目标打开方式", "Remember this open method")
+        put("胶囊样式", "Capsule style")
+        put("经典胶囊", "Classic capsule")
+        put("网格", "Grid")
+        put("网格四格", "Grid slots")
+        put("第 %d 格", "Slot %d")
+        put("四格回到「目标 / 应用内 / 复制 / 其他」", "Reset to Target / In-app / Copy / Other")
+        put("应用内", "In-app")
+        put("系统浏览器", "System browser")
+        put("其他", "Other")
+        put("指定浏览器", "Chosen browser")
+        put("目标", "Target")
+        put("复制", "Copy")
+        put("分享", "Share")
+        put("无动作", "None")
+        put("浏览器", "Browser")
+        put("目标应用", "Target app")
+        put("→ 目标应用", "→ Target app")
+        put("→ 应用内打开", "→ Open in app")
+        put("记住的打开方式", "Remembered method")
         put("点击跳转白名单", "Click-through allowlist")
         put("记住的规则下次直接跳转，不再询问", "Remembered rules open directly next time")
         put("已记住 %d 条规则", "%d rules remembered")

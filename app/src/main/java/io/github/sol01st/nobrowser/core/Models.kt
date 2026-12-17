@@ -352,7 +352,18 @@ data class ClickAllowEntry(
     /** 目标应用包名：列表里显示它的图标与名字。 */
     val target: String = "",
     val at: Long = 0L,
+    /**
+     * 记住的打开方式，取值见 [ACTION_RULE] / [ACTION_INSIDE]。
+     *
+     * 只记两种：跳目标应用、应用内打开。复制、分享、其他浏览器不记——那三个动作
+     * 看一眼就知道结果，没有「下次别再问我」的必要；记下来反而会让白名单里全是
+     * 一次性动作，还得手动清。旧条目没有这个字段，缺省按「跳目标应用」解释。
+     */
+    val action: String = ACTION_RULE,
 ) {
+
+    /** 记住的是「应用内打开」：不跳出去，等于放行这次加载。 */
+    val inside: Boolean get() = action == ACTION_INSIDE
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("pkg", pkg)
@@ -360,9 +371,20 @@ data class ClickAllowEntry(
         if (ruleName.isNotBlank()) put("ruleName", ruleName)
         put("target", target)
         put("at", at)
+        if (action != ACTION_RULE) put("action", action)
     }
 
     companion object {
+        const val ACTION_RULE = "rule"
+        const val ACTION_INSIDE = "inside"
+
+        /** 从 [GestureAction] 映射：只有 RULE / INSIDE 可记，其余返回 null。 */
+        fun actionOf(g: GestureAction?): String? = when (g) {
+            GestureAction.RULE -> ACTION_RULE
+            GestureAction.INSIDE -> ACTION_INSIDE
+            else -> null
+        }
+
         fun fromJson(raw: Any?): ClickAllowEntry? {
             val o = raw as? JSONObject ?: return null
             val pkg = o.optString("pkg", "").trim()
@@ -374,6 +396,8 @@ data class ClickAllowEntry(
                 ruleName = o.optString("ruleName", ""),
                 target = o.optString("target", ""),
                 at = o.optLong("at", 0L),
+                // 只认这两个值，别的（老数据、手改坏了）一律当「跳目标应用」
+                action = o.optString("action", ACTION_RULE).takeIf { it == ACTION_INSIDE } ?: ACTION_RULE,
             )
         }
     }
@@ -406,15 +430,23 @@ enum class SmallWindowMode(val value: String, val title: String) {
  *
  * [value] 是写进配置的稳定字符串，改文案不影响已存的配置；[label] 是设置页里的显示名。
  */
-enum class GestureAction(val value: String, val label: String) {
-    INSIDE("inside", "应用内打开"),
-    SYSTEM("system", "系统默认浏览器"),
-    BROWSER_PICK("browser_pick", "其他浏览器打开"),
-    BROWSER_FIXED("browser_fixed", "指定浏览器打开"),
-    RULE("rule", "直达规则目标"),
-    COPY("copy", "复制链接"),
-    SHARE("share", "分享链接"),
-    NONE("none", "无动作");
+enum class GestureAction(
+    val value: String,
+    val label: String,
+    /** 网格模式那一行的短文案：格子只有 80dp 宽，完整名字放不下。 */
+    val shortLabel: String,
+) {
+    INSIDE("inside", "应用内打开", "应用内"),
+    SYSTEM("system", "系统默认浏览器", "系统浏览器"),
+    BROWSER_PICK("browser_pick", "其他浏览器打开", "其他"),
+    BROWSER_FIXED("browser_fixed", "指定浏览器打开", "指定浏览器"),
+    RULE("rule", "直达规则目标", "目标"),
+    COPY("copy", "复制链接", "复制"),
+    SHARE("share", "分享链接", "分享"),
+    NONE("none", "无动作", "无动作");
+
+    /** 能不能被「记住此目标打开方式」记下来。 */
+    val memorable: Boolean get() = this == RULE || this == INSIDE;
 
     companion object {
         /**
@@ -429,45 +461,99 @@ enum class GestureAction(val value: String, val label: String) {
 }
 
 /**
- * 胶囊手势配置。
+ * 胶囊的外观形态。
  *
- * 缺省值就是 5.1.0 的老手势（左单击=应用内打开、左长按=系统默认浏览器、
+ * 两套彼此独立：选哪一套就只显示哪一套的设置，互不影响。
+ */
+enum class CapsuleStyle(val value: String, val label: String) {
+    /** 左右两半的横排胶囊，四个手势各管一个动作。 */
+    CLASSIC("classic", "经典胶囊"),
+
+    /** 一排四个方格（图标 + 名字），动作全部可见，没有长按。 */
+    GRID("grid", "网格"),
+    ;
+
+    companion object {
+        fun from(value: String?): CapsuleStyle =
+            entries.firstOrNull { it.value == value } ?: CLASSIC
+    }
+}
+
+/**
+ * 胶囊手势配置（经典与网格两套）。
+ *
+ * 经典那四项的缺省值就是 5.1.0 的老手势（左单击=应用内打开、左长按=系统默认浏览器、
  * 右单击=直达规则目标、右长按=复制链接），老配置里没有这个字段时读出来完全一致。
  *
  * [fixedBrowser] 只给 [GestureAction.BROWSER_FIXED] 用；那个浏览器卸载后退回「其他浏览器打开」。
+ *
+ * [grid] 是网格模式的四个格子，顺序即显示顺序。默认「目标 / 应用内 / 复制 / 其他」。
+ * 少于四个时补齐、多于四个时截断（见 [normalizeGrid]），保证布局永远是一排四格。
  */
 data class GestureConfig(
+    val style: CapsuleStyle = CapsuleStyle.CLASSIC,
     val leftClick: GestureAction = GestureAction.INSIDE,
     val leftLong: GestureAction = GestureAction.SYSTEM,
     val rightClick: GestureAction = GestureAction.RULE,
     val rightLong: GestureAction = GestureAction.COPY,
     val fixedBrowser: String = "",
+    val grid: List<GestureAction> = DEFAULT_GRID,
 ) {
 
     fun toJson(): JSONObject = JSONObject()
+        .put(KEY_STYLE, style.value)
         .put(KEY_LEFT_CLICK, leftClick.value)
         .put(KEY_LEFT_LONG, leftLong.value)
         .put(KEY_RIGHT_CLICK, rightClick.value)
         .put(KEY_RIGHT_LONG, rightLong.value)
         .put(KEY_FIXED_BROWSER, fixedBrowser)
+        .put(KEY_GRID, JSONArray().apply { grid.forEach { put(it.value) } })
 
     companion object {
+        const val KEY_STYLE = "style"
         const val KEY_LEFT_CLICK = "leftClick"
         const val KEY_LEFT_LONG = "leftLong"
         const val KEY_RIGHT_CLICK = "rightClick"
         const val KEY_RIGHT_LONG = "rightLong"
         const val KEY_FIXED_BROWSER = "fixedBrowser"
+        const val KEY_GRID = "grid"
+
+        /** 网格的默认四格：目标应用 / 应用内 / 复制 / 其他浏览器。 */
+        val DEFAULT_GRID: List<GestureAction> = listOf(
+            GestureAction.RULE,
+            GestureAction.INSIDE,
+            GestureAction.COPY,
+            GestureAction.BROWSER_PICK,
+        )
+
+        /** 网格固定四格。不足补「无动作」，重复的靠后那个降级成「无动作」，多余截断。 */
+        fun normalizeGrid(list: List<GestureAction>): List<GestureAction> {
+            val out = ArrayList<GestureAction>(GRID_SLOTS)
+            list.forEach { action ->
+                if (out.size < GRID_SLOTS && action !in out) out.add(action)
+            }
+            while (out.size < GRID_SLOTS) out.add(GestureAction.NONE)
+            return out
+        }
+
+        /** 网格格子数：布局按四格排，不随配置变形。 */
+        const val GRID_SLOTS = 4
 
         /** 读一份手势配置：字段缺失或值不认识时逐项回落到默认值。 */
         fun from(json: JSONObject?): GestureConfig {
             if (json == null) return GestureConfig()
             val defaults = GestureConfig()
+            val grid = json.optJSONArray(KEY_GRID)?.let { arr ->
+                (0 until arr.length()).mapNotNull { GestureAction.from(arr.optString(it)) }
+            }
             return GestureConfig(
+                style = CapsuleStyle.from(json.optString(KEY_STYLE)),
                 leftClick = GestureAction.from(json.optString(KEY_LEFT_CLICK)) ?: defaults.leftClick,
                 leftLong = GestureAction.from(json.optString(KEY_LEFT_LONG)) ?: defaults.leftLong,
                 rightClick = GestureAction.from(json.optString(KEY_RIGHT_CLICK)) ?: defaults.rightClick,
                 rightLong = GestureAction.from(json.optString(KEY_RIGHT_LONG)) ?: defaults.rightLong,
                 fixedBrowser = json.optString(KEY_FIXED_BROWSER, "").trim(),
+                grid = if (grid.isNullOrEmpty()) defaults.grid else normalizeGrid(grid),
             )
         }
     }

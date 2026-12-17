@@ -6,6 +6,7 @@ import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
+import io.github.sol01st.nobrowser.core.ClickAllowEntry
 import io.github.sol01st.nobrowser.core.Constants
 import io.github.sol01st.nobrowser.core.LangState
 import io.github.sol01st.nobrowser.core.DispatchRule
@@ -80,7 +81,9 @@ class ChooserPosProvider : ContentProvider() {
                     val o = JSONObject(arg ?: extras?.getString(KEY_JSON) ?: return@runCatching false)
                     val pkg = o.optString("pkg").trim()
                     val ruleJson = o.optJSONObject("rule") ?: return@runCatching false
-                    RuleStore(ctx).addClickAllow(pkg, DispatchRule.fromJson(ruleJson))
+                    val action = o.optString("action").takeIf { it == ClickAllowEntry.ACTION_INSIDE }
+                        ?: ClickAllowEntry.ACTION_RULE
+                    RuleStore(ctx).addClickAllow(pkg, DispatchRule.fromJson(ruleJson), action)
                 }.getOrDefault(false)
                 Bundle().apply { putBoolean(KEY_OK, ok) }
             }

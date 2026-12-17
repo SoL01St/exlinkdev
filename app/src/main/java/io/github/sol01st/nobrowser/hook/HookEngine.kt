@@ -39,6 +39,7 @@ import android.widget.TextView
 import androidx.core.graphics.PathParser
 import io.github.sol01st.nobrowser.core.ActionIconPaths
 import io.github.sol01st.nobrowser.core.BrowserResolver
+import io.github.sol01st.nobrowser.core.CapsuleStyle
 import io.github.sol01st.nobrowser.core.ClickAllowEntry
 import io.github.sol01st.nobrowser.core.Constants
 import io.github.sol01st.nobrowser.core.DefaultRules
@@ -1253,15 +1254,27 @@ internal object HookEngine {
         }
         // 点击跳转白名单：这条规则在这个宿主里已经被「记住」过，直接跳、不弹胶囊。
         // key 带宿主包名，别的应用里点同样的链接照样问（跨应用共享等于废掉它们的询问）。
-        val allowedRule = destination?.takeIf { isClickAllowed(activity.packageName, it) }
-        if (allowedRule != null) {
-            if (allowedRule.resolve302) {
+        val allowed = destination?.let { clickAllowFor(activity.packageName, it) }
+        if (allowed != null) {
+            // 记住的是「应用内打开」：不跳出去，等于放行这一次加载。
+            // 不需要等短链展开、也不需要探测客户端专用页——本来就没打算交给浏览器。
+            if (allowed.inside) {
+                i("click-allow inside pkg=${activity.packageName} rule=${destination.name}")
+                openInsideDirect(activity, origin, browserUrl, openInside)
+                return null
+            }
+            if (destination.resolve302) {
                 // 短链：不展开就不知道真实目标，拿短链地址启动只会停在跳转页。
                 // 展开后再判一次（redistribute 可能换成另一条规则），仍然命中白名单才直跳。
-                expandInBackground(activity, url, allowedRule, null) { rule, resolved, expanded ->
-                    if (isClickAllowed(activity.packageName, rule)) {
-                        i("click-allow short pkg=${activity.packageName} rule=${rule.name}")
-                        ruleJump(activity, resolved, expanded, rule)
+                expandInBackground(activity, url, destination, null) { rule, resolved, expanded ->
+                    val again = clickAllowFor(activity.packageName, rule)
+                    if (again != null) {
+                        i("click-allow short pkg=${activity.packageName} rule=${rule.name} inside=${again.inside}")
+                        if (again.inside) {
+                            openInsideDirect(activity, origin, browserUrl, openInside)
+                        } else {
+                            ruleJump(activity, resolved, expanded, rule)
+                        }
                     } else {
                         i("click-allow short miss after expand pkg=${activity.packageName} rule=${rule.name}")
                         deliver(activity, app, origin, resolved, expanded, rule, openInside)
@@ -1269,7 +1282,7 @@ internal object HookEngine {
                 }
                 return null
             }
-            i("click-allow hit pkg=${activity.packageName} rule=${allowedRule.name}")
+            i("click-allow hit pkg=${activity.packageName} rule=${destination.name}")
             // 客户端专用页（微信网页授权、QQ 钱包这类）就算被记住也不能丢给浏览器：
             // 先按原出口走，探到浏览器打不开再把用户拉回应用内（与关闭询问时的处理一致）。
             if (EmbedPage.isProbeHost(activity.packageName)) {
@@ -1283,7 +1296,7 @@ internal object HookEngine {
                     runCatching { back() }
                 }
             }
-            ruleJump(activity, url, browserUrl, allowedRule)
+            ruleJump(activity, url, browserUrl, destination)
             return null
         }
         return when {
@@ -1291,7 +1304,7 @@ internal object HookEngine {
                 val handle = showChooser(
                     activity, origin, url, browserUrl, destination, openInside,
                     remember = if (destination != null) {
-                        { rule -> rememberClickAllow(activity, rule) }
+                        { rule, action -> rememberClickAllow(activity, rule, action) }
                     } else {
                         null
                     },
@@ -1329,29 +1342,31 @@ internal object HookEngine {
     }
 
     /**
-     * 这条规则在这个宿主里是否已被「记住」（点击跳转白名单）。
+     * 这条规则在这个宿主里记住的打开方式（点击跳转白名单）。
      *
      * 规则身份用 [RuleMerge.dispatchKey]（target + matchMode + 归一化 match）：
      * 规则改名不影响，改了目标或匹配条件就自动失效、下次照常询问。
      */
-    private fun isClickAllowed(pkg: String, rule: DispatchRule): Boolean {
-        if (clickAllowlist.isEmpty() || pkg.isBlank()) return false
+    private fun clickAllowFor(pkg: String, rule: DispatchRule): ClickAllowEntry? {
+        if (clickAllowlist.isEmpty() || pkg.isBlank()) return null
         val key = RuleMerge.dispatchKey(rule)
-        return clickAllowlist.any { it.pkg == pkg && it.ruleKey == key }
+        return clickAllowlist.firstOrNull { it.pkg == pkg && it.ruleKey == key }
     }
 
     /**
-     * 勾了「始终允许」之后点胶囊右半边：把这条规则写进白名单。
+     * 勾了勾选框之后点某一格：把「这条规则 + 这个打开方式」写进白名单。
      *
+     * 只有 [GestureAction.memorable] 的动作会被记（跳目标应用 / 应用内打开）。
      * hook 跑在宿主进程，写不回模块配置（libxposed 在目标进程里只读），
      * 所以交给模块的 provider 去落盘并下发；失败只记日志，不影响本次跳转。
      */
-    private fun rememberClickAllow(activity: Activity, rule: DispatchRule) {
+    private fun rememberClickAllow(activity: Activity, rule: DispatchRule, action: String) {
         val pkg = activity.packageName
         runCatching {
             val payload = org.json.JSONObject().apply {
                 put("pkg", pkg)
                 put("rule", rule.toJson())
+                put("action", action)
             }
             Thread {
                 val ok = runCatching {
@@ -1360,7 +1375,7 @@ internal object HookEngine {
                         .call(uri, "click_allow_add", payload.toString(), null)
                         ?.getBoolean("ok") == true
                 }.getOrDefault(false)
-                i("click-allow remember pkg=$pkg rule=${rule.name} ok=$ok")
+                i("click-allow remember pkg=$pkg rule=${rule.name} action=$action ok=$ok")
             }.start()
         }.onFailure { XLog.w("remember click-allow failed", it) }
     }
@@ -1368,6 +1383,47 @@ internal object HookEngine {
     /** 规则直跳。被白名单直接放行和胶囊点右半边走的是同一条出口。 */
     private fun ruleJump(activity: Activity, url: String, browserUrl: String, rule: DispatchRule) {
         openByRule(activity, url, browserUrl, rule)
+    }
+
+    /**
+     * 「应用内打开」的唯一实现：WebView 通道放行这次加载，Activity 通道重放原 Intent。
+     *
+     * 抽出来是因为两处要用：胶囊里点「应用内打开」，和白名单记住「应用内打开」之后
+     * 不再弹胶囊的那一跳。重放前必须登记 [replayAllow]，否则宿主开着「应用内浏览器」
+     * 时会再走一次 WebView 通道、二次拦截（黑屏 + 弹胶囊）。
+     */
+    private fun openInsideDirect(
+        activity: Activity,
+        origin: Intent,
+        browserUrl: String,
+        /** WebView 通道专用：放行这次被吞掉的加载，而不是重开那个空 Intent。 */
+        openInside: (() -> Unit)?,
+    ) {
+        if (openInside != null) {
+            runCatching { openInside() }.onFailure { XLog.w("open inside web failed", it) }
+            return
+        }
+        runCatching {
+            val again = Intent(origin).putExtra(Constants.EXTRA_GUARD, true)
+            // 宿主给的常常是自家中转页（酷安 coolapk.com/link?url=…、贴吧 checkurl）：
+            // 拦截时已经解包出真实地址，重放也得换成它，否则只会停在提示页或跳转页上。
+            val originData = origin.dataString
+            if (!originData.isNullOrBlank() && originData != browserUrl) {
+                runCatching { again.data = Uri.parse(browserUrl) }
+            }
+            val keys = LinkedHashSet<String>()
+            UrlUtil.normalize(browserUrl)?.let { keys.add(it) }
+            originData?.let { UrlUtil.normalize(it)?.let { k -> keys.add(k) } }
+            if (keys.isNotEmpty()) {
+                synchronized(containerLock) {
+                    val now = SystemClock.elapsedRealtime()
+                    replayAllow.entries.removeAll { now - it.value > REPLAY_ALLOW_MS }
+                    keys.forEach { replayAllow[it] = now }
+                }
+                d("replay-allow key=$keys")
+            }
+            activity.startActivity(again)
+        }.onFailure { XLog.w("reopen inside failed", it) }
     }
 
     /**
@@ -2317,6 +2373,14 @@ internal object HookEngine {
     /** 图标显示尺寸。 */
     private const val CHOOSER_ICON_DP = 28
 
+    /**
+     * 网格勾选框选中时的填充色。
+     *
+     * HyperOS 蓝 #3482FF：跟系统多选圈同一支，比 iOS 蓝 #007AFF 更贴近这台设备的观感。
+     * 只用于勾选框填充，别处（复制/分享/其他那几个符号）仍然单色。
+     */
+    private const val GRID_ACCENT_BLUE = 0xFF3482FF.toInt()
+
     /** 浏览器选择列表的卡片宽度、图标尺寸与最多显示条数（超出滚动）。 */
     /**
      * 列表卡片宽度按最长一行文字算出来，再夹在这个区间里。
@@ -2360,10 +2424,13 @@ internal object HookEngine {
         /** WebView 通道专用：左半边「应用内打开」= 放行这次加载，而不是重开那个空 Intent。 */
         openInside: (() -> Unit)? = null,
         /**
-         * 勾了「始终允许」之后点右半边（直达规则目标）时回调，把这个应用里的这条规则
-         * 写进点击跳转白名单。null = 这次点击没有命中规则，没有可记的东西，圆点不显示。
+         * 勾了勾选框又点了某一格时回调：(命中的规则, 记住的打开方式)。
+         *
+         * 打开方式只可能是 [ClickAllowEntry.ACTION_RULE] / [ClickAllowEntry.ACTION_INSIDE]；
+         * 复制、分享、其他浏览器这三格不看这个回调，本来也不记。
+         * null = 这次点击没命中规则，没有可记的东西，勾选框整行不显示。
          */
-        remember: ((DispatchRule) -> Unit)? = null,
+        remember: ((DispatchRule, String) -> Unit)? = null,
     ): ((DispatchRule?, String) -> Unit)? {
         if (activity.isFinishing || activity.isDestroyed) {
             // 宿主页面已经没了：胶囊弹不出来，至少把链接交给浏览器，别吞掉
@@ -2484,7 +2551,9 @@ internal object HookEngine {
             // 「直达规则目标」用的目标图标：命中去向规则时换成目标应用，没命中仍是系统默认浏览器。
             // 目标没装或图标取不到时安静退回浏览器图标，不能让整个胶囊因为一次取图标失败就不弹。
             val initialTargetPkg = destination?.target?.takeIf { it.isNotBlank() }
-            var ruleLabel: String = initialTargetPkg?.let { cachedLabel(it) } ?: Str.t("浏览器打开")
+            var ruleLabel: String = initialTargetPkg?.let { cachedLabel(it) }
+                ?: BrowserResolver.resolve(activity)?.let { cachedLabel(it) }
+                ?: Str.t("浏览器")
             var ruleIconBmp: android.graphics.Bitmap? = initialTargetPkg?.let { pkg ->
                 cachedIcon(pkg) { activity.packageManager.getApplicationIcon(pkg) }
             } ?: defaultBrowserBmp
@@ -2492,7 +2561,20 @@ internal object HookEngine {
             val dialog = Dialog(activity)
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
 
-            val card = DragCapsule(activity).apply {
+            /** 网格还是经典。两套设置互不影响，选哪套就只用哪套。 */
+            val useGrid = gestures.style == CapsuleStyle.GRID
+
+            /**
+             * 勾选状态：经典是右侧那颗圆，网格是底部那行方框。
+             * 两种形态共用这一个变量，[performGesture] 里只认它。
+             */
+            var allowChecked = false
+
+            /** 点亮/熄灭勾选后重置自动消失的倒计时（控件先于局部函数创建）。 */
+            var toggleArm: () -> Unit = {}
+
+            // ── 经典：左右两半的横排胶囊 + 右侧圆点 ──────────────────────────
+            val classicCard = DragCapsule(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 fillColor = capsuleFill
@@ -2501,11 +2583,8 @@ internal object HookEngine {
                 darkGlass = dark
             }
 
-            /** 点亮/熄灭「始终允许」后重置自动消失的倒计时（[allowCircle] 先于局部函数创建）。 */
-            var toggleArm: () -> Unit = {}
-
             /**
-             * 胶囊右侧的圆形勾选框。
+             * 胶囊右侧的圆形勾选框（经典形态）。
              *
              * 勾上再点右半边（直达规则目标）＝ 这一跳照常执行，同时记住「这个应用里的
              * 这条规则」；下次再点命中它的链接就直接跳、不再弹胶囊。不勾则只本次跳转。
@@ -2517,14 +2596,40 @@ internal object HookEngine {
                 shadowColorValue = shadowColor
                 darkGlass = dark
                 accentColor = iconBlue
-                contentDescription = Str.t("始终允许")
+                contentDescription = Str.t("记住此目标打开方式")
                 // 真正的倒计时函数在下面才声明（局部函数必须先定义后用），走中转变量
-                onToggle = { toggleArm() }
+                onToggle = {
+                    allowChecked = checked
+                    toggleArm()
+                }
             }
 
+            // ── 网格：一排四格 + 底部一行勾选 ────────────────────────────────
+            val gridCard = GridCapsule(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                fillColor = capsuleFill
+                strokeColor = capsuleStroke
+                shadowColorValue = shadowColor
+                darkGlass = dark
+            }
+
+            val gridCheck = GridCheck(activity).apply {
+                accentColor = GRID_ACCENT_BLUE
+                darkMode = dark
+                contentDescription = Str.t("记住此目标打开方式")
+                onToggle = {
+                    allowChecked = checked
+                    toggleArm()
+                }
+            }
+
+            /** 实际挂到窗口上的那张卡：网格只有一张，经典是胶囊 + 圆两颗。 */
+            val card: CapsuleCard = if (useGrid) gridCard else classicCard
+
             /**
-             * 外层只负责把胶囊和圆排成一行：两者都是独立的 CapsuleCard，各自有阴影留白
-             * 与自己的毛玻璃底，所以不能并进同一颗胶囊里（那样会变成连体，圆角和采样都乱）。
+             * 外层只负责把内容排成一行（经典是胶囊 + 圆，网格只有一张卡）。
+             * 每个 CapsuleCard 各有自己的阴影留白与毛玻璃底，所以不能并成一颗，
+             * 负边距把两边的留白叠成正常的间隙。
              */
             val bar = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -2539,13 +2644,14 @@ internal object HookEngine {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 ),
             )
-            if (remember != null) {
+            if (useGrid) {
+                // 网格是单张卡片：内容在下面按四个格子装配（需要 visualFor / performGesture）
+            } else if (remember != null) {
                 // 圆的直径跟胶囊内高（图标 28 + 上下 7×2 = 42dp）一致，视觉上正好一颗圆
                 val side = dp(42 + CHOOSER_SHADOW_DP * 2)
                 bar.addView(
                     allowCircle,
                     LinearLayout.LayoutParams(side, side).apply {
-                        // 两个 CapsuleCard 各带 CHOOSER_SHADOW_DP 的阴影留白，负边距把留白叠起来
                         marginStart = -dp(CHOOSER_SHADOW_DP)
                     },
                 )
@@ -2599,7 +2705,7 @@ internal object HookEngine {
             }
 
             // 手指一按下就停表，抬起/取消再从头数 6 秒：正犹豫、正拖着胶囊时不会被收走。
-            card.onTouchHold = { down ->
+            classicCard.onTouchHold = { down ->
                 if (down) card.removeCallbacks(autoDismiss) else armAutoDismiss()
             }
 
@@ -2649,46 +2755,14 @@ internal object HookEngine {
                     setOnClickListener {
                         // 长按已经被父容器处理过，这一下不再算点击。
                         // 淡出交给动作自己决定：「无动作」不该把胶囊关掉。
-                        if (card.consumeSuppressedClick()) return@setOnClickListener
+                        if (classicCard.consumeSuppressedClick()) return@setOnClickListener
                         onClick()
                     }
                 }
             }
 
-            /** 「应用内打开」：WebView 通道放行这次加载，Activity 通道重放原 Intent。 */
-            fun openInsideNow() {
-                if (openInside != null) {
-                    // WebView 通道：宿主那个 Intent 里本来就没有地址，重开只会再出一张
-                    // 空白页。真正的「应用内打开」是把刚被吞掉的这次加载放回去。
-                    runCatching { openInside() }.onFailure { XLog.w("open inside web failed", it) }
-                } else {
-                    runCatching {
-                        val again = Intent(origin).putExtra(Constants.EXTRA_GUARD, true)
-                        // 宿主给的常常是自家中转页（酷安 coolapk.com/link?url=…、贴吧 checkurl）：
-                        // 拦截时已经解包出真实地址，重放也得换成它，否则「应用内打开」交给浏览器
-                        // 只会停在提示页或跳转页上。地址本来就一致（没中转）时原样重放，不动它。
-                        val originData = origin.dataString
-                        if (!originData.isNullOrBlank() && originData != browserUrl) {
-                            runCatching { again.data = Uri.parse(browserUrl) }
-                        }
-                        // 宿主开着「应用内浏览器」时，重放会让它新建网页容器加载这条地址，
-                        // 那次加载要先放行一次，否则 WebView 通道会二次拦截（黑屏 + 再弹胶囊）。
-                        // 容器可能加载解包后的真实地址，也可能加载它自己那个中转页，两个都登记。
-                        val keys = LinkedHashSet<String>()
-                        UrlUtil.normalize(browserUrl)?.let { keys.add(it) }
-                        originData?.let { UrlUtil.normalize(it)?.let { k -> keys.add(k) } }
-                        if (keys.isNotEmpty()) {
-                            synchronized(containerLock) {
-                                val now = SystemClock.elapsedRealtime()
-                                replayAllow.entries.removeAll { now - it.value > REPLAY_ALLOW_MS }
-                                keys.forEach { replayAllow[it] = now }
-                            }
-                            d("replay-allow key=$keys")
-                        }
-                        activity.startActivity(again)
-                    }.onFailure { XLog.w("reopen inside failed", it) }
-                }
-            }
+            /** 「应用内打开」：实现见 [openInsideDirect]，这里只是绑定本次的 origin 与 browserUrl。 */
+            fun openInsideNow() = openInsideDirect(activity, origin, browserUrl, openInside)
 
             /** 胶囊在屏幕上的视觉位置，弹二级列表时当锚点。 */
             fun anchorRect(): android.graphics.Rect? {
@@ -2712,7 +2786,14 @@ internal object HookEngine {
             fun performGesture(action: GestureAction) {
                 when (action) {
                     GestureAction.NONE -> Unit
-                    GestureAction.INSIDE -> openInsideNow()
+                    GestureAction.INSIDE -> {
+                        // 「应用内打开」也能被记住：记的是这条链接命中的规则 + inside 这个出口。
+                        // 没命中规则时没有身份可记（勾选行此时也不显示）。
+                        if (allowChecked && resolvedDest != null) {
+                            remember?.invoke(resolvedDest!!, ClickAllowEntry.ACTION_INSIDE)
+                        }
+                        openInsideNow()
+                    }
                     GestureAction.SYSTEM -> openExternal(activity, browserUrl)
                     GestureAction.BROWSER_PICK -> pickBrowser(activity, browserUrl, anchorRect())
                     GestureAction.BROWSER_FIXED -> {
@@ -2734,9 +2815,11 @@ internal object HookEngine {
                         }
                         // 命中规则跳目标 App，没命中退成系统默认浏览器（老行为）
                         val current = resolvedDest
-                        // 勾了「始终允许」才写白名单：记的是这一跳实际用的规则，
+                        // 勾了才写白名单：记的是这一跳实际用的规则，
                         // 短链刷新后 resolvedDest 已经换成真实那条，不会错记成短链规则。
-                        if (current != null && allowCircle.checked) remember?.invoke(current)
+                        if (current != null && allowChecked) {
+                            remember?.invoke(current, ClickAllowEntry.ACTION_RULE)
+                        }
                         if (current != null) openByRule(activity, resolvedUrl, browserUrl, current)
                         else openExternal(activity, browserUrl)
                     }
@@ -2770,24 +2853,172 @@ internal object HookEngine {
                 contentDescription = Str.t("分隔")
             }
 
-            card.addView(
-                insideSeg,
-                LinearLayout.LayoutParams(
+            if (!useGrid) {
+                classicCard.addView(
+                    insideSeg,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+                classicCard.addView(
+                    divider,
+                    LinearLayout.LayoutParams(dp(2), dp(24)).apply {
+                        gravity = Gravity.CENTER_VERTICAL
+                    },
+                )
+                classicCard.addView(
+                    externalSeg,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+
+            /**
+             * 网格四格：图标在上、名字在下。
+             *
+             * 只有「目标应用」那格用真实彩色图标（否则认不出是哪个 App），
+             * 其余全部单色（浅色黑、深色白）——三种彩色图标并排会显得脏，
+             * 而且和系统里那些功能图标对不上。
+             */
+            val gridCells = ArrayList<android.widget.ImageView>(GestureConfig.GRID_SLOTS)
+            val gridLabels = ArrayList<android.widget.TextView>(GestureConfig.GRID_SLOTS)
+
+            /** 网格那一行格子的文字色：用户要求「字别置灰」，所以恒为正文色。 */
+            val gridTextColor = if (dark) 0xFFEDEDED.toInt() else 0xFF1A1A1A.toInt()
+
+            /**
+             * 网格那一行字。别直接用 [visualFor] 的名字：那是给无障碍和经典胶囊用的
+             * 完整名（「其他浏览器打开」），塞进 90dp 的格子会被截成省略号。
+             */
+            fun gridLabelFor(action: GestureAction): String = when (action) {
+                GestureAction.RULE -> ruleLabel
+                GestureAction.SYSTEM ->
+                    BrowserResolver.resolve(activity)?.let { cachedLabel(it) }
+                        ?: Str.t(action.shortLabel)
+                GestureAction.BROWSER_FIXED -> {
+                    val pkg = gestures.fixedBrowser
+                    if (pkg.isNotBlank() && isPackageEnabled(activity, pkg)) {
+                        cachedLabel(pkg) ?: Str.t(action.shortLabel)
+                    } else {
+                        Str.t(action.shortLabel)
+                    }
+                }
+                else -> Str.t(action.shortLabel)
+            }
+
+            fun buildGridCells() {
+                gridCard.cellRow.removeAllViews()
+                gridCells.clear()
+                gridLabels.clear()
+                gestures.grid.forEach { action ->
+                    val (bmp, fullLabel) = visualFor(action)
+                    val label = gridLabelFor(action)
+                    val usable = action != GestureAction.NONE
+                    val cell = LinearLayout(activity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        setPadding(dp(2), dp(10), dp(2), dp(8))
+                        isClickable = usable
+                        if (usable) {
+                            setOnClickListener {
+                                fadeOut()
+                                performGesture(action)
+                            }
+                        }
+                    }
+                    val icon = android.widget.ImageView(activity).apply {
+                        setImageBitmap(bmp)
+                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                        contentDescription = fullLabel
+                        alpha = if (usable) 1f else 0.35f
+                    }
+                    val text = android.widget.TextView(activity).apply {
+                        this.text = label
+                        textSize = 11f
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setTextColor(gridTextColor)
+                        alpha = if (usable) 1f else 0.35f
+                    }
+                    cell.addView(icon, LinearLayout.LayoutParams(dp(26), dp(26)))
+                    cell.addView(
+                        text,
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply { topMargin = dp(5) },
+                    )
+                    gridCard.cellRow.addView(
+                        cell,
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                    )
+                    gridCells.add(icon)
+                    gridLabels.add(text)
+                }
+            }
+
+            if (useGrid) {
+                // 四格等分：给卡片一个确定宽度，格子才有均匀的 1/4。
+                // 上限 92% 屏宽，留出点空白才看得出是浮层。
+                val gridW = (activity.resources.displayMetrics.widthPixels * 0.92f).toInt()
+                gridCard.layoutParams = LinearLayout.LayoutParams(
+                    gridW,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ),
-            )
-            card.addView(
-                divider,
-                LinearLayout.LayoutParams(dp(2), dp(24)).apply { gravity = Gravity.CENTER_VERTICAL },
-            )
-            card.addView(
-                externalSeg,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ),
-            )
+                )
+                buildGridCells()
+                gridCard.addView(
+                    gridCard.cellRow,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+                if (remember != null) {
+                    // 分隔线 + 勾选行。整行可点，不用瞄准那个 20dp 的小方框。
+                    gridCard.addView(
+                        View(activity).apply { setBackgroundColor(dividerColor) },
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+                            .apply { topMargin = dp(2) },
+                    )
+                    val checkLabel = android.widget.TextView(activity).apply {
+                        text = Str.t("记住此目标打开方式")
+                        textSize = 12f
+                        setTextColor(gridTextColor)
+                        maxLines = 1
+                    }
+                    val checkRow = LinearLayout(activity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(14), dp(11), dp(14), dp(12))
+                        isClickable = true
+                        setOnClickListener { gridCheck.performClick() }
+                    }
+                    checkRow.addView(gridCheck, LinearLayout.LayoutParams(dp(20), dp(20)))
+                    checkRow.addView(
+                        checkLabel,
+                        LinearLayout.LayoutParams(
+                            0,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            1f,
+                        ).apply { marginStart = dp(9) },
+                    )
+                    gridCard.addView(
+                        checkRow,
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ),
+                    )
+                    gridCheck.onToggle = {
+                        allowChecked = gridCheck.checked
+                        toggleArm()
+                    }
+                }
+            }
 
             /**
              * 短链展开完成后由 [expandInBackground] 回调，把已弹出的卡片就地刷新。
@@ -2813,13 +3044,24 @@ internal object HookEngine {
                         cachedIcon(target) { activity.packageManager.getApplicationIcon(target) }
                     } ?: defaultBrowserBmp
                     activity.runOnUiThread {
-                        // 只要有一边是「直达规则目标」，它的图标和文案就跟着换
-                        val (leftBmp2, leftLabel2) = visualFor(gestures.leftClick)
-                        insideSeg.setImageBitmap(leftBmp2)
-                        insideSeg.contentDescription = leftLabel2
-                        val (rightBmp2, rightLabel2) = visualFor(gestures.rightClick)
-                        externalSeg.setImageBitmap(rightBmp2)
-                        externalSeg.contentDescription = rightLabel2
+                        if (useGrid) {
+                            // 网格：只有「目标应用」那格要换图标和名字
+                            val at = gestures.grid.indexOf(GestureAction.RULE)
+                            if (at >= 0 && at < gridCells.size) {
+                                val (bmp2, full2) = visualFor(GestureAction.RULE)
+                                gridCells[at].setImageBitmap(bmp2)
+                                gridCells[at].contentDescription = full2
+                                gridLabels[at].text = gridLabelFor(GestureAction.RULE)
+                            }
+                        } else {
+                            // 只要有一边是「直达规则目标」，它的图标和文案就跟着换
+                            val (leftBmp2, leftLabel2) = visualFor(gestures.leftClick)
+                            insideSeg.setImageBitmap(leftBmp2)
+                            insideSeg.contentDescription = leftLabel2
+                            val (rightBmp2, rightLabel2) = visualFor(gestures.rightClick)
+                            externalSeg.setImageBitmap(rightBmp2)
+                            externalSeg.contentDescription = rightLabel2
+                        }
                     }
                 }.onFailure { XLog.w("refresh capsule failed", it) }
                 // 短链刚展开完，用户还没来得及看清，倒计时从头算。
@@ -2830,7 +3072,7 @@ internal object HookEngine {
             // 以前是挂在 icon 上的 OnLongClickListener（500ms），
             // 按不到 500ms 还会被当成普通点击直接跳目标应用，所以收到父层统一判定。
             // 长按的出口：右半边复制链接，左半边强制走系统浏览器，到点立刻执行、不等松手。
-            card.onLongPressIdle = { rightSide ->
+            classicCard.onLongPressIdle = { rightSide ->
                 // 长按的出口按配置走：右半边默认复制链接，左半边默认系统默认浏览器。
                 // 「无动作」时什么都不做，也不淡出——胶囊留着，用户还能点左右两边。
                 val action = if (rightSide) gestures.rightLong else gestures.leftLong
@@ -2959,7 +3201,7 @@ internal object HookEngine {
                 placeCapsule(bar.width - shadowPad * 2, bar.height - shadowPad * 2)
                 // 上屏且位置确定后，初始化玻璃并录制宿主背景（两颗各自采样，互不影响）
                 setupGlass(card, activity)
-                if (remember != null) setupGlass(allowCircle, activity)
+                if (!useGrid && remember != null) setupGlass(allowCircle, activity)
             }
 
             refreshCapsule
@@ -3273,6 +3515,101 @@ internal object HookEngine {
                 canvas.drawCircle(ringCx, ringCy, ringR, ringPaint)
             }
         }
+    }
+
+    /**
+     * 网格模式里的方框勾选（「记住此目标打开方式」）。
+     *
+     * 形状照小米笔记那种方框：未选中是圆角空框、灰描边；选中填蓝底 + 白勾。
+     * 用户明确要求「字别置灰」——所以勾选只改这个框本身，旁边的文字一直是正文色，
+     * 不会像系统列表那样整行变灰（那读起来像禁用）。
+     *
+     * 尺寸很小（约 20dp），但外层那行整行可点，不用瞄准这个小方框。
+     */
+    private class GridCheck(context: Context) : View(context) {
+
+        var checked: Boolean = false
+            set(value) {
+                if (field == value) return
+                field = value
+                invalidate()
+            }
+
+        /** 选中时的填充色（HyperOS 蓝）。 */
+        var accentColor: Int = 0xFF3482FF.toInt()
+        var darkMode: Boolean = false
+        var onToggle: (() -> Unit)? = null
+
+        private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val boxRect = RectF()
+        private val checkPath = Path()
+        private val density = resources.displayMetrics.density
+
+        init {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                checked = !checked
+                performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                onToggle?.invoke()
+            }
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            val side = minOf(w, h).toFloat()
+            val inset = side * 0.06f
+            boxRect.set(inset, inset, w - inset, h - inset)
+            val r = side * 0.22f
+            checkPath.reset()
+            val cr = side * 0.26f
+            val cx = w / 2f
+            val cy = h / 2f
+            checkPath.moveTo(cx - cr, cy + cr * 0.06f)
+            checkPath.lineTo(cx - cr * 0.28f, cy + cr * 0.72f)
+            checkPath.lineTo(cx + cr, cy - cr * 0.62f)
+            checkPaint.strokeWidth = (side * 0.10f).coerceAtLeast(density * 1.4f)
+            boxPaint.strokeWidth = (side * 0.075f).coerceAtLeast(density * 1.2f)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val radius = minOf(boxRect.width(), boxRect.height()) * 0.22f
+            if (checked) {
+                fillPaint.color = accentColor
+                canvas.drawRoundRect(boxRect, radius, radius, fillPaint)
+                checkPaint.color = 0xFFFFFFFF.toInt()
+                canvas.drawPath(checkPath, checkPaint)
+            } else {
+                // 灰描边：浅色模式用 0x4D 黑（系统那种很淡的框），深色模式用 0x4D 白
+                boxPaint.color = if (darkMode) 0x59FFFFFF else 0x4D000000
+                canvas.drawRoundRect(boxRect, radius, radius, boxPaint)
+            }
+        }
+    }
+
+    /**
+     * 网格模式的外框：一排四格（图标 + 名字），下面一条分隔线，再下面一行勾选。
+     *
+     * 圆角固定 16dp（两头不再全圆——那是胶囊的语言，网格是矩形卡片）。
+     * 玻璃底、阴影、描边全部沿用 [CapsuleCard]：那是这套 UI 的识别点，
+     * 也是与微信那套竖直菜单拉开距离的地方。
+     */
+    private class GridCapsule(context: Context) : CapsuleCard(context) {
+
+        /** 格子按等分排，四格恒定（不足由 normalizeGrid 补「无动作」）。 */
+        val cellRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        override fun cornerRadius(height: Float): Float = 16f * density
     }
 
     /**

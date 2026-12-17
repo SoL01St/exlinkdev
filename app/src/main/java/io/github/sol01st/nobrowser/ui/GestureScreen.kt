@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.sol01st.nobrowser.core.CapsuleStyle
 import io.github.sol01st.nobrowser.core.GestureAction
 import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.core.GestureConfig
@@ -125,41 +126,90 @@ fun GestureScreen(onBack: () -> Unit) {
             ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            item { SmallTitle(Str.t("左侧")) }
+            item { SmallTitle(Str.t("外观")) }
             item {
                 GroupCard {
-                    GestureDropdown(
-                        title = Str.t("点击"),
-                        action = config.leftClick,
-                        fixedLabel = fixedLabel,
-                        onPick = { action -> pick(action) { c, a -> c.copy(leftClick = a) } },
-                    )
-                    GroupDivider()
-                    GestureDropdown(
-                        title = Str.t("长按"),
-                        action = config.leftLong,
-                        fixedLabel = fixedLabel,
-                        onPick = { action -> pick(action) { c, a -> c.copy(leftLong = a) } },
+                    GlassDropdownPreference(
+                        title = Str.t("胶囊样式"),
+                        items = CapsuleStyle.entries.map { Str.t(it.label) },
+                        selectedIndex = CapsuleStyle.entries.indexOf(config.style).coerceAtLeast(0),
+                        backdrop = LocalGlassBackdrop.current,
+                        onSelectedIndexChange = { index ->
+                            commit(config.copy(style = CapsuleStyle.entries[index]))
+                        },
                     )
                 }
             }
 
-            item { SmallTitle(Str.t("右侧")) }
-            item {
-                GroupCard {
-                    GestureDropdown(
-                        title = Str.t("点击"),
-                        action = config.rightClick,
-                        fixedLabel = fixedLabel,
-                        onPick = { action -> pick(action) { c, a -> c.copy(rightClick = a) } },
-                    )
-                    GroupDivider()
-                    GestureDropdown(
-                        title = Str.t("长按"),
-                        action = config.rightLong,
-                        fixedLabel = fixedLabel,
-                        onPick = { action -> pick(action) { c, a -> c.copy(rightLong = a) } },
-                    )
+            // 两套配置互不影响：选哪一套就只显示哪一套，另一套原样留在配置里。
+            if (config.style == CapsuleStyle.GRID) {
+                item { SmallTitle(Str.t("网格四格")) }
+                item {
+                    GroupCard {
+                        config.grid.forEachIndexed { index, action ->
+                            if (index > 0) GroupDivider()
+                            GridSlotRow(
+                                index = index,
+                                action = action,
+                                fixedLabel = fixedLabel,
+                                onPick = { picked ->
+                                    // 一个动作只占一格。选了一个已经在别处的动作就**交换**：
+                                    // 「把复制放到第 2 格」＝ 第 2 格原来那个动作挪到复制原来的位置，
+                                    // 这就是「排列」，不用再加一排上下移按钮。
+                                    val list = config.grid.toMutableList()
+                                    val existing = list.indexOf(picked)
+                                    if (picked != GestureAction.NONE && existing >= 0 && existing != index) {
+                                        list[existing] = list[index]
+                                    }
+                                    list[index] = picked
+                                    val next = list.toList()
+                                    if (picked == GestureAction.BROWSER_FIXED) {
+                                        pendingSetter = { c, _ -> c.copy(grid = next) }
+                                        pickingFixed = true
+                                    }
+                                    commit(config.copy(grid = next))
+                                },
+                            )
+                        }
+                    }
+                }
+            } else {
+                item { SmallTitle(Str.t("左侧")) }
+                item {
+                    GroupCard {
+                        GestureDropdown(
+                            title = Str.t("点击"),
+                            action = config.leftClick,
+                            fixedLabel = fixedLabel,
+                            onPick = { action -> pick(action) { c, a -> c.copy(leftClick = a) } },
+                        )
+                        GroupDivider()
+                        GestureDropdown(
+                            title = Str.t("长按"),
+                            action = config.leftLong,
+                            fixedLabel = fixedLabel,
+                            onPick = { action -> pick(action) { c, a -> c.copy(leftLong = a) } },
+                        )
+                    }
+                }
+
+                item { SmallTitle(Str.t("右侧")) }
+                item {
+                    GroupCard {
+                        GestureDropdown(
+                            title = Str.t("点击"),
+                            action = config.rightClick,
+                            fixedLabel = fixedLabel,
+                            onPick = { action -> pick(action) { c, a -> c.copy(rightClick = a) } },
+                        )
+                        GroupDivider()
+                        GestureDropdown(
+                            title = Str.t("长按"),
+                            action = config.rightLong,
+                            fixedLabel = fixedLabel,
+                            onPick = { action -> pick(action) { c, a -> c.copy(rightLong = a) } },
+                        )
+                    }
                 }
             }
 
@@ -167,11 +217,28 @@ fun GestureScreen(onBack: () -> Unit) {
                 GroupCard {
                     BasicComponent(
                         title = Str.t("恢复默认手势"),
-                        summary = Str.t("四个手势回到初始状态，指定的浏览器一起清掉"),
+                        summary = if (config.style == CapsuleStyle.GRID) {
+                            Str.t("四格回到「目标 / 应用内 / 复制 / 其他」")
+                        } else {
+                            Str.t("四个手势回到初始状态，指定的浏览器一起清掉")
+                        },
                         onClick = {
                             pickingFixed = false
                             pendingSetter = null
-                            commit(GestureConfig())
+                            // 只重置当前这一套，另一套的选择与样式保持不变
+                            commit(
+                                if (config.style == CapsuleStyle.GRID) {
+                                    config.copy(grid = GestureConfig.DEFAULT_GRID)
+                                } else {
+                                    config.copy(
+                                        leftClick = GestureAction.INSIDE,
+                                        leftLong = GestureAction.SYSTEM,
+                                        rightClick = GestureAction.RULE,
+                                        rightLong = GestureAction.COPY,
+                                        fixedBrowser = "",
+                                    )
+                                },
+                            )
                             HintState.show(Str.t("已恢复默认手势"))
                         },
                     )
@@ -262,6 +329,37 @@ private fun GestureDropdown(
         selectedIndex = entries.indexOf(action).coerceAtLeast(0),
         backdrop = LocalGlassBackdrop.current,
         onSelectedIndexChange = { index -> onPick(entries[index]) },
+    )
+}
+
+/**
+ * 网格的一个格子（第 N 格）。
+ *
+ * 排序不是靠拖动或上下移按钮：选了别处已经用掉的动作就两边交换，
+ * 「把复制挪到第 2 格」和「把第 2 格改成复制」是同一个操作。
+ */
+@Composable
+private fun GridSlotRow(
+    index: Int,
+    action: GestureAction,
+    fixedLabel: String?,
+    onPick: (GestureAction) -> Unit,
+) {
+    val entries = GestureAction.entries
+    val items = entries.map { entry ->
+        val label = Str.t(entry.label)
+        if (entry == GestureAction.BROWSER_FIXED && fixedLabel != null) {
+            "$label · $fixedLabel"
+        } else {
+            label
+        }
+    }
+    GlassDropdownPreference(
+        title = Str.t("第 %d 格", index + 1),
+        items = items,
+        selectedIndex = entries.indexOf(action).coerceAtLeast(0),
+        backdrop = LocalGlassBackdrop.current,
+        onSelectedIndexChange = { i -> onPick(entries[i]) },
     )
 }
 

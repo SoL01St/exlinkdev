@@ -273,7 +273,7 @@ class RuleStore(context: Context) {
      * 同一个 (pkg, ruleKey) 只留一条，重复记住等于刷新规则名快照。
      * 只改白名单，别的设置原样带回（见 configJson 的注释）。
      */
-    fun addClickAllow(pkg: String, rule: DispatchRule): Boolean {
+    fun addClickAllow(pkg: String, rule: DispatchRule, action: String): Boolean {
         if (pkg.isBlank() || rule.target.isBlank()) return false
         val key = RuleMerge.dispatchKey(rule)
         val next = loadClickAllowlist().filterNot { it.pkg == pkg && it.ruleKey == key } +
@@ -283,6 +283,7 @@ class RuleStore(context: Context) {
                 ruleName = rule.name.ifBlank { rule.target },
                 target = rule.target,
                 at = System.currentTimeMillis(),
+                action = action,
             )
         saveClickAllowlist(next)
         return true
