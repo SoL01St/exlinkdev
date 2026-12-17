@@ -2157,6 +2157,7 @@ internal object HookEngine {
             win.setBackgroundDrawableResource(android.R.color.transparent)
             win.setGravity(Gravity.TOP or Gravity.START)
             win.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+            applyNoImeSteal(win)
             win.attributes = win.attributes.apply { dimAmount = 0.10f }
 
             val bounds = activity.windowManager.currentWindowMetrics.bounds
@@ -2262,6 +2263,27 @@ internal object HookEngine {
             XLog.w("show browser picker failed", it)
             openExternal(activity, url)
         }
+    }
+
+    /**
+     * 菜单和浏览器列表都是独立 Dialog 窗口：一 show 就成了 focused window，
+     * 输入法在那个窗口里找不到输入框，顺手把键盘收掉 —— 键盘弹着的时候点链接，
+     * 表现就是键盘先缩回去、菜单再弹出来，中间闪一下。
+     *
+     * [WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM] 让这个窗口不抢输入法焦点
+     * （IME 继续挂在宿主页面上），[WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED]
+     * 再保证弹出时不主动改动键盘状态，菜单就直接叠在键盘上方出现。
+     *
+     * 必须在 dialog.show() 之前调用；自带窗口的模糊/圆角不受影响，菜单里也没有输入框。
+     */
+    private fun applyNoImeSteal(win: Window) {
+        runCatching {
+            win.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            win.setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED or
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING,
+            )
+        }.onFailure { XLog.w("apply no-ime-steal failed", it) }
     }
 
     /**
@@ -3109,6 +3131,7 @@ internal object HookEngine {
             // 宿主页面，Dialog 的 outside-touch 判定永远收不到 → 表现为点一下空白不消失、
             // 还要点第二下。清掉它变成模态窗口，空白处一按就关，顺手挡住误触宿主页面。
             win.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+            applyNoImeSteal(win)
             // 遮罩从 0 开始，show 之后再淡到 0.10（下面 fadeDim），进出场才连贯。
             win.attributes = win.attributes.apply { dimAmount = 0f }
 
