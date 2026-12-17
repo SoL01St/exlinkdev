@@ -2393,6 +2393,12 @@ internal object HookEngine {
      */
     private const val GRID_CELL_DP = 66
 
+    /** 经典胶囊右侧那颗勾选圆的内容区直径。只是个开关，不该跟胶囊等高。 */
+    private const val CLASSIC_DOT_DP = 18
+
+    /** 勾选圆的点击热区边长。视觉 18dp 太小按不准，热区撑到 44dp 但只向右、下、上扩。 */
+    private const val CLASSIC_DOT_TOUCH_DP = 44
+
     /** 浏览器选择列表的卡片宽度、图标尺寸与最多显示条数（超出滚动）。 */
     /**
      * 列表卡片宽度按最长一行文字算出来，再夹在这个区间里。
@@ -2680,12 +2686,16 @@ internal object HookEngine {
             if (useGrid) {
                 // 网格是单张卡片：内容在下面按四个格子装配（需要 visualFor / performGesture）
             } else if (remember != null) {
-                // 圆的直径跟胶囊内高（图标 28 + 上下 7×2 = 42dp）一致，视觉上正好一颗圆
-                val side = dp(42 + CHOOSER_SHADOW_DP * 2)
+                // 内容区 22dp：整颗圆跟里面那圈灰圈差不多大就够，不必跟胶囊等高。
+                // 早前做成 42dp（与胶囊内高一致），一颗空圆占掉的宽度快赶上一半胶囊，
+                // 看着比胶囊本身还抢眼；勾选框只是个开关，尺寸应该退到次要位置。
+                // 间隙 = 20dp（两边各 10dp 阴影留白）+ marginStart，
+                // 取 -15dp 就是视觉上隔 5dp，贴着胶囊但不连在一起。
+                val side = dp(CLASSIC_DOT_DP + CHOOSER_SHADOW_DP * 2)
                 bar.addView(
                     allowCircle,
                     LinearLayout.LayoutParams(side, side).apply {
-                        marginStart = -dp(CHOOSER_SHADOW_DP)
+                        marginStart = -dp(CHOOSER_SHADOW_DP + 5)
                     },
                 )
             } else {
@@ -3227,7 +3237,21 @@ internal object HookEngine {
                 placeCapsule(bar.width - shadowPad * 2, bar.height - shadowPad * 2)
                 // 上屏且位置确定后，初始化玻璃并录制宿主背景（两颗各自采样，互不影响）
                 setupGlass(card, activity)
-                if (!useGrid && remember != null) setupGlass(allowCircle, activity)
+                if (!useGrid && remember != null) {
+                    setupGlass(allowCircle, activity)
+                    // 视觉 18dp 太小按不准：用一个 TouchDelegate 把热区撑到 44dp。
+                    // **只向右、上、下扩，左边不动**——往左扩会盖住胶囊右半边，
+                    // 点「直达规则目标」时会被这颗圆抢走。
+                    runCatching {
+                        val hit = android.graphics.Rect()
+                        allowCircle.getHitRect(hit)
+                        val want = dp(CLASSIC_DOT_TOUCH_DP)
+                        val growV = ((want - hit.height()) / 2).coerceAtLeast(0)
+                        val growR = (want - hit.width()).coerceAtLeast(0)
+                        hit.set(hit.left, hit.top - growV, hit.right + growR, hit.bottom + growV)
+                        bar.touchDelegate = android.view.TouchDelegate(hit, allowCircle)
+                    }.onFailure { XLog.w("dot touch delegate failed", it) }
+                }
             }
 
             refreshCapsule
@@ -3508,12 +3532,12 @@ internal object HookEngine {
             val side = cardRect.width().coerceAtMost(cardRect.height())
             ringCx = cardRect.centerX()
             ringCy = cardRect.centerY()
-            // 直径 ≈ 内容区一半：勾选框本身不该喧宾夺主，外面那圈才是主体
-            ringR = side * 0.26f
-            ringStroke = (side * 0.055f).coerceAtLeast(density * 1.5f)
+            // 圆环几乎占满内容区：这颗控件本身就只有一个圆，不再往里面缩
+            ringR = side * 0.42f
+            ringStroke = (side * 0.09f).coerceAtLeast(density * 1.4f)
 
-            // 勾的折线装在圆环内部，放进半个圆里
-            val r = ringR * 0.52f
+            // 勾的折线装在圆环内部，占圆的一半多一点
+            val r = ringR * 0.62f
             checkPath.reset()
             checkPath.moveTo(ringCx - r, ringCy + r * 0.12f)
             checkPath.lineTo(ringCx - r * 0.22f, ringCy + r * 0.82f)
