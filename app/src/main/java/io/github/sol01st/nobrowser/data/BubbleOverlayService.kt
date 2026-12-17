@@ -9,7 +9,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -187,11 +187,7 @@ class BubbleOverlayService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(padH, padV, padH, padV)
-            background = GradientDrawable().apply {
-                cornerRadius = 26 * density
-                setColor(if (isDark()) Color.parseColor("#F0202020") else Color.parseColor("#FAFFFFFF"))
-                setStroke((0.5f * density).toInt(), Color.parseColor("#33000000"))
-            }
+            background = GlassBubbleDrawable(isDark(), 26f * density, density)
             elevation = 6 * density
             addView(icon)
             addView(text)
