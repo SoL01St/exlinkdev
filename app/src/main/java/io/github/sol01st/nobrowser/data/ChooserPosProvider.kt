@@ -13,17 +13,18 @@ import io.github.sol01st.nobrowser.core.UrlUtil
 import io.github.sol01st.nobrowser.data.notice.NoticePresenter
 
 /**
- * 选择框位置的跨进程读写通道。
+ * 模块与宿主进程之间的调用通道（authority 沿用 `io.github.sol01st.nobrowser.pos`）。
  *
  * 为什么要有它：libxposed 的 `getRemotePreferences()` 在目标进程里是只读的，
- * 宿主进程拖完提示框根本写不回模块配置（写入异常被吞掉，位置永远回到默认）。
- * 这里由模块自己开一个极小的 provider，宿主用 `contentResolver.call()` 同步读写，
- * 模块设置页也可以直接用它复位。
+ * 宿主进程想读写模块配置只能由模块自己开一个极小的 provider，用
+ * `contentResolver.call()` 同步调用。
  *
- * 只认 "get" / "set" 两个方法，值只接受两个 0~1 的浮点；写坏了最多是位置不对，没有别的副作用。
+ * 现在走的都是「宿主进程拿不到 / 写不回」的东西：复制气泡的拖动偏移、
+ * 剪贴板通道心跳、配置兜底读取（system_server 里 getRemotePreferences 可能失败）、
+ * 浏览器列表、复制触发与判定日志。
  *
- * 这一份是位置的唯一权威副本：宿主读它、拖完写它，不再往 Settings.System 之类的地方同步
- * （HyperOS 不允许非系统应用写 Settings.System 的自定义 key，写只会白白多一次异常）。
+ * 以前还兼职存胶囊位置（"get" / "set" 两个方法，值是两个 0~1 的浮点）。
+ * 胶囊位置自 0e766b8 起固定跟随点击、不再可拖，那两个方法连同存储键一起删了。
  */
 class ChooserPosProvider : ContentProvider() {
 
@@ -68,20 +69,6 @@ class ChooserPosProvider : ContentProvider() {
                     "autoStart=" + KeepAlive.autoStartEnabled(ctx) +
                         " ignoringBattery=" + KeepAlive.ignoringBatteryOptimizations(ctx),
                 )
-            }
-
-            METHOD_GET -> Bundle().apply {
-                putString(KEY_POS, sp.getString(Constants.PREFS_KEY_CHOOSER_POS, null))
-            }
-
-            METHOD_SET -> {
-                val raw = extras?.getString(KEY_POS)
-                val valid = parse(raw) != null
-                if (valid && raw != null) {
-                    // 同步落盘：宿主下一次弹窗要立刻读到
-                    sp.edit().putString(Constants.PREFS_KEY_CHOOSER_POS, raw).commit()
-                }
-                Bundle().apply { putBoolean(KEY_OK, valid) }
             }
 
             // 复制直达气泡的拖动偏移：像素坐标，允许负值（相对默认位置）
@@ -264,15 +251,6 @@ class ChooserPosProvider : ContentProvider() {
         true
     }.getOrDefault(false)
 
-    private fun parse(raw: String?): Pair<Float, Float>? {
-        val parts = raw?.split(',') ?: return null
-        if (parts.size != 2) return null
-        val rx = parts[0].trim().toFloatOrNull() ?: return null
-        val ry = parts[1].trim().toFloatOrNull() ?: return null
-        if (rx !in 0f..1f || ry !in 0f..1f) return null
-        return rx to ry
-    }
-
     /** 拖动偏移：像素，允许负值，限制在 ±4000 以内防止脏数据把气泡扔出屏幕。 */
     private fun parseOffset(raw: String?): Pair<Float, Float>? {
         val parts = raw?.split(',') ?: return null
@@ -306,8 +284,6 @@ class ChooserPosProvider : ContentProvider() {
 
     companion object {
         const val AUTHORITY = Constants.CHOOSER_POS_AUTHORITY
-        const val METHOD_GET = "get"
-        const val METHOD_SET = "set"
         const val METHOD_DIAG = "diag"
         const val METHOD_GET_BUBBLE = "get_bubble"
         const val METHOD_SET_BUBBLE = "set_bubble"

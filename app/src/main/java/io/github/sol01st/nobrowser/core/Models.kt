@@ -656,9 +656,6 @@ object Constants {
     const val PREFS_NAME = "nxb_config"
     const val PREFS_KEY_RULES = "rules_json"
 
-    /** 选择框位置（可用区域内 0~1 的比例，形如 "0.5000,0.6200"），拖动后写回。 */
-    const val PREFS_KEY_CHOOSER_POS = "chooser_pos"
-
     /** 复制直达「我们自己那条气泡」的拖动偏移（像素，形如 "12,-40"）。 */
     const val PREFS_KEY_BUBBLE_OFFSET = "bubble_offset"
 
@@ -668,7 +665,7 @@ object Constants {
      */
     const val PREFS_KEY_CHANNEL_AT = "clip_channel_at"
 
-    /** 选择框位置的读写口：宿主进程写不回远程配置，只能通过这个 provider。 */
+    /** 模块与宿主进程之间的调用通道（复制气泡偏移、剪贴板心跳、配置兜底、浏览器列表…）。 */
     const val CHOOSER_POS_AUTHORITY = "io.github.sol01st.nobrowser.pos"
     const val SELF_PACKAGE = "io.github.sol01st.nobrowser"
 

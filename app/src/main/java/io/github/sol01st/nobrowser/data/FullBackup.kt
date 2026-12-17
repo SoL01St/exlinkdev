@@ -40,7 +40,6 @@ object FullBackup {
     private const val PREF_UI = "nxb_ui"
     private const val PREF_THEME = "nxb_theme"
     private const val PREF_TEMPLATES = "nxb_user_templates"
-    private const val KEY_CHOOSER_POS = Constants.PREFS_KEY_CHOOSER_POS
     private const val KEY_BUBBLE_OFFSET = Constants.PREFS_KEY_BUBBLE_OFFSET
 
     private val FILES = listOf(PREF_CONFIG, PREF_UI, PREF_THEME, PREF_TEMPLATES)
@@ -51,7 +50,7 @@ object FullBackup {
      * `clip_channel_at` 是系统剪贴板通道（A 通道）的心跳时间戳，属运行时状态：
      * 恢复一个旧值会让 App 侧误判「A 通道已装」而不装兜底 hook，复制气泡直接哑掉。
      */
-    private val SKIP_KEYS = setOf("clip_channel_at")
+    private val SKIP_KEYS = setOf("clip_channel_at", "chooser_pos")
 
     /** 恢复出来的配置。 */
     class Snapshot(
@@ -233,10 +232,8 @@ object FullBackup {
         )
         val editor = configSp.edit().putString(Constants.PREFS_KEY_RULES, json)
         if (RestoreGroup.UI in groups) {
-            // 这两个位置键留在 nxb_config 里，但它们属于「界面」而不是规则
-            listOf(KEY_CHOOSER_POS, KEY_BUBBLE_OFFSET).forEach { key ->
-                (snapConfig[key] as? String)?.let { editor.putString(key, it) }
-            }
+            // 偏移键留在 nxb_config 里，但它属于「界面」而不是规则
+            (snapConfig[KEY_BUBBLE_OFFSET] as? String)?.let { editor.putString(KEY_BUBBLE_OFFSET, it) }
         }
         editor.commit()
     }
