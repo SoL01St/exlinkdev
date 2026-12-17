@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,6 +34,8 @@ import io.github.sol01st.nobrowser.core.RuleMerge
 import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.data.InstalledApps
 import io.github.sol01st.nobrowser.data.RuleStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.glass.GlassIconButton
@@ -60,13 +63,16 @@ fun ClickAllowScreen(store: RuleStore, onBack: () -> Unit) {
     val liveLabels = remember(installed) { installed.associate { it.pkg to it.label } }
 
     var entries by remember { mutableStateOf(store.loadClickAllowlist()) }
+    val scope = rememberCoroutineScope()
     val rules = remember(entries) { store.loadDispatch() }
     /** 当前规则表里还存活的规则身份，用来判断条目是否已经失效。 */
     val aliveKeys = remember(rules) { rules.map { RuleMerge.dispatchKey(it) }.toSet() }
 
     fun remove(entry: ClickAllowEntry) {
-        store.removeClickAllow(entry.pkg, entry.ruleKey)
-        entries = store.loadClickAllowlist()
+        // 先在界面上就地消掉，落盘与下发放后台：saveClickAllowlist 末尾会推一次
+        // 框架远程配置（binder 调用），放主线程会卡一帧。
+        entries = entries.filterNot { it.pkg == entry.pkg && it.ruleKey == entry.ruleKey }.toMutableList()
+        scope.launch(Dispatchers.IO) { store.removeClickAllow(entry.pkg, entry.ruleKey) }
     }
 
     val listState = rememberLazyListState()

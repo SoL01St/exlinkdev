@@ -316,6 +316,42 @@ class RuleStore(context: Context) {
             clean,
             ),
         ).commit()
+        // 白名单只改这项设置也必须下发：hook 跑在宿主进程里读的是框架远程配置，
+        // 只写本地 prefs 的话签名不变，注入侧永远不会重新加载 —— 表现就是
+        // 「白名单里有这条，下次点链接照样弹菜单」。
+        //
+        // 这条写入路径是宿主通过 provider 打进来的，模块进程可能刚被拉起、
+        // 框架 service 还没连上，这时直接 publish 会静默回落成 root 文件通道
+        // （远程配置里仍是旧的，注入侧读远程优先，等于没发）。所以连不上就等。
+        if (ScopeManager.available()) {
+            runCatching { ScopeManager.publishConfig(app, exportJson(load())) }
+        } else {
+            publishWhenConnected()
+        }
+    }
+
+    /** 框架 service 还没连上时在后台等一会儿再下发，避免白名单写了却传不到宿主。 */
+    private fun publishWhenConnected() {
+        if (publishPending) return
+        publishPending = true
+        Thread {
+            try {
+                repeat(20) {
+                    if (ScopeManager.available()) {
+                        runCatching { ScopeManager.publishConfig(app, exportJson(load())) }
+                        return@Thread
+                    }
+                    Thread.sleep(300)
+                }
+            } catch (_: InterruptedException) {
+                // 进程要退出了，下一次写入还会再来一遍
+            } finally {
+                publishPending = false
+            }
+        }.apply {
+            isDaemon = true
+            name = "nxb-publish-click-allow"
+        }.start()
     }
 
     /**
@@ -526,6 +562,15 @@ class RuleStore(context: Context) {
             ?.maxByOrNull { it.lastModified() }
 
     companion object {
+        /**
+         * 后台补发配置的排他标记。
+         *
+         * 放 companion 是因为宿主每次经 provider 打进来都是一个新的 [RuleStore] 实例，
+         * 实例字段挡不住重复起线程。
+         */
+        @Volatile
+        private var publishPending = false
+
         /** 备份保留份数上限（每份约 20 KB，10 份也就 200 KB，给连点留点余量）。 */
         const val MAX_BACKUPS = 10
 

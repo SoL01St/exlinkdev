@@ -1299,6 +1299,14 @@ internal object HookEngine {
             ruleJump(activity, url, browserUrl, destination)
             return null
         }
+        // 没命中时留一行日志：白名单只有一个 (包名, 规则) 对不上就会静默变成弹菜单，
+        // 靠这行才能看出是「配置没下发」还是「规则身份对不上」。
+        if (destination != null) {
+            i(
+                "click-allow miss pkg=${activity.packageName} rule=${destination.name} " +
+                    "n=${clickAllowlist.size}",
+            )
+        }
         return when {
             app.askEachTime -> {
                 val handle = showChooser(
