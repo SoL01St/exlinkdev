@@ -3214,7 +3214,15 @@ internal object HookEngine {
             strokeJoin = Paint.Join.ROUND
         }
         private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+        /** 未勾时那圈淡描边：照 HyperOS 多选圈的观感，但保留可见。 */
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val checkPath = Path()
+
+        private var ringCx = 0f
+        private var ringCy = 0f
+        private var ringR = 0f
+        private var ringStroke = 0f
 
         init {
             isClickable = true
@@ -3228,29 +3236,42 @@ internal object HookEngine {
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
-            // 勾的折线按内容区（去掉阴影留白）换算：居中，边长取 40%
+            // 全部按内容区（去掉阴影留白）换算，圆永远居中
             val side = cardRect.width().coerceAtMost(cardRect.height())
-            val cx = cardRect.centerX()
-            val cy = cardRect.centerY()
-            val r = side * 0.20f
+            ringCx = cardRect.centerX()
+            ringCy = cardRect.centerY()
+            // 直径 ≈ 内容区一半：勾选框本身不该喧宾夺主，外面那圈才是主体
+            ringR = side * 0.26f
+            ringStroke = (side * 0.055f).coerceAtLeast(density * 1.5f)
+
+            // 勾的折线装在圆环内部，放进半个圆里
+            val r = ringR * 0.52f
             checkPath.reset()
-            checkPath.moveTo(cx - r, cy + r * 0.15f)
-            checkPath.lineTo(cx - r * 0.2f, cy + r * 0.85f)
-            checkPath.lineTo(cx + r * 1.05f, cy - r * 0.75f)
-            checkPaint.strokeWidth = (side * 0.075f).coerceAtLeast(density * 1.6f)
+            checkPath.moveTo(ringCx - r, ringCy + r * 0.12f)
+            checkPath.lineTo(ringCx - r * 0.22f, ringCy + r * 0.82f)
+            checkPath.lineTo(ringCx + r * 1.02f, ringCy - r * 0.72f)
+            checkPaint.strokeWidth = ringStroke
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             if (checked) {
-                // 勾上：铺一层强调色（盖住玻璃，玻璃只在未勾时透出来），再画白勾
+                // 勾上：实心圆（盖住玻璃）+ 白勾，跟系统多选圈选中态一个观感
                 accentPaint.color = accentColor
-                canvas.drawPath(cardPath, accentPaint)
+                canvas.drawCircle(ringCx, ringCy, ringR + ringStroke / 2f, accentPaint)
                 checkPaint.color = 0xFFFFFFFF.toInt()
+                canvas.drawPath(checkPath, checkPaint)
             } else {
-                checkPaint.color = if (darkGlass) 0x8CFFFFFF.toInt() else 0x8C000000.toInt()
+                // 未勾：只留一圈淡描边圆环，不画勾。
+                //
+                // 先试过「环 + 灰勾」，勾比环深，整体读起来像「已经勾成灰色」，
+                // 反而比空着更容易误判成选中态。HyperOS 的多选圈未选中时什么都不画，
+                // 那是因为网格里每格都有内容衬着；浮层上什么都没有，全不画就没人知道
+                // 这儿能点，所以保留一圈环当唯一的可点提示。
+                ringPaint.color = if (darkGlass) 0x50FFFFFF else 0x40000000
+                ringPaint.strokeWidth = ringStroke
+                canvas.drawCircle(ringCx, ringCy, ringR, ringPaint)
             }
-            canvas.drawPath(checkPath, checkPaint)
         }
     }
 
