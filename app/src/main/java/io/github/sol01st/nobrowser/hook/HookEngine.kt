@@ -2381,6 +2381,15 @@ internal object HookEngine {
      */
     private const val GRID_ACCENT_BLUE = 0xFF3482FF.toInt()
 
+    /**
+     * 网格每格的宽度。
+     *
+     * 72dp × 4 = 288dp，加上卡片两侧留白约 300dp（420dp 屏的 71%）。
+     * 早前每格 96dp 时四颗 26dp 的图标之间空得发慌；微信那个菜单的格宽
+     * 也是 67dp 这个量级，图标占比一上来就紧凑了。
+     */
+    private const val GRID_CELL_DP = 72
+
     /** 浏览器选择列表的卡片宽度、图标尺寸与最多显示条数（超出滚动）。 */
     /**
      * 列表卡片宽度按最长一行文字算出来，再夹在这个区间里。
@@ -2944,7 +2953,7 @@ internal object HookEngine {
                         setTextColor(gridTextColor)
                         alpha = if (usable) 1f else 0.35f
                     }
-                    cell.addView(icon, LinearLayout.LayoutParams(dp(26), dp(26)))
+                    cell.addView(icon, LinearLayout.LayoutParams(dp(28), dp(28)))
                     cell.addView(
                         text,
                         LinearLayout.LayoutParams(
@@ -2954,7 +2963,7 @@ internal object HookEngine {
                     )
                     gridCard.cellRow.addView(
                         cell,
-                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                        LinearLayout.LayoutParams(dp(GRID_CELL_DP), ViewGroup.LayoutParams.WRAP_CONTENT),
                     )
                     gridCells.add(icon)
                     gridLabels.add(text)
@@ -2962,11 +2971,14 @@ internal object HookEngine {
             }
 
             if (useGrid) {
-                // 四格等分：给卡片一个确定宽度，格子才有均匀的 1/4。
-                // 上限 92% 屏宽，留出点空白才看得出是浮层。
-                val gridW = (activity.resources.displayMetrics.widthPixels * 0.92f).toInt()
+                // 每格固定宽度、卡片跟着内容走。
+                //
+                // 早前是「卡片 = 92% 屏宽，四格 weight=1 等分」：420dp 的屏上每格 96dp，
+                // 而图标只有 26dp，四颗图标之间隔着一大片空白，看着又宽又散。
+                // 微信那个菜单之所以不散，是因为格宽只有 67dp、图标占比大。
+                // 这里同样按每格固定宽度收窄，总宽约 300dp（屏宽的 71%）。
                 gridCard.layoutParams = LinearLayout.LayoutParams(
-                    gridW,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 )
                 buildGridCells()
@@ -2993,7 +3005,7 @@ internal object HookEngine {
                     val checkRow = LinearLayout(activity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding(dp(14), dp(11), dp(14), dp(12))
+                        setPadding(dp(14), dp(10), dp(14), dp(11))
                         isClickable = true
                         setOnClickListener { gridCheck.performClick() }
                     }
