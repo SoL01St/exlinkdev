@@ -526,18 +526,44 @@ data class GestureConfig(
             GestureAction.BROWSER_PICK,
         )
 
-        /** 网格固定四格。不足补「无动作」，重复的靠后那个降级成「无动作」，多余截断。 */
+        /**
+         * 网格固定四格。不足补「无动作」，重复的靠后那个降级成「无动作」，多余截断。
+         *
+         * 「无动作」最多 [MAX_NONE] 个：多出来的（旧配置存的、或者手改坏的）按顺序
+         * 换成默认动作里还没用到的那个，保证网格里永远至少有 [MIN_VISIBLE] 格能点。
+         * 显示时「无动作」整格不渲染，所以这条同时是「最少两格」的保证。
+         */
         fun normalizeGrid(list: List<GestureAction>): List<GestureAction> {
             val out = ArrayList<GestureAction>(GRID_SLOTS)
             list.forEach { action ->
                 if (out.size < GRID_SLOTS && action !in out) out.add(action)
             }
             while (out.size < GRID_SLOTS) out.add(GestureAction.NONE)
+
+            var noneCount = out.count { it == GestureAction.NONE }
+            if (noneCount > MAX_NONE) {
+                for (i in out.indices) {
+                    if (noneCount <= MAX_NONE) break
+                    if (out[i] != GestureAction.NONE) continue
+                    // 先挑默认四格里还没被占用的，都占满了就退回「目标应用」
+                    val fill = DEFAULT_GRID.firstOrNull { it !in out } ?: GestureAction.RULE
+                    if (fill !in out) {
+                        out[i] = fill
+                        noneCount--
+                    }
+                }
+            }
             return out
         }
 
         /** 网格格子数：布局按四格排，不随配置变形。 */
         const val GRID_SLOTS = 4
+
+        /** 允许多少格设成「无动作」。两个＝至少还有两格能点，不至于弹出个空窗。 */
+        const val MAX_NONE = 2
+
+        /** 网格最少显示几格（「无动作」不渲染，但也不能只剩一格孤零零）。 */
+        const val MIN_VISIBLE = 2
 
         /** 读一份手势配置：字段缺失或值不认识时逐项回落到默认值。 */
         fun from(json: JSONObject?): GestureConfig {

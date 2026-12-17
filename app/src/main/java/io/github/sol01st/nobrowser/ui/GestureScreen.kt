@@ -153,21 +153,33 @@ fun GestureScreen(onBack: () -> Unit) {
                                 action = action,
                                 fixedLabel = fixedLabel,
                                 onPick = { picked ->
-                                    // 一个动作只占一格。选了一个已经在别处的动作就**交换**：
-                                    // 「把复制放到第 2 格」＝ 第 2 格原来那个动作挪到复制原来的位置，
-                                    // 这就是「排列」，不用再加一排上下移按钮。
-                                    val list = config.grid.toMutableList()
-                                    val existing = list.indexOf(picked)
-                                    if (picked != GestureAction.NONE && existing >= 0 && existing != index) {
-                                        list[existing] = list[index]
+                                    // 「无动作」的格子不显示，所以要限制个数：最多两个，
+                                    // 保证弹出来至少有两格能点。已经有两个时再选它就不接受。
+                                    val noneCount = config.grid.count { it == GestureAction.NONE }
+                                    if (picked == GestureAction.NONE &&
+                                        config.grid[index] != GestureAction.NONE &&
+                                        noneCount >= GestureConfig.MAX_NONE
+                                    ) {
+                                        HintState.show(
+                                            Str.t("最多两个无动作：再多就不够两格可点了")
+                                        )
+                                    } else {
+                                        // 一个动作只占一格。选了别处已经用掉的动作就**交换**：
+                                        // 「把复制挪到第 2 格」＝ 第 2 格原来那个动作挪到复制原来的位置，
+                                        // 这就是「排列」，不用再加一排上下移按钮。
+                                        val list = config.grid.toMutableList()
+                                        val existing = list.indexOf(picked)
+                                        if (picked != GestureAction.NONE && existing >= 0 && existing != index) {
+                                            list[existing] = list[index]
+                                        }
+                                        list[index] = picked
+                                        val next = list.toList()
+                                        if (picked == GestureAction.BROWSER_FIXED) {
+                                            pendingSetter = { c, _ -> c.copy(grid = next) }
+                                            pickingFixed = true
+                                        }
+                                        commit(config.copy(grid = next))
                                     }
-                                    list[index] = picked
-                                    val next = list.toList()
-                                    if (picked == GestureAction.BROWSER_FIXED) {
-                                        pendingSetter = { c, _ -> c.copy(grid = next) }
-                                        pickingFixed = true
-                                    }
-                                    commit(config.copy(grid = next))
                                 },
                             )
                         }
@@ -375,5 +387,6 @@ private fun gestureHints(): List<String> = listOf(
     Str.t("直达规则目标：按规则跳目标应用，没命中用默认浏览器。"),
     Str.t("复制链接：把链接复制到剪贴板。"),
     Str.t("分享链接：调用系统分享面板。"),
+    Str.t("无动作：这一格不显示，最多两个，保证至少两格可点。"),
     Str.t("胶囊总是跟在你点击的位置弹出，上方放不下就翻到下方。"),
 )

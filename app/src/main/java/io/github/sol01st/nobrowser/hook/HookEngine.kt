@@ -2614,6 +2614,26 @@ internal object HookEngine {
                 onToggle = { allowChecked = checked }
             }
 
+            /**
+             * 网格里真正会画出来的动作：「无动作」整格不占位置。
+             *
+             * 最少两格由 [GestureConfig.normalizeGrid] 的 MAX_NONE 保证（正常配置下
+             * 只会剩 2~4 格）；这里再兜一层，万一读到脏数据也不让它变成一格或空窗。
+             */
+            val gridVisible: List<GestureAction> = if (useGrid) {
+                val shown = gestures.grid.filter { it != GestureAction.NONE }
+                if (shown.size >= GestureConfig.MIN_VISIBLE) {
+                    shown
+                } else {
+                    // 兜底：按默认四格顺序补齐到两格
+                    (shown + GestureConfig.DEFAULT_GRID.filter {
+                        it != GestureAction.NONE && it !in shown
+                    }).take(GestureConfig.MIN_VISIBLE)
+                }
+            } else {
+                emptyList()
+            }
+
             /** 实际挂到窗口上的那张卡：网格只有一张，经典是胶囊 + 圆两颗。 */
             val card: CapsuleCard = if (useGrid) gridCard else classicCard
 
@@ -2637,7 +2657,7 @@ internal object HookEngine {
                     // 而四格是固定宽度从左排起，右边就空出一大片。
                     // 钉死 = 四格宽 + 两侧阴影留白，内容区刚好装满四格。
                     if (useGrid) {
-                        dp(GRID_CELL_DP * GestureConfig.GRID_SLOTS) + dp(CHOOSER_SHADOW_DP) * 2
+                        dp(GRID_CELL_DP * gridVisible.size) + dp(CHOOSER_SHADOW_DP) * 2
                     } else {
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     },
@@ -2903,27 +2923,24 @@ internal object HookEngine {
                 gridCard.cellRow.removeAllViews()
                 gridCells.clear()
                 gridLabels.clear()
-                gestures.grid.forEach { action ->
+                gridVisible.forEach { action ->
+                    // gridVisible 里不会有「无动作」，所以格子一律可点
                     val (bmp, fullLabel) = visualFor(action)
                     val label = gridLabelFor(action)
-                    val usable = action != GestureAction.NONE
                     val cell = LinearLayout(activity).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER
                         setPadding(dp(2), dp(10), dp(2), dp(8))
-                        isClickable = usable
-                        if (usable) {
-                            setOnClickListener {
-                                fadeOut()
-                                performGesture(action)
-                            }
+                        isClickable = true
+                        setOnClickListener {
+                            fadeOut()
+                            performGesture(action)
                         }
                     }
                     val icon = android.widget.ImageView(activity).apply {
                         setImageBitmap(bmp)
                         scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
                         contentDescription = fullLabel
-                        alpha = if (usable) 1f else 0.35f
                     }
                     val text = android.widget.TextView(activity).apply {
                         this.text = label
@@ -2932,7 +2949,6 @@ internal object HookEngine {
                         maxLines = 1
                         ellipsize = android.text.TextUtils.TruncateAt.END
                         setTextColor(gridTextColor)
-                        alpha = if (usable) 1f else 0.35f
                     }
                     cell.addView(icon, LinearLayout.LayoutParams(dp(28), dp(28)))
                     cell.addView(
@@ -3026,7 +3042,7 @@ internal object HookEngine {
                     activity.runOnUiThread {
                         if (useGrid) {
                             // 网格：只有「目标应用」那格要换图标和名字
-                            val at = gestures.grid.indexOf(GestureAction.RULE)
+                            val at = gridVisible.indexOf(GestureAction.RULE)
                             if (at >= 0 && at < gridCells.size) {
                                 val (bmp2, full2) = visualFor(GestureAction.RULE)
                                 gridCells[at].setImageBitmap(bmp2)
