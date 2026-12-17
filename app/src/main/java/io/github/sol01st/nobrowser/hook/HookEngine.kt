@@ -2509,16 +2509,18 @@ internal object HookEngine {
             fun glyphBitmap(drawable: Drawable): android.graphics.Bitmap? =
                 runCatching { rasterize(drawable) }.getOrNull()
 
-            // 动作图标来自 MingCute Icon「Fill」系列（Apache-2.0，未改形状），
+            // 动作图标是 HyperOS Symbols 的轮廓（见 ActionIconPaths），
             // 只带 24×24 的 path data，运行期用 PathParser 解析成 Path 再按图标尺寸光栅化。
             // 不用位图也不读模块 assets：hook 跑在宿主进程里拿不到自己的资源，
             // 矢量路径反而更小，且任意 dpi 都锐利。
-            // 每个动作一个色，直接取 iOS 系统色（浅色用 light 值，深色用 dark 值），
-            // 这四个是 Apple HIG 里的 systemBlue / systemGreen / systemOrange / systemGray。
-            val iconBlue = if (dark) 0xFF0A84FF.toInt() else 0xFF007AFF.toInt()
-            val iconGreen = if (dark) 0xFF30D158.toInt() else 0xFF34C759.toInt()
-            val iconOrange = if (dark) 0xFFFF9F0A.toInt() else 0xFFFF9500.toInt()
-            val iconGray = 0xFF8E8E93.toInt()
+            //
+            // 颜色只有两种：
+            // · 真实应用图标（目标应用、宿主应用、系统/指定浏览器）保留它本来的彩色——
+            //   认得出是哪个 App 才有意义；
+            // · 功能图标（其他浏览器、复制、分享、无动作）一律单色，跟文字同色。
+            //   早前给它们分了蓝/绿/橙，整排看着像四五个不同品牌凑在一起，
+            //   而且和系统里那些功能图标对不上。
+            val iconMono = if (dark) 0xFFEDEDED.toInt() else 0xFF1A1A1A.toInt()
             fun vectorIcon(pathData: String, tint: Int): android.graphics.Bitmap? = runCatching {
                 val path = PathParser.createPathFromPathData(pathData)
                     ?: return@runCatching null
@@ -2538,10 +2540,10 @@ internal object HookEngine {
                 bmp
             }.getOrNull()
 
-            val browserGlyphBmp = vectorIcon(ActionIconPaths.BROWSER, iconBlue)
-            val copyGlyphBmp = vectorIcon(ActionIconPaths.COPY, iconGreen)
-            val shareGlyphBmp = vectorIcon(ActionIconPaths.SHARE, iconOrange)
-            val noneGlyphBmp = vectorIcon(ActionIconPaths.NONE, iconGray)
+            val browserGlyphBmp = vectorIcon(ActionIconPaths.BROWSER, iconMono)
+            val copyGlyphBmp = vectorIcon(ActionIconPaths.COPY, iconMono)
+            val shareGlyphBmp = vectorIcon(ActionIconPaths.SHARE, iconMono)
+            val noneGlyphBmp = vectorIcon(ActionIconPaths.NONE, iconMono)
 
             // 默认浏览器图标按「浏览器包名」缓存；拿不到包名（会走系统选择器）时退回通用图形
             val defaultBrowserBmp: android.graphics.Bitmap? = runCatching {
@@ -2593,7 +2595,7 @@ internal object HookEngine {
                 strokeColor = capsuleStroke
                 shadowColorValue = shadowColor
                 darkGlass = dark
-                accentColor = iconBlue
+                accentColor = GRID_ACCENT_BLUE
                 contentDescription = Str.t("记住此目标打开方式")
                 onToggle = { allowChecked = checked }
             }
@@ -3133,8 +3135,11 @@ internal object HookEngine {
                 val fingerY = touchY - bounds.top - (bars?.top ?: 0)
                 val gap = dp(FOLLOW_GAP_DP)
                 var vx = fingerX - width / 2
-                var vy = fingerY - height - gap
-                if (vy < 0) vy = fingerY + gap
+                // 默认摆在手指**下方**：点链接的手指通常停在链接那一行，
+                // 往下展开才不会挡住刚点的那条内容。下面放不下（贴近底部、或者
+                // 胶囊很高）才翻到上方。
+                var vy = fingerY + gap
+                if (vy > maxY) vy = fingerY - height - gap
                 val placed = vx.coerceIn(0, maxX) to vy.coerceIn(0, maxY)
                 lastFollowPos = placed
                 return placed
