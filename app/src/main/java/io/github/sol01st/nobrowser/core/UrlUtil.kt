@@ -488,6 +488,26 @@ object UrlUtil {
         return findUri(url) ?: url
     }
 
+    /**
+     * 按 [rule] 拼深链；这条链接给不出模板需要的捕获组时返回 null。
+     *
+     * 与 [expandDispatch] 的差别只在「失败」怎么表达：那边用空串/原链接兜底，
+     * 调用方通常又把原 http 地址塞给目标应用，而目标应用并不认这个地址
+     * （小黑盒收到 `https://api.xiaoheihe.cn/v3/bbs/app/api/web/share` 这种只有
+     * 接口基地址、没有 link_id 的残片，会自己转浏览器或干脆什么都不做，
+     * 表现就是「点了没反应」）。这里显式返回 null，让调用方改走浏览器。
+     *
+     * 模板里根本没写 `{1}`..`{9}` 时不存在「缺参数」的问题，行为与
+     * [expandDispatch] 完全一致（只做地址清洗）。
+     */
+    fun expandOrNull(url: String, rule: DispatchRule, text: String = url): String? {
+        val tpl = if (rule.template.isNotBlank()) rule.template else rule.scheme
+        if (tpl.isBlank()) return expandDispatch(url, rule, text)
+        if (alreadyExpanded(url, tpl)) return url
+        if (!groupsAvailable(tpl, rule.extract, text, url)) return null
+        return fillTemplate(tpl, url, rule.extract, text).ifBlank { url }
+    }
+
     private val GROUP_RE = Regex("\\{[1-9]\\}")
 
     private fun findExtract(pattern: String, value: String): MatchResult? =

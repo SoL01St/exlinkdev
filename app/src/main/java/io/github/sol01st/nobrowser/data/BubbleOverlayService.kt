@@ -892,6 +892,18 @@ class BubbleOverlayService : Service() {
             openBrowser(openUrl, small)
             return
         }
+        // 规则要用捕获组拼深链，但这段文本给不出参数（微信常把分享链接截成
+        // `…/api/web/share` 这种只剩接口基地址的残片）：以前是把原始地址塞给目标
+        // 应用，应用判无效后自己转浏览器或干脆不响应，看起来就是「点了没反应」。
+        // 直接交浏览器，行为可预期。口令类（OPEN_COPY）不涉及模板，跳过。
+        if (rule != null && rule.action != DispatchRule.OPEN_COPY &&
+            UrlUtil.expandOrNull(openUrl, rule, text) == null
+        ) {
+            record("expand-fail", "browser")
+            dbg("expand-fail pkg=${rule.target} rule=${rule.name} -> browser")
+            openBrowser(openUrl, small)
+            return
+        }
         val intent = if (rule != null) {
             val intent = when (rule.action) {
                 DispatchRule.OPEN_SEND -> Intent(Intent.ACTION_SEND).apply {

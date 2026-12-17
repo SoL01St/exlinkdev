@@ -792,14 +792,38 @@ internal object HookEngine {
             return true
         }
 
-        val finalUrl = if (hit != null) UrlUtil.expandDispatch(openUrl, hit).ifBlank { openUrl } else openUrl
+        if (hit != null) {
+            // 与点击通道同理：这条链接给不出模板要的捕获组时，别再塞给目标应用，
+            // 交浏览器并把这个空白的网页容器关掉（它是宿主为这次链接刚开的）。
+            val expanded = UrlUtil.expandOrNull(openUrl, hit)
+            if (expanded == null) {
+                i("expand-fail(web) pkg=${activity.packageName} rule=${hit.name} -> browser url=$openUrl")
+                openExternal(activity, openUrl)
+                activity.window?.decorView?.postDelayed(
+                    { closeContainer(activity) },
+                    DISMISS_RESTORE_DELAY_MS,
+                )
+                return true
+            }
+            deliver(
+                activity = activity,
+                app = app,
+                origin = activity.intent ?: Intent(),
+                url = expanded,
+                browserUrl = openUrl,
+                destination = hit,
+                openInside = openInsideAction,
+            )
+            return true
+        }
+
         deliver(
             activity = activity,
             app = app,
             origin = activity.intent ?: Intent(),
-            url = finalUrl,
+            url = openUrl,
             browserUrl = openUrl,
-            destination = hit,
+            destination = null,
             openInside = {
                 restoreContainer(activity)
                 synchronized(containerLock) { passthroughUrls[activity] = normalized }
@@ -1185,12 +1209,21 @@ internal object HookEngine {
             return null
         }
 
-        val finalUrl = if (hit != null) {
-            UrlUtil.expandDispatch(openUrl, hit).ifBlank { openUrl }
-        } else {
-            openUrl
+        if (hit != null) {
+            // 模板要用捕获组拼深链，但这条链接给不出参数时 expandOrNull 返回 null：
+            // 微信常把分享链接截成 `…/api/web/share` 这种只剩接口基地址的残片。
+            // 以前把原始地址原样塞给目标应用，应用自己判无效后一声不响地退回去，
+            // 用户看到的就是「点了没反应」；改成交给浏览器，至少打开一个页面。
+            val expanded = UrlUtil.expandOrNull(openUrl, hit)
+            if (expanded == null) {
+                i("expand-fail pkg=$pkg rule=${hit.name} -> browser url=$openUrl")
+                openExternal(host, openUrl)
+                return null
+            }
+            deliver(host, app, intent, expanded, openUrl, hit)
+            return null
         }
-        deliver(host, app, intent, finalUrl, openUrl, hit)
+        deliver(host, app, intent, openUrl, openUrl, null)
         return null
     }
 
