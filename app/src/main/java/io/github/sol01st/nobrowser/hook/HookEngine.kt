@@ -2356,14 +2356,6 @@ internal object HookEngine {
     /** 胶囊出现/消失的淡入淡出时长。 */
     private const val CHOOSER_FADE_MS = 160L
 
-    /**
-     * 胶囊完全没人理会时停留多久自己消失。
-     *
-     * 超时的语义和点空白一样：放弃这次跳转（点没反应，需要用户再点一次）。
-     * 手指按住胶囊、以及短链展开后就地刷新都会重新计时。
-     */
-    private const val CHOOSER_AUTO_DISMISS_MS = 6000L
-
     /** 胶囊被取消（点外面/返回键）后多久检查容器是否还藏着，过了就放回来。 */
     private const val DISMISS_RESTORE_DELAY_MS = 350L
 
@@ -2579,9 +2571,6 @@ internal object HookEngine {
              */
             var allowChecked = false
 
-            /** 点亮/熄灭勾选后重置自动消失的倒计时（控件先于局部函数创建）。 */
-            var toggleArm: () -> Unit = {}
-
             // ── 经典：左右两半的横排胶囊 + 右侧圆点 ──────────────────────────
             val classicCard = DragCapsule(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -2606,11 +2595,7 @@ internal object HookEngine {
                 darkGlass = dark
                 accentColor = iconBlue
                 contentDescription = Str.t("记住此目标打开方式")
-                // 真正的倒计时函数在下面才声明（局部函数必须先定义后用），走中转变量
-                onToggle = {
-                    allowChecked = checked
-                    toggleArm()
-                }
+                onToggle = { allowChecked = checked }
             }
 
             // ── 网格：一排四格 + 底部一行勾选 ────────────────────────────────
@@ -2626,10 +2611,7 @@ internal object HookEngine {
                 accentColor = GRID_ACCENT_BLUE
                 darkMode = dark
                 contentDescription = Str.t("记住此目标打开方式")
-                onToggle = {
-                    allowChecked = checked
-                    toggleArm()
-                }
+                onToggle = { allowChecked = checked }
             }
 
             /** 实际挂到窗口上的那张卡：网格只有一张，经典是胶囊 + 圆两颗。 */
@@ -2649,7 +2631,16 @@ internal object HookEngine {
             bar.addView(
                 card,
                 LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    // 网格的宽度**必须给确定值**，不能靠 WRAP_CONTENT 推导：
+                    // 卡片底部那行勾选用的是 MATCH_PARENT + 文字 weight=1，父容器宽度
+                    // 未定时 weight 子 View 会吃掉可用宽度上限（整屏宽），于是卡片被撑满，
+                    // 而四格是固定宽度从左排起，右边就空出一大片。
+                    // 钉死 = 四格宽 + 两侧阴影留白，内容区刚好装满四格。
+                    if (useGrid) {
+                        dp(GRID_CELL_DP * GestureConfig.GRID_SLOTS) + dp(CHOOSER_SHADOW_DP) * 2
+                    } else {
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    },
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 ),
             )
@@ -2668,12 +2659,15 @@ internal object HookEngine {
                 allowCircle.visibility = View.GONE
             }
 
-            // ── 进出场动画 + 自动消失 ────────────────────────────────────────────
+            // ── 进出场动画 ──────────────────────────────────────────────────
             // Dialog 自身的 windowAnimations 在 dismiss() 时经常来不及播（窗口先被移除），
             // 所以进出场都自己用 alpha 动画，退出时等动画结束再真正 dismiss。
+            //
+            // 不再有「无人理会一会儿自己消失」：胶囊/网格一直留在屏幕上，直到用户点
+            // 某一格、点勾选、点空白处或者按返回。早前是 6 秒自动收走，理由是「别挡着
+            // 内容」，但那个行为会在用户正犹豫时把按钮抽走，比挡着更烦。
             var leaving = false
             var fadeOut: () -> Unit = {}
-            val autoDismiss = Runnable { fadeOut() }
 
             /** 背景遮罩跟着一起淡，否则胶囊是渐变的、变暗却是一下子的事。 */
             fun fadeDim(target: Float) {
@@ -2690,18 +2684,10 @@ internal object HookEngine {
                 }
             }
 
-            /** 重新开始 6 秒倒计时（按住、刷新结果都会调用它）。 */
-            fun armAutoDismiss() {
-                card.removeCallbacks(autoDismiss)
-                if (!leaving) card.postDelayed(autoDismiss, CHOOSER_AUTO_DISMISS_MS)
-            }
-            // 点一下勾选框也算「有人在用」，倒计时从头算
-            toggleArm = { armAutoDismiss() }
 
             fadeOut = {
                 if (!leaving) {
                     leaving = true
-                    card.removeCallbacks(autoDismiss)
                     card.animate().cancel()
                     bar.animate().cancel()
                     bar.animate()
@@ -2711,11 +2697,6 @@ internal object HookEngine {
                         .start()
                     fadeDim(0f)
                 }
-            }
-
-            // 手指一按下就停表，抬起/取消再从头数 6 秒：正犹豫、正拖着胶囊时不会被收走。
-            classicCard.onTouchHold = { down ->
-                if (down) card.removeCallbacks(autoDismiss) else armAutoDismiss()
             }
 
             /**
@@ -2971,16 +2952,6 @@ internal object HookEngine {
             }
 
             if (useGrid) {
-                // 每格固定宽度、卡片跟着内容走。
-                //
-                // 早前是「卡片 = 92% 屏宽，四格 weight=1 等分」：420dp 的屏上每格 96dp，
-                // 而图标只有 26dp，四颗图标之间隔着一大片空白，看着又宽又散。
-                // 微信那个菜单之所以不散，是因为格宽只有 67dp、图标占比大。
-                // 这里同样按每格固定宽度收窄，总宽约 300dp（屏宽的 71%）。
-                gridCard.layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                )
                 buildGridCells()
                 gridCard.addView(
                     gridCard.cellRow,
@@ -3005,7 +2976,7 @@ internal object HookEngine {
                     val checkRow = LinearLayout(activity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding(dp(14), dp(10), dp(14), dp(11))
+                        setPadding(dp(16), dp(10), dp(16), dp(11))
                         isClickable = true
                         setOnClickListener { gridCheck.performClick() }
                     }
@@ -3025,10 +2996,7 @@ internal object HookEngine {
                             ViewGroup.LayoutParams.WRAP_CONTENT,
                         ),
                     )
-                    gridCheck.onToggle = {
-                        allowChecked = gridCheck.checked
-                        toggleArm()
-                    }
+                    gridCheck.onToggle = { allowChecked = gridCheck.checked }
                 }
             }
 
@@ -3076,8 +3044,6 @@ internal object HookEngine {
                         }
                     }
                 }.onFailure { XLog.w("refresh capsule failed", it) }
-                // 短链刚展开完，用户还没来得及看清，倒计时从头算。
-                armAutoDismiss()
             }
 
             // 右半边的「这次就想用浏览器」出口：长按 250ms 后不动、直接松手。
@@ -3185,7 +3151,6 @@ internal object HookEngine {
             lastChooserShownAt = SystemClock.elapsedRealtime()
             bar.animate().alpha(1f).setDuration(CHOOSER_FADE_MS).start()
             fadeDim(0.10f)
-            armAutoDismiss()
             dialog.setOnDismissListener {
                 if (activeChooser === dialog) activeChooser = null
                 // 用户没点任何一半（点胶囊外面、按返回键、Dialog 被系统收走）＝ 放弃这次跳转。
