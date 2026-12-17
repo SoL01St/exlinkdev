@@ -995,6 +995,18 @@ object Str {
         put("· 中转页挖不出真链接 = 链接裹了一层中转地址，真实地址没挖出来\n", "· Relay page, no real link = the link was wrapped in a relay address and the real address could not be extracted\n")
         put("· 只能在客户端打开 = 服务通知、会员页这类页面交给浏览器会打不开\n", "· In-app only = service notices and membership pages cannot be opened in a browser\n")
         put("· 已解包中转链接 = 外层中转地址已经拆出里面的真实地址\n", "· Relay link unwrapped = the outer relay address has been resolved to the real one\n")
+
+        // ---- 点击跳转白名单 ----
+        put("始终允许", "Always allow")
+        put("点击跳转白名单", "Click-through allowlist")
+        put("记住的规则下次直接跳转，不再询问", "Remembered rules open directly next time")
+        put("已记住 %d 条规则", "%d rules remembered")
+        put("白名单为空，每条命中的链接都会弹胶囊", "List is empty — every matched link still asks")
+        put("已记住 %d 条规则，这些链接点开直接跳转", "%d rules remembered — matching links open directly")
+        put("弹胶囊时点亮右侧的圆点再点右半边，就会记住这条规则。", "Tap the dot beside the capsule, then the right half, to remember this rule.")
+        put("分应用记录，同一个应用里生效，别的应用照样会问。", " Remembered per app: it only applies inside that app, others still ask.")
+        put("规则已变更，这条不再生效", "Rule changed — no longer in effect")
+        put("%s · 直接打开 %s", "%s · opens %s directly")
     }
 
     /** 取当前语言下的文案；英文表没有就回退中文原文。 */

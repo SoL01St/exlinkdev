@@ -229,6 +229,8 @@ object FullBackup {
             // 下发的是「实际生效」的语言，不是用户选的那一档：
             // 宿主进程拿到 system 自己没法用，必须是具体的 zh / en。
             LangPrefs.loadEffective(context).key,
+            // 白名单跟「行为开关」一起走：它和「点击链接先询问」是配套的
+            RulesCodec.clickAllowlistOf(switchSource),
         )
         val editor = configSp.edit().putString(Constants.PREFS_KEY_RULES, json)
         if (RestoreGroup.UI in groups) {

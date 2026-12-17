@@ -333,6 +333,53 @@ data class CopyBlockEntry(val pkg: String, val label: String = "") {
 }
 
 /**
+ * 点击跳转白名单：命中的「应用 + 规则」下次直接跳转，不再弹胶囊。
+ *
+ * 分应用分规则——同一条直达规则在别的应用里照样弹胶囊。跨应用共享等于把
+ * 那些应用的「点击链接先询问」一起废掉，那些应用里的其它链接就没有兜底了。
+ *
+ * [ruleKey] 用 [RuleMerge.dispatchKey]（target + matchMode + 归一化 match）：
+ * 规则改名不影响；改了目标或匹配条件就自动失效，下次点击重新询问（条目留在
+ * 列表里标成「规则已变更」）。
+ */
+data class ClickAllowEntry(
+    /** 宿主应用包名：条目只在它里面生效。 */
+    val pkg: String,
+    /** 规则身份，见 [RuleMerge.dispatchKey]。 */
+    val ruleKey: String,
+    /** 保存那一刻的规则名快照：规则被删掉后列表里还能看出是哪一条。 */
+    val ruleName: String = "",
+    /** 目标应用包名：列表里显示它的图标与名字。 */
+    val target: String = "",
+    val at: Long = 0L,
+) {
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("pkg", pkg)
+        put("ruleKey", ruleKey)
+        if (ruleName.isNotBlank()) put("ruleName", ruleName)
+        put("target", target)
+        put("at", at)
+    }
+
+    companion object {
+        fun fromJson(raw: Any?): ClickAllowEntry? {
+            val o = raw as? JSONObject ?: return null
+            val pkg = o.optString("pkg", "").trim()
+            val key = o.optString("ruleKey", "").trim()
+            if (pkg.isBlank() || key.isBlank()) return null
+            return ClickAllowEntry(
+                pkg = pkg,
+                ruleKey = key,
+                ruleName = o.optString("ruleName", ""),
+                target = o.optString("target", ""),
+                at = o.optLong("at", 0L),
+            )
+        }
+    }
+}
+
+/**
  * 「使用小窗打开」的范围。
  *
  * 用户可选四种：保持全屏、仅点击接管、仅复制气泡、两者都开。
@@ -461,6 +508,13 @@ object RulesCodec {
     /** 界面语言：zh / en。宿主进程读这份来翻译胶囊、提示与日志文案。 */
     const val CONFIG_LANG = "lang"
 
+    /**
+     * 点击跳转白名单：这些「应用 + 规则」下次点击直接跳转，不再弹胶囊。
+     *
+     * 老配置没有这个字段，读出来就是空表，行为与加功能之前完全一致。
+     */
+    const val CONFIG_CLICK_ALLOW = "clickAllow"
+
     fun encode(
         apps: List<TargetApp>,
         logging: Boolean = true,
@@ -473,6 +527,13 @@ object RulesCodec {
         smallWindow: String = SmallWindowMode.OFF.value,
         gestures: GestureConfig = GestureConfig(),
         lang: String = "zh",
+        /**
+         * 点击跳转白名单。**故意不给默认值**：漏传会被编译器拦下来。
+         *
+         * 历史上给设置项加默认值导致过一次静默重置（改一处设置把别的设置清空），
+         * 白名单丢了等于用户刚记住的规则悄悄失效，比编译失败难查得多。
+         */
+        clickAllowlist: List<ClickAllowEntry>,
     ): String = JSONObject()
         .put("schemaVersion", SCHEMA_VERSION)
         .put("exportedAt", System.currentTimeMillis())
@@ -488,6 +549,7 @@ object RulesCodec {
         .put(CONFIG_SMALL_WINDOW, smallWindow)
         .put(CONFIG_GESTURES, gestures.toJson())
         .put(CONFIG_LANG, lang)
+        .put(CONFIG_CLICK_ALLOW, JSONArray().apply { clickAllowlist.forEach { put(it.toJson()) } })
         .toString()
 
     /** 界面语言，缺省 zh（老配置没有这个字段时按中文处理）。 */
@@ -528,8 +590,16 @@ object RulesCodec {
         }.getOrDefault(SmallWindowMode.OFF)
     }
 
-    /** 复制直达黑名单，缺省空表（= 所有应用都触发）。兼容只存包名的旧格式。 */
-    fun copyBlocklistOf(json: String?): List<CopyBlockEntry> {
+    /** 点击跳转白名单，缺省空表（= 每条命中的链接都要问）。 */
+    fun clickAllowlistOf(json: String?): List<ClickAllowEntry> {
+        if (json.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val array = JSONObject(json).optJSONArray(CONFIG_CLICK_ALLOW) ?: return emptyList()
+            (0 until array.length()).mapNotNull { index -> ClickAllowEntry.fromJson(array.opt(index)) }
+        }.getOrDefault(emptyList())
+    }
+
+    /** 复制直达黑名单，缺省空表（= 所有应用都触发）。兼容只存包名的旧格式。 */    fun copyBlocklistOf(json: String?): List<CopyBlockEntry> {
         if (json.isNullOrBlank()) return emptyList()
         return runCatching {
             val array = JSONObject(json).optJSONArray(CONFIG_COPY_BLOCKLIST) ?: return emptyList()

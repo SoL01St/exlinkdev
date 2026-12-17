@@ -1,6 +1,7 @@
 package io.github.sol01st.nobrowser.data
 
 import android.content.Context
+import io.github.sol01st.nobrowser.core.ClickAllowEntry
 import io.github.sol01st.nobrowser.core.Constants
 import io.github.sol01st.nobrowser.core.CopyBlockEntry
 import io.github.sol01st.nobrowser.core.DefaultRules
@@ -150,6 +151,7 @@ class RuleStore(context: Context) {
             RulesCodec.smallWindowModeOf(saved).value,
             RulesCodec.gesturesOf(saved),
             LangPrefs.loadEffective(app).key,
+            RulesCodec.clickAllowlistOf(saved),
         )
     }
 
@@ -178,6 +180,7 @@ class RuleStore(context: Context) {
                 RulesCodec.smallWindowModeOf(saved).value,
                 RulesCodec.gesturesOf(saved),
             LangPrefs.loadEffective(app).key,
+            RulesCodec.clickAllowlistOf(saved),
             ),
         ).commit()
     }
@@ -207,6 +210,7 @@ class RuleStore(context: Context) {
                 RulesCodec.smallWindowModeOf(saved).value,
                 config,
             LangPrefs.loadEffective(app).key,
+            RulesCodec.clickAllowlistOf(saved),
             ),
         ).commit()
     }
@@ -228,6 +232,7 @@ class RuleStore(context: Context) {
                 mode.value,
                 RulesCodec.gesturesOf(saved),
             LangPrefs.loadEffective(app).key,
+            RulesCodec.clickAllowlistOf(saved),
             ),
         ).commit()
     }
@@ -253,6 +258,61 @@ class RuleStore(context: Context) {
                 RulesCodec.smallWindowModeOf(saved).value,
                 RulesCodec.gesturesOf(saved),
             LangPrefs.loadEffective(app).key,
+            RulesCodec.clickAllowlistOf(saved),
+            ),
+        ).commit()
+    }
+
+    /** 点击跳转白名单：这些「应用 + 规则」下次点击直接跳，不再弹胶囊。 */
+    fun loadClickAllowlist(): MutableList<ClickAllowEntry> =
+        RulesCodec.clickAllowlistOf(sp.getString(Constants.PREFS_KEY_RULES, null)).toMutableList()
+
+    /**
+     * 记住一条规则：记的是「这个应用里的这条规则」。
+     *
+     * 同一个 (pkg, ruleKey) 只留一条，重复记住等于刷新规则名快照。
+     * 只改白名单，别的设置原样带回（见 configJson 的注释）。
+     */
+    fun addClickAllow(pkg: String, rule: DispatchRule): Boolean {
+        if (pkg.isBlank() || rule.target.isBlank()) return false
+        val key = RuleMerge.dispatchKey(rule)
+        val next = loadClickAllowlist().filterNot { it.pkg == pkg && it.ruleKey == key } +
+            ClickAllowEntry(
+                pkg = pkg,
+                ruleKey = key,
+                ruleName = rule.name.ifBlank { rule.target },
+                target = rule.target,
+                at = System.currentTimeMillis(),
+            )
+        saveClickAllowlist(next)
+        return true
+    }
+
+    fun removeClickAllow(pkg: String, ruleKey: String) {
+        saveClickAllowlist(loadClickAllowlist().filterNot { it.pkg == pkg && it.ruleKey == ruleKey })
+    }
+
+    fun saveClickAllowlist(entries: List<ClickAllowEntry>) {
+        val apps = load()
+        val saved = sp.getString(Constants.PREFS_KEY_RULES, null)
+        // 同一个 (pkg, ruleKey) 只留一条，顺序只求稳定
+        val clean = entries.distinctBy { it.pkg + "\u0000" + it.ruleKey }
+            .sortedWith(compareBy({ it.pkg }, { it.ruleName }))
+        sp.edit().putString(
+            Constants.PREFS_KEY_RULES,
+            RulesCodec.encode(
+                apps,
+                UiPrefs.logging(app),
+                loadDispatch(),
+                RulesCodec.fixBrowserOf(saved),
+                RulesCodec.browserPkgOf(saved),
+                RulesCodec.rulesEnabledOf(saved),
+                RulesCodec.rootBoostOf(saved),
+                RulesCodec.copyBlocklistOf(saved),
+                RulesCodec.smallWindowModeOf(saved).value,
+                RulesCodec.gesturesOf(saved),
+            LangPrefs.loadEffective(app).key,
+            clean,
             ),
         ).commit()
     }
@@ -284,6 +344,7 @@ class RuleStore(context: Context) {
                 RulesCodec.smallWindowModeOf(saved).value,
                 RulesCodec.gesturesOf(saved),
             LangPrefs.loadEffective(app).key,
+            RulesCodec.clickAllowlistOf(saved),
             ),
         ).commit()
     }

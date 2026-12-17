@@ -11,6 +11,7 @@ import io.github.sol01st.nobrowser.core.LangState
 import io.github.sol01st.nobrowser.core.DispatchRule
 import io.github.sol01st.nobrowser.core.UrlUtil
 import io.github.sol01st.nobrowser.data.notice.NoticePresenter
+import org.json.JSONObject
 
 /**
  * 模块与宿主进程之间的调用通道（authority 沿用 `io.github.sol01st.nobrowser.pos`）。
@@ -69,6 +70,29 @@ class ChooserPosProvider : ContentProvider() {
                     "autoStart=" + KeepAlive.autoStartEnabled(ctx) +
                         " ignoringBattery=" + KeepAlive.ignoringBatteryOptimizations(ctx),
                 )
+            }
+
+            // 点击跳转白名单：宿主勾了「始终允许」并点了右半边，把 (应用, 规则) 报上来。
+            // 宿主进程写不回远程配置（libxposed 只读），只能由模块这边落盘并下发。
+            // 只接受真正命中的规则：target 为空的会被 RuleStore.addClickAllow 拒掉。
+            METHOD_CLICK_ALLOW_ADD -> {
+                val ok = runCatching {
+                    val o = JSONObject(arg ?: extras?.getString(KEY_JSON) ?: return@runCatching false)
+                    val pkg = o.optString("pkg").trim()
+                    val ruleJson = o.optJSONObject("rule") ?: return@runCatching false
+                    RuleStore(ctx).addClickAllow(pkg, DispatchRule.fromJson(ruleJson))
+                }.getOrDefault(false)
+                Bundle().apply { putBoolean(KEY_OK, ok) }
+            }
+
+            // 手动移出白名单（列表页逐条删除 / 规则改过之后清理）
+            METHOD_CLICK_ALLOW_REMOVE -> {
+                val ok = runCatching {
+                    val o = JSONObject(arg ?: extras?.getString(KEY_JSON) ?: return@runCatching false)
+                    RuleStore(ctx).removeClickAllow(o.optString("pkg").trim(), o.optString("ruleKey").trim())
+                    true
+                }.getOrDefault(false)
+                Bundle().apply { putBoolean(KEY_OK, ok) }
             }
 
             // 复制直达气泡的拖动偏移：像素坐标，允许负值（相对默认位置）
@@ -302,6 +326,9 @@ class ChooserPosProvider : ContentProvider() {
         const val KEY_POS = "pos"
         const val KEY_OK = "ok"
         const val KEY_AT = "at"
+
+        const val METHOD_CLICK_ALLOW_ADD = "click_allow_add"
+        const val METHOD_CLICK_ALLOW_REMOVE = "click_allow_remove"
 
         const val METHOD_LOG_APPEND = "log_append"
         const val METHOD_LOG_CLEAR = "log_clear"

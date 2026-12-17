@@ -39,6 +39,7 @@ import android.widget.TextView
 import androidx.core.graphics.PathParser
 import io.github.sol01st.nobrowser.core.ActionIconPaths
 import io.github.sol01st.nobrowser.core.BrowserResolver
+import io.github.sol01st.nobrowser.core.ClickAllowEntry
 import io.github.sol01st.nobrowser.core.Constants
 import io.github.sol01st.nobrowser.core.DefaultRules
 import io.github.sol01st.nobrowser.core.DispatchRule
@@ -47,6 +48,7 @@ import io.github.sol01st.nobrowser.core.GestureAction
 import io.github.sol01st.nobrowser.core.GestureConfig
 import io.github.sol01st.nobrowser.core.LinkRule
 import io.github.sol01st.nobrowser.core.RedirectCache
+import io.github.sol01st.nobrowser.core.RuleMerge
 import io.github.sol01st.nobrowser.core.RulesCodec
 import io.github.sol01st.nobrowser.core.SmallWindow
 import io.github.sol01st.nobrowser.core.SmallWindowMode
@@ -164,6 +166,15 @@ internal object HookEngine {
     @Volatile
     private var gestures: GestureConfig = GestureConfig()
 
+    /**
+     * 点击跳转白名单（分应用分规则）。
+     *
+     * 命中的 (宿主包名, 规则身份) 直接跳转、不再弹胶囊。跨应用不共享：
+     * 同一条规则在别的应用里照样问，否则等于把那些应用的「每次询问」一起废掉。
+     */
+    @Volatile
+    private var clickAllowlist: List<ClickAllowEntry> = emptyList()
+
     /** 最近一次按下/抬起的屏幕坐标与时间；跟随位置用，[TOUCH_FRESH_MS] 内有效。 */
     private var touchX = 0
     private var touchY = 0
@@ -208,6 +219,7 @@ internal object HookEngine {
         rulesEnabled = RulesCodec.rulesEnabledOf(raw)
         smallWindowMode = RulesCodec.smallWindowModeOf(raw)
         gestures = RulesCodec.gesturesOf(raw)
+        clickAllowlist = RulesCodec.clickAllowlistOf(raw)
         applyLang(raw)
         configSignature = signatureOf(raw)
         i("attached to $packageName, rules=${app.rules.size}, ask=${app.askEachTime}, dispatch=${dispatchRules.size}")
@@ -234,6 +246,7 @@ internal object HookEngine {
         rulesEnabled = RulesCodec.rulesEnabledOf(raw)
         smallWindowMode = RulesCodec.smallWindowModeOf(raw)
         gestures = RulesCodec.gesturesOf(raw)
+        clickAllowlist = RulesCodec.clickAllowlistOf(raw)
         applyLang(raw)
         i("config reloaded for $packageName, ask=${currentApp?.askEachTime}, dispatch=${dispatchRules.size}")
     }
@@ -1238,9 +1251,51 @@ internal object HookEngine {
                 runCatching { back() }
             }
         }
+        // 点击跳转白名单：这条规则在这个宿主里已经被「记住」过，直接跳、不弹胶囊。
+        // key 带宿主包名，别的应用里点同样的链接照样问（跨应用共享等于废掉它们的询问）。
+        val allowedRule = destination?.takeIf { isClickAllowed(activity.packageName, it) }
+        if (allowedRule != null) {
+            if (allowedRule.resolve302) {
+                // 短链：不展开就不知道真实目标，拿短链地址启动只会停在跳转页。
+                // 展开后再判一次（redistribute 可能换成另一条规则），仍然命中白名单才直跳。
+                expandInBackground(activity, url, allowedRule, null) { rule, resolved, expanded ->
+                    if (isClickAllowed(activity.packageName, rule)) {
+                        i("click-allow short pkg=${activity.packageName} rule=${rule.name}")
+                        ruleJump(activity, resolved, expanded, rule)
+                    } else {
+                        i("click-allow short miss after expand pkg=${activity.packageName} rule=${rule.name}")
+                        deliver(activity, app, origin, resolved, expanded, rule, openInside)
+                    }
+                }
+                return null
+            }
+            i("click-allow hit pkg=${activity.packageName} rule=${allowedRule.name}")
+            // 客户端专用页（微信网页授权、QQ 钱包这类）就算被记住也不能丢给浏览器：
+            // 先按原出口走，探到浏览器打不开再把用户拉回应用内（与关闭询问时的处理一致）。
+            if (EmbedPage.isProbeHost(activity.packageName)) {
+                val back: () -> Unit = openInside ?: {
+                    runCatching {
+                        activity.startActivity(Intent(origin).putExtra(Constants.EXTRA_GUARD, true))
+                    }.onFailure { XLog.w("reopen client-only failed", it) }
+                }
+                EmbedPage.probeAsync(activity.packageName, url) {
+                    i("client-only auto release (click-allow) pkg=${activity.packageName} url=$url")
+                    runCatching { back() }
+                }
+            }
+            ruleJump(activity, url, browserUrl, allowedRule)
+            return null
+        }
         return when {
             app.askEachTime -> {
-                val handle = showChooser(activity, origin, url, browserUrl, destination, openInside)
+                val handle = showChooser(
+                    activity, origin, url, browserUrl, destination, openInside,
+                    remember = if (destination != null) {
+                        { rule -> rememberClickAllow(activity, rule) }
+                    } else {
+                        null
+                    },
+                )
                 // 客户端专用页（微信网页授权、QQ 钱包这类）：先弹胶囊，不阻塞点击；
                 // 后台探到「浏览器打不开」就把胶囊关掉、原样放行，用户看到的是胶囊闪一下。
                 EmbedPage.probeAsync(activity.packageName, url) {
@@ -1271,6 +1326,48 @@ internal object HookEngine {
                 null
             }
         }
+    }
+
+    /**
+     * 这条规则在这个宿主里是否已被「记住」（点击跳转白名单）。
+     *
+     * 规则身份用 [RuleMerge.dispatchKey]（target + matchMode + 归一化 match）：
+     * 规则改名不影响，改了目标或匹配条件就自动失效、下次照常询问。
+     */
+    private fun isClickAllowed(pkg: String, rule: DispatchRule): Boolean {
+        if (clickAllowlist.isEmpty() || pkg.isBlank()) return false
+        val key = RuleMerge.dispatchKey(rule)
+        return clickAllowlist.any { it.pkg == pkg && it.ruleKey == key }
+    }
+
+    /**
+     * 勾了「始终允许」之后点胶囊右半边：把这条规则写进白名单。
+     *
+     * hook 跑在宿主进程，写不回模块配置（libxposed 在目标进程里只读），
+     * 所以交给模块的 provider 去落盘并下发；失败只记日志，不影响本次跳转。
+     */
+    private fun rememberClickAllow(activity: Activity, rule: DispatchRule) {
+        val pkg = activity.packageName
+        runCatching {
+            val payload = org.json.JSONObject().apply {
+                put("pkg", pkg)
+                put("rule", rule.toJson())
+            }
+            Thread {
+                val ok = runCatching {
+                    val uri = Uri.parse("content://${Constants.CHOOSER_POS_AUTHORITY}/click_allow_add")
+                    activity.contentResolver
+                        .call(uri, "click_allow_add", payload.toString(), null)
+                        ?.getBoolean("ok") == true
+                }.getOrDefault(false)
+                i("click-allow remember pkg=$pkg rule=${rule.name} ok=$ok")
+            }.start()
+        }.onFailure { XLog.w("remember click-allow failed", it) }
+    }
+
+    /** 规则直跳。被白名单直接放行和胶囊点右半边走的是同一条出口。 */
+    private fun ruleJump(activity: Activity, url: String, browserUrl: String, rule: DispatchRule) {
+        openByRule(activity, url, browserUrl, rule)
     }
 
     /**
@@ -2262,6 +2359,11 @@ internal object HookEngine {
         destination: DispatchRule? = null,
         /** WebView 通道专用：左半边「应用内打开」= 放行这次加载，而不是重开那个空 Intent。 */
         openInside: (() -> Unit)? = null,
+        /**
+         * 勾了「始终允许」之后点右半边（直达规则目标）时回调，把这个应用里的这条规则
+         * 写进点击跳转白名单。null = 这次点击没有命中规则，没有可记的东西，圆点不显示。
+         */
+        remember: ((DispatchRule) -> Unit)? = null,
     ): ((DispatchRule?, String) -> Unit)? {
         if (activity.isFinishing || activity.isDestroyed) {
             // 宿主页面已经没了：胶囊弹不出来，至少把链接交给浏览器，别吞掉
@@ -2399,6 +2501,58 @@ internal object HookEngine {
                 darkGlass = dark
             }
 
+            /** 点亮/熄灭「始终允许」后重置自动消失的倒计时（[allowCircle] 先于局部函数创建）。 */
+            var toggleArm: () -> Unit = {}
+
+            /**
+             * 胶囊右侧的圆形勾选框。
+             *
+             * 勾上再点右半边（直达规则目标）＝ 这一跳照常执行，同时记住「这个应用里的
+             * 这条规则」；下次再点命中它的链接就直接跳、不再弹胶囊。不勾则只本次跳转。
+             * 没命中规则（右半边其实是「浏览器打开」）时没有可记的东西，整个圆不显示。
+             */
+            val allowCircle = CapsuleToggle(activity).apply {
+                fillColor = capsuleFill
+                strokeColor = capsuleStroke
+                shadowColorValue = shadowColor
+                darkGlass = dark
+                accentColor = iconBlue
+                contentDescription = Str.t("始终允许")
+                // 真正的倒计时函数在下面才声明（局部函数必须先定义后用），走中转变量
+                onToggle = { toggleArm() }
+            }
+
+            /**
+             * 外层只负责把胶囊和圆排成一行：两者都是独立的 CapsuleCard，各自有阴影留白
+             * 与自己的毛玻璃底，所以不能并进同一颗胶囊里（那样会变成连体，圆角和采样都乱）。
+             */
+            val bar = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                clipChildren = false
+                clipToPadding = false
+            }
+            bar.addView(
+                card,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            if (remember != null) {
+                // 圆的直径跟胶囊内高（图标 28 + 上下 7×2 = 42dp）一致，视觉上正好一颗圆
+                val side = dp(42 + CHOOSER_SHADOW_DP * 2)
+                bar.addView(
+                    allowCircle,
+                    LinearLayout.LayoutParams(side, side).apply {
+                        // 两个 CapsuleCard 各带 CHOOSER_SHADOW_DP 的阴影留白，负边距把留白叠起来
+                        marginStart = -dp(CHOOSER_SHADOW_DP)
+                    },
+                )
+            } else {
+                allowCircle.visibility = View.GONE
+            }
+
             // ── 进出场动画 + 自动消失 ────────────────────────────────────────────
             // Dialog 自身的 windowAnimations 在 dismiss() 时经常来不及播（窗口先被移除），
             // 所以进出场都自己用 alpha 动画，退出时等动画结束再真正 dismiss。
@@ -2426,13 +2580,16 @@ internal object HookEngine {
                 card.removeCallbacks(autoDismiss)
                 if (!leaving) card.postDelayed(autoDismiss, CHOOSER_AUTO_DISMISS_MS)
             }
+            // 点一下勾选框也算「有人在用」，倒计时从头算
+            toggleArm = { armAutoDismiss() }
 
             fadeOut = {
                 if (!leaving) {
                     leaving = true
                     card.removeCallbacks(autoDismiss)
                     card.animate().cancel()
-                    card.animate()
+                    bar.animate().cancel()
+                    bar.animate()
                         .alpha(0f)
                         .setDuration(CHOOSER_FADE_MS)
                         .withEndAction { runCatching { dialog.dismiss() } }
@@ -2540,8 +2697,8 @@ internal object HookEngine {
                 return android.graphics.Rect(
                     attrs.x + sh,
                     attrs.y + sh,
-                    attrs.x + sh + (card.width - sh * 2),
-                    attrs.y + sh + (card.height - sh * 2),
+                    attrs.x + sh + (bar.width - sh * 2),
+                    attrs.y + sh + (bar.height - sh * 2),
                 )
             }
 
@@ -2577,6 +2734,9 @@ internal object HookEngine {
                         }
                         // 命中规则跳目标 App，没命中退成系统默认浏览器（老行为）
                         val current = resolvedDest
+                        // 勾了「始终允许」才写白名单：记的是这一跳实际用的规则，
+                        // 短链刷新后 resolvedDest 已经换成真实那条，不会错记成短链规则。
+                        if (current != null && allowCircle.checked) remember?.invoke(current)
                         if (current != null) openByRule(activity, resolvedUrl, browserUrl, current)
                         else openExternal(activity, browserUrl)
                     }
@@ -2680,7 +2840,7 @@ internal object HookEngine {
                 }
             }
 
-            dialog.setContentView(card)
+            dialog.setContentView(bar)
             dialog.setCanceledOnTouchOutside(true)
 
             val win = dialog.window ?: return@runCatching null
@@ -2701,19 +2861,19 @@ internal object HookEngine {
             val availH = (bounds.height() - (bars?.top ?: 0) - (bars?.bottom ?: 0)).coerceAtLeast(1)
 
             // 先离线测量、把位置算好再 show，否则会从屏幕正中闪一下再跳过来
-            card.measure(
+            bar.measure(
                 View.MeasureSpec.makeMeasureSpec(screenW, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             )
             win.setLayout(
-                card.measuredWidth.coerceAtLeast(1),
-                card.measuredHeight.coerceAtLeast(1),
+                bar.measuredWidth.coerceAtLeast(1),
+                bar.measuredHeight.coerceAtLeast(1),
             )
 
             val shadowPad = dp(CHOOSER_SHADOW_DP)
             val overscroll = dp(CHOOSER_OVERSCROLL_DP)
-            var maxX = (screenW - (card.measuredWidth - shadowPad * 2)).coerceAtLeast(0)
-            var maxY = (availH - (card.measuredHeight - shadowPad * 2)).coerceAtLeast(0)
+            var maxX = (screenW - (bar.measuredWidth - shadowPad * 2)).coerceAtLeast(0)
+            var maxY = (availH - (bar.measuredHeight - shadowPad * 2)).coerceAtLeast(0)
 
             // 对外一律用胶囊本身的视觉位置，窗口坐标 = 视觉坐标 - shadowPad
             fun applyPos(x: Int, y: Int) {
@@ -2761,15 +2921,15 @@ internal object HookEngine {
             }
 
             placeCapsule(
-                card.measuredWidth - shadowPad * 2,
-                card.measuredHeight - shadowPad * 2,
+                bar.measuredWidth - shadowPad * 2,
+                bar.measuredHeight - shadowPad * 2,
             )
 
-            card.alpha = 0f
+            bar.alpha = 0f
             dialog.show()
             activeChooser = dialog
             lastChooserShownAt = SystemClock.elapsedRealtime()
-            card.animate().alpha(1f).setDuration(CHOOSER_FADE_MS).start()
+            bar.animate().alpha(1f).setDuration(CHOOSER_FADE_MS).start()
             fadeDim(0.10f)
             armAutoDismiss()
             dialog.setOnDismissListener {
@@ -2793,12 +2953,13 @@ internal object HookEngine {
             }
 
             // 真正上屏后按实际尺寸再校正一次边界
-            card.post {
-                maxX = (screenW - (card.width - shadowPad * 2)).coerceAtLeast(0)
-                maxY = (availH - (card.height - shadowPad * 2)).coerceAtLeast(0)
-                placeCapsule(card.width - shadowPad * 2, card.height - shadowPad * 2)
-                // 上屏且位置确定后，初始化玻璃并录制宿主背景
+            bar.post {
+                maxX = (screenW - (bar.width - shadowPad * 2)).coerceAtLeast(0)
+                maxY = (availH - (bar.height - shadowPad * 2)).coerceAtLeast(0)
+                placeCapsule(bar.width - shadowPad * 2, bar.height - shadowPad * 2)
+                // 上屏且位置确定后，初始化玻璃并录制宿主背景（两颗各自采样，互不影响）
                 setupGlass(card, activity)
+                if (remember != null) setupGlass(allowCircle, activity)
             }
 
             refreshCapsule
@@ -2867,8 +3028,9 @@ internal object HookEngine {
         /** 玻璃之上的 tint：决定「透」的程度。 */
         private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-        private val cardPath = Path()
-        private val cardRect = RectF()
+        /** 胶囊（或圆）的绘制路径：子类的勾选框要复用同一份圆角路径。 */
+        protected val cardPath = Path()
+        protected val cardRect = RectF()
 
         /** 玻璃背景：宿主内容录制在 RenderNode 里，onDraw 时先画它再画 tint 与描边。 */
         private var backdropNode: RenderNode? = null
@@ -3019,6 +3181,76 @@ internal object HookEngine {
                 glassReady = false
                 XLog.w("glass capture failed", t)
             }
+        }
+    }
+
+    /**
+     * 胶囊右侧的圆形勾选框（「始终允许」）。
+     *
+     * 勾上再点右半边（直达规则目标）＝ 跳转同时记住这条规则，下次直接跳不再弹胶囊；
+     * 不勾则只本次跳转，什么都不写。点空白或超时什么都不记。
+     *
+     * 外观：跟胶囊同一套毛玻璃底（[CapsuleCard]），未勾是灰勾，勾上铺强调色 + 白勾。
+     * 直径由布局给定（与胶囊内高一致），圆角取高度一半，所以永远是一颗正圆。
+     */
+    private class CapsuleToggle(context: Context) : CapsuleCard(context) {
+
+        var checked: Boolean = false
+            set(value) {
+                if (field == value) return
+                field = value
+                invalidate()
+            }
+
+        /** 勾上之后的底色（跟胶囊里的彩色图标同色）。 */
+        var accentColor: Int = 0xFF007AFF.toInt()
+
+        /** 切换后回调：用来重置自动消失的倒计时。 */
+        var onToggle: (() -> Unit)? = null
+
+        private val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val checkPath = Path()
+
+        init {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                checked = !checked
+                performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                onToggle?.invoke()
+            }
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            // 勾的折线按内容区（去掉阴影留白）换算：居中，边长取 40%
+            val side = cardRect.width().coerceAtMost(cardRect.height())
+            val cx = cardRect.centerX()
+            val cy = cardRect.centerY()
+            val r = side * 0.20f
+            checkPath.reset()
+            checkPath.moveTo(cx - r, cy + r * 0.15f)
+            checkPath.lineTo(cx - r * 0.2f, cy + r * 0.85f)
+            checkPath.lineTo(cx + r * 1.05f, cy - r * 0.75f)
+            checkPaint.strokeWidth = (side * 0.075f).coerceAtLeast(density * 1.6f)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (checked) {
+                // 勾上：铺一层强调色（盖住玻璃，玻璃只在未勾时透出来），再画白勾
+                accentPaint.color = accentColor
+                canvas.drawPath(cardPath, accentPaint)
+                checkPaint.color = 0xFFFFFFFF.toInt()
+            } else {
+                checkPaint.color = if (darkGlass) 0x8CFFFFFF.toInt() else 0x8C000000.toInt()
+            }
+            canvas.drawPath(checkPath, checkPaint)
         }
     }
 

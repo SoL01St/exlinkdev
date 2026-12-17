@@ -104,6 +104,7 @@ private fun Route.saveKey(): String = when (this) {
     Route.CopyBlocklist -> "copyBlocklist"
     Route.CopyBlockPicker -> "copyBlockPicker"
     Route.Gesture -> "gesture"
+    Route.ClickAllow -> "clickAllow"
     Route.BackgroundRun -> "backgroundRun"
     is Route.Edit -> "edit:" + pkg
 }
@@ -150,6 +151,9 @@ sealed interface Route {
 
     /** 胶囊手势：四个手势各自的动作。 */
     data object Gesture : Route
+
+    /** 点击跳转白名单：这些「应用 + 规则」下次点击直接跳、不再弹胶囊。 */
+    data object ClickAllow : Route
 
     /** 后台运行建议：电池优化与自启动设置。 */
     data object BackgroundRun : Route
@@ -679,6 +683,7 @@ fun AppRoot() {
                                 onOpenNotice = { route = Route.Notice },
                                 onOpenCopyBlocklist = { route = Route.CopyBlocklist },
                                 onOpenGesture = { route = Route.Gesture },
+                                onOpenClickAllow = { route = Route.ClickAllow },
                                 onOpenBackgroundRun = { route = Route.BackgroundRun },
                             )
                         }
@@ -720,6 +725,11 @@ fun AppRoot() {
                     is Route.Notice -> NoticeScreen(onBack = { route = Route.Root })
 
                     is Route.Gesture -> GestureScreen(onBack = { route = Route.Root })
+
+                    is Route.ClickAllow -> ClickAllowScreen(
+                        store = store,
+                        onBack = { route = Route.Root },
+                    )
 
                     is Route.BackgroundRun -> BackgroundRunScreen(onBack = { route = Route.Root })
 

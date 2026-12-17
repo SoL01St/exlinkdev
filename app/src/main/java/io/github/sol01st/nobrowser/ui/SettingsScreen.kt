@@ -71,6 +71,7 @@ fun SettingsScreen(
     onOpenNotice: () -> Unit,
     onOpenCopyBlocklist: () -> Unit,
     onOpenGesture: () -> Unit,
+    onOpenClickAllow: () -> Unit,
     onOpenBackgroundRun: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -84,6 +85,7 @@ fun SettingsScreen(
     val backupCount = store.backups().size
     // 从黑名单页返回时摘要要立刻跟着变，这里不做 remember（读一次 prefs 很便宜）
     val copyBlocklistCount = store.loadCopyBlocklist().size
+    val clickAllowCount = remember { store.loadClickAllowlist().size }
     val coroutineScope = rememberCoroutineScope()
     var smallWindowMode by remember { mutableStateOf(store.loadSmallWindowMode()) }
 
@@ -249,6 +251,17 @@ fun SettingsScreen(
                         summary = Str.t("仅对开启「每次询问」的应用生效"),
                         endActions = { NxbArrow() },
                         onClick = onOpenGesture,
+                    )
+                    GroupDivider()
+                    BasicComponent(
+                        title = Str.t("点击跳转白名单"),
+                        summary = if (clickAllowCount == 0) {
+                            Str.t("记住的规则下次直接跳转，不再询问")
+                        } else {
+                            Str.t("已记住 %d 条规则", clickAllowCount)
+                        },
+                        endActions = { NxbArrow() },
+                        onClick = onOpenClickAllow,
                     )
                 }
             }
