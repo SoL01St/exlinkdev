@@ -44,7 +44,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 胶囊手势（设置 › 点击接管 › 胶囊手势）。
  *
- * 四个手势各有八个动作可选，页面底部逐条说明每个动作做什么、以及怎么拖动胶囊。
+ * 四个手势各有八个动作可选，页面底部逐条说明每个动作做什么。
+ *
+ * 胶囊位置固定跟随点击，不提供切换：固定位置要靠各应用的窗口位置才能摆对，
+ * 应用一多就各自为政，反而不如跟着手指稳定。
  *
  * 「指定浏览器打开」需要额外记住一个包名：每次选中它都会弹一次浏览器列表（当前那个置顶），
  * 这一行会显示成「指定浏览器打开 · Chrome」；那个浏览器卸载了会退回「其他浏览器打开」。
@@ -55,9 +58,6 @@ fun GestureScreen(onBack: () -> Unit) {
     val store = remember { RuleStore(context) }
     val scope = rememberCoroutineScope()
     var config by remember { mutableStateOf(store.loadGestures()) }
-    /** 胶囊位置：跟随点击，或者固定住自己拖。 */
-    var chooserFollow by remember { mutableStateOf(store.loadChooserFollow()) }
-    val chooserPlaceItems = listOf(Str.t("跟随点击"), Str.t("固定可拖动"))
     /** 正在为「指定浏览器打开」挑浏览器 */
     var pickingFixed by remember { mutableStateOf(false) }
     /** 这一轮挑浏览器是给哪个手势选的；取消时用它把动作回退成「其他浏览器打开」。 */
@@ -81,17 +81,6 @@ fun GestureScreen(onBack: () -> Unit) {
     fun commit(next: GestureConfig) {
         config = next
         store.saveGestures(next)
-        scope.launch {
-            val json = store.exportJson(store.load())
-            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
-            if (!ok) HintState.show(Str.t("未下发：LSPosed 未连接，本机无 root"))
-        }
-    }
-
-    /** 胶囊位置：落盘 + 下发。hook 读的是远程配置，只写 prefs 不会生效。 */
-    fun commitChooserFollow(follow: Boolean) {
-        chooserFollow = follow
-        store.saveChooserFollow(follow)
         scope.launch {
             val json = store.exportJson(store.load())
             val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
@@ -136,18 +125,6 @@ fun GestureScreen(onBack: () -> Unit) {
             ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            item {
-                GroupCard {
-                    GlassDropdownPreference(
-                        title = Str.t("胶囊位置"),
-                        items = chooserPlaceItems,
-                        selectedIndex = if (chooserFollow) 0 else 1,
-                        backdrop = LocalGlassBackdrop.current,
-                        onSelectedIndexChange = { index -> commitChooserFollow(index == 0) },
-                    )
-                }
-            }
-
             item { SmallTitle(Str.t("左侧")) }
             item {
                 GroupCard {
@@ -289,7 +266,7 @@ private fun GestureDropdown(
 }
 
 /**
- * 页面底部的动作说明：一行一条，八个动作按下拉里的顺序排，最后补一条拖动胶囊。
+ * 页面底部的动作说明：一行一条，八个动作按下拉里的顺序排。
  * 只讲「选这个会怎样」，不描述任何默认手势。
  */
 private fun gestureHints(): List<String> = listOf(
@@ -300,5 +277,5 @@ private fun gestureHints(): List<String> = listOf(
     Str.t("直达规则目标：按规则跳目标应用，没命中用默认浏览器。"),
     Str.t("复制链接：把链接复制到剪贴板。"),
     Str.t("分享链接：调用系统分享面板。"),
-    Str.t("拖动胶囊：按住中间的分隔线，可以移动位置。"),
+    Str.t("胶囊总是跟在你点击的位置弹出，上方放不下就翻到下方。"),
 )

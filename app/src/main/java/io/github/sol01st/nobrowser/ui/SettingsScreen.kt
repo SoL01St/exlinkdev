@@ -174,7 +174,7 @@ fun SettingsScreen(
                             LangState.set(context, choice)
                             // 宿主进程读的是远程配置里的 lang：只存偏好它看不到，
                             // 胶囊/通知/日志的文案就还停在旧语言。
-                            store.saveChooserFollow(store.loadChooserFollow())
+                            store.syncConfig()
                             coroutineScope.launch {
                                 val json = store.exportJson(store.load())
                                 withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }

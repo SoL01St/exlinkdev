@@ -149,7 +149,6 @@ class RuleStore(context: Context) {
             RulesCodec.copyBlocklistOf(saved),
             RulesCodec.smallWindowModeOf(saved).value,
             RulesCodec.gesturesOf(saved),
-                RulesCodec.chooserFollowOf(saved),
             LangPrefs.loadEffective(app).key,
         )
     }
@@ -178,7 +177,6 @@ class RuleStore(context: Context) {
                 RulesCodec.copyBlocklistOf(saved),
                 RulesCodec.smallWindowModeOf(saved).value,
                 RulesCodec.gesturesOf(saved),
-                RulesCodec.chooserFollowOf(saved),
             LangPrefs.loadEffective(app).key,
             ),
         ).commit()
@@ -208,34 +206,7 @@ class RuleStore(context: Context) {
                 RulesCodec.copyBlocklistOf(saved),
                 RulesCodec.smallWindowModeOf(saved).value,
                 config,
-                RulesCodec.chooserFollowOf(saved),
             LangPrefs.loadEffective(app).key,
-            ),
-        ).commit()
-    }
-
-    /** 胶囊是否跟随点击位置，缺省 true（老配置没有这个字段时按跟随处理）。 */
-    fun loadChooserFollow(): Boolean =
-        RulesCodec.chooserFollowOf(sp.getString(Constants.PREFS_KEY_RULES, null))
-
-    fun saveChooserFollow(follow: Boolean) {
-        val apps = load()
-        val saved = sp.getString(Constants.PREFS_KEY_RULES, null)
-        sp.edit().putString(
-            Constants.PREFS_KEY_RULES,
-            RulesCodec.encode(
-                apps,
-                UiPrefs.logging(app),
-                loadDispatch(),
-                RulesCodec.fixBrowserOf(saved),
-                RulesCodec.browserPkgOf(saved),
-                RulesCodec.rulesEnabledOf(saved),
-                RulesCodec.rootBoostOf(saved),
-                RulesCodec.copyBlocklistOf(saved),
-                RulesCodec.smallWindowModeOf(saved).value,
-                RulesCodec.gesturesOf(saved),
-                follow,
-                LangPrefs.loadEffective(app).key,
             ),
         ).commit()
     }
@@ -256,7 +227,6 @@ class RuleStore(context: Context) {
                 RulesCodec.copyBlocklistOf(saved),
                 mode.value,
                 RulesCodec.gesturesOf(saved),
-                RulesCodec.chooserFollowOf(saved),
             LangPrefs.loadEffective(app).key,
             ),
         ).commit()
@@ -282,7 +252,6 @@ class RuleStore(context: Context) {
                 RulesCodec.copyBlocklistOf(saved),
                 RulesCodec.smallWindowModeOf(saved).value,
                 RulesCodec.gesturesOf(saved),
-                RulesCodec.chooserFollowOf(saved),
             LangPrefs.loadEffective(app).key,
             ),
         ).commit()
@@ -314,7 +283,6 @@ class RuleStore(context: Context) {
                 entries.distinctBy { it.pkg }.sortedBy { it.pkg },
                 RulesCodec.smallWindowModeOf(saved).value,
                 RulesCodec.gesturesOf(saved),
-                RulesCodec.chooserFollowOf(saved),
             LangPrefs.loadEffective(app).key,
             ),
         ).commit()
@@ -416,6 +384,16 @@ class RuleStore(context: Context) {
     }
 
     fun exportJson(list: List<TargetApp>): String = configJson(list, loadDispatch())
+
+    /**
+     * 用当前所有设置重拼一份配置并写回 prefs。
+     *
+     * 给「改了不在配置里、但会写进配置的项」之后调用，典型是界面语言（存在 nxb_lang）：
+     * 只存那份偏好不会进到 [Constants.PREFS_KEY_RULES]，磁盘上的配置就还停在旧语言。
+     */
+    fun syncConfig() {
+        sp.edit().putString(Constants.PREFS_KEY_RULES, configJson(load(), loadDispatch())).commit()
+    }
 
     /** 只导出勾选的子集：接管应用与直达规则各带一部分，结构仍是备份恢复认的那份。 */
     fun exportJson(apps: List<TargetApp>, dispatch: List<DispatchRule>): String =

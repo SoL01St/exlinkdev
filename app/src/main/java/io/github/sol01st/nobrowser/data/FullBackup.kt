@@ -225,7 +225,6 @@ object FullBackup {
             RulesCodec.copyBlocklistOf(switchSource),
             RulesCodec.smallWindowModeOf(switchSource).value,
             RulesCodec.gesturesOf(switchSource),
-            RulesCodec.chooserFollowOf(switchSource),
             // 语言不跟着备份走：界面语言存在 nxb_lang（不在备份范围内），
             // 跟着备份恢复会让界面语言和下发给宿主的语言对不上。
             // 下发的是「实际生效」的语言，不是用户选的那一档：

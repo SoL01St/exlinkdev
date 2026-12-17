@@ -285,7 +285,6 @@ object Str {
         put("分享链接：调用系统分享面板。", "Share link: open the system share sheet.")
         put("复制链接：把链接复制到剪贴板。", "Copy link: copy the URL to the clipboard.")
         put("应用内打开：用原应用自己的浏览器打开，等于这次没被接管。", "Open in app: use the source app browser; this link is not intercepted.")
-        put("拖动胶囊：按住中间的分隔线，可以移动位置。", "Move capsule: hold the center divider and drag.")
         put("指定浏览器打开：固定用选好的那个浏览器。", "Open with assigned browser: always use the selected browser.")
         put("直达规则目标：按规则跳目标应用，没命中用默认浏览器。", "Open routing target: follow the matching rule; otherwise use the default browser.")
         put("系统默认浏览器：交给系统默认浏览器。", "System default browser: use the system default.")
@@ -543,10 +542,13 @@ object Str {
         put("恢复默认手势", "Reset gestures")
         put("四个手势回到初始状态，指定的浏览器一起清掉", "Reset all four gestures and clear assigned browsers")
         put("已恢复默认手势", "Gestures reset")
+        put("分隔", "Divider")
+        put(
+            "胶囊总是跟在你点击的位置弹出，上方放不下就翻到下方。",
+            "The capsule always pops up where you tapped; it flips below if there is no room above.",
+        )
         put("指定浏览器", "Choose a browser")
         put("没有找到可用的浏览器", "No available browsers found")
-        put("跟随点击", "Follow tap")
-        put("固定可拖动", "Fixed and draggable")
         put("复制链接", "Copy link")
         put("分享链接", "Share link")
         put("应用内打开", "Open in app")
@@ -554,7 +556,6 @@ object Str {
         put("其他浏览器打开", "Open with another browser")
         put("指定浏览器打开", "Open with assigned browser")
         put("直达规则目标", "Open rule target")
-        put("拖动胶囊", "Move capsule")
         put("3 秒", "3 seconds")
         put("5 秒", "5 seconds")
         put("10 秒", "10 seconds")

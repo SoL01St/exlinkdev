@@ -6,13 +6,16 @@ import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.RenderNode
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -162,7 +165,6 @@ internal object HookEngine {
     private var gestures: GestureConfig = GestureConfig()
 
     /** 胶囊是否跟随点击位置。true 时忽略 chooser_pos，按最近一次触摸坐标摆。 */
-    private var chooserFollow = true
 
     /** 最近一次按下/抬起的屏幕坐标与时间；跟随位置用，[TOUCH_FRESH_MS] 内有效。 */
     private var touchX = 0
@@ -198,7 +200,6 @@ internal object HookEngine {
         rulesEnabled = RulesCodec.rulesEnabledOf(raw)
         smallWindowMode = RulesCodec.smallWindowModeOf(raw)
         gestures = RulesCodec.gesturesOf(raw)
-        chooserFollow = RulesCodec.chooserFollowOf(raw)
         applyLang(raw)
         configSignature = signatureOf(raw)
         i("attached to $packageName, rules=${app.rules.size}, ask=${app.askEachTime}, dispatch=${dispatchRules.size}")
@@ -225,7 +226,6 @@ internal object HookEngine {
         rulesEnabled = RulesCodec.rulesEnabledOf(raw)
         smallWindowMode = RulesCodec.smallWindowModeOf(raw)
         gestures = RulesCodec.gesturesOf(raw)
-        chooserFollow = RulesCodec.chooserFollowOf(raw)
         applyLang(raw)
         i("config reloaded for $packageName, ask=${currentApp?.askEachTime}, dispatch=${dispatchRules.size}")
     }
@@ -1879,6 +1879,7 @@ internal object HookEngine {
                 fillColor = fill
                 strokeColor = stroke
                 shadowColorValue = shadowColor
+                darkGlass = dark
             }
             // 行放在 ScrollView 里：浏览器多的时候不截断，超出卡片高度就滚动
             val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -2088,6 +2089,13 @@ internal object HookEngine {
             dialog.show()
             i("picker shown ${card.measuredWidth}x${card.measuredHeight}")
             card.animate().alpha(1f).setDuration(CHOOSER_FADE_MS).start()
+            // 上屏之后再录制宿主背景：这时卡片已经拿到最终尺寸和屏幕位置
+            card.post {
+                runCatching {
+                    CapsuleGlass.setup(density = card.resources.displayMetrics.density, dark = dark)
+                    activity.window?.decorView?.let { host -> card.captureBackdrop(host) }
+                }.onFailure { XLog.w("picker glass setup failed", it) }
+            }
         }.onFailure {
             pickerHold.remove(activity)
             XLog.w("show browser picker failed", it)
@@ -2179,11 +2187,8 @@ internal object HookEngine {
     /** 跟随点击时，胶囊与手指之间留的间距（上方放不下就翻到下方）。 */
     private const val FOLLOW_GAP_DP = 12
 
-    /** 从分隔线开始拖动后，手指移动超过这个距离才真正跟着走（防止按下时的抖动）。 */
+    /** 手指移动超过这个距离就取消长按判定（防止按住时手抖触发长按）。 */
     private const val CHOOSER_SLOP_DP = 10
-
-    /** 拖动把手的半宽：只有按在中线（分隔线）左右这么宽以内，才允许拖动胶囊。 */
-    private const val CHOOSER_DRAG_HANDLE_DP = 14
 
     /** 按住不动多久触发长按功能（左＝系统浏览器，右＝复制链接）。 */
     private const val CHOOSER_LONG_PRESS_MS = 250L
@@ -2194,7 +2199,7 @@ internal object HookEngine {
      * 胶囊完全没人理会时停留多久自己消失。
      *
      * 超时的语义和点空白一样：放弃这次跳转（点没反应，需要用户再点一次）。
-     * 手指按住胶囊、拖动、以及短链展开后就地刷新都会重新计时。
+     * 手指按住胶囊、以及短链展开后就地刷新都会重新计时。
      */
     private const val CHOOSER_AUTO_DISMISS_MS = 6000L
 
@@ -2378,49 +2383,6 @@ internal object HookEngine {
         return fallback ?: DEFAULT_CHOOSER_RATIO
     }
 
-    private fun saveChooserRatio(context: Context, rx: Float, ry: Float) {
-        debugCtx = context.applicationContext
-        val safeX = rx.coerceIn(0f, 1f)
-        val safeY = ry.coerceIn(0f, 1f)
-        val pos = safeX.toString() + "," + safeY.toString()
-        lastKnownChooserRatio = safeX to safeY
-
-        // 先落本地并 commit，同时标记 pending：模块推不动时本应用下次仍记得拖到哪
-        runCatching {
-            localPosPrefs(context).edit()
-                .putString(LOCAL_POS_KEY, pos)
-                .putBoolean(LOCAL_PENDING_KEY, true)
-                .commit()
-        }
-
-        val saved = runCatching {
-            val out = context.contentResolver.call(
-                chooserPosUri,
-                "set",
-                null,
-                Bundle().apply { putString("pos", pos) },
-            )
-            out?.getBoolean("ok") == true
-        }.onFailure { dbg("provider set 抛异常: " + it) }.getOrDefault(false)
-        dbg("save pos=" + pos + " provider ok=" + saved)
-
-        if (saved) {
-            // provider 已把值写进 Settings.System，本地不再是 pending
-            runCatching {
-                localPosPrefs(context).edit().putBoolean(LOCAL_PENDING_KEY, false).apply()
-            }
-        } else {
-            // provider 不可用（模块被冻结等）时退回远程配置，模块进程内自己调用仍能写进去
-            val viaRemote = runCatching {
-                moduleRef?.getRemotePreferences(Constants.PREFS_NAME)
-                    ?.edit()
-                    ?.putString(Constants.PREFS_KEY_CHOOSER_POS, pos)
-                    ?.commit() == true
-            }.onFailure { dbg("remote prefs 写入抛异常: " + it) }.getOrDefault(false)
-            dbg("save 回退远程配置 ok=" + viaRemote)
-        }
-    }
-
     /**
      * 系统默认浏览器的图标。没设默认浏览器时 resolveActivity 会返回系统 ResolverActivity，
      * 那时拿到的图标和真实点击结果对不上，这里直接返回 null 让调用方回退到通用图标。
@@ -2463,7 +2425,7 @@ internal object HookEngine {
             val pressFill = if (dark) 0x1AFFFFFF else 0x0F000000
             val shadowColor = if (dark) 0x78000000 else 0x23000000
             val glyphColor = if (dark) 0xFFF5F5F7.toInt() else 0xFF111114.toInt()
-            // 分隔线兼拖动把手：加宽到 2dp，alpha 相应减半，整体看起来和原来的 1dp 差不多
+            // 分隔线：加宽到 2dp，alpha 相应减半，整体看起来和原来的 1dp 差不多
             val dividerColor = if (dark) 0x0FFFFFFF else 0x09000000
 
             val iconPx = dp(CHOOSER_ICON_DP)
@@ -2580,6 +2542,7 @@ internal object HookEngine {
                 fillColor = capsuleFill
                 strokeColor = capsuleStroke
                 shadowColorValue = shadowColor
+                darkGlass = dark
             }
 
             // ── 进出场动画 + 自动消失 ────────────────────────────────────────────
@@ -2604,7 +2567,7 @@ internal object HookEngine {
                 }
             }
 
-            /** 重新开始 6 秒倒计时（按住、拖动、刷新结果都会调用它）。 */
+            /** 重新开始 6 秒倒计时（按住、刷新结果都会调用它）。 */
             fun armAutoDismiss() {
                 card.removeCallbacks(autoDismiss)
                 if (!leaving) card.postDelayed(autoDismiss, CHOOSER_AUTO_DISMISS_MS)
@@ -2673,7 +2636,7 @@ internal object HookEngine {
                     isClickable = true
                     isFocusable = true
                     setOnClickListener {
-                        // 长按（含拖动）已经被父容器处理过，这一下不再算点击。
+                        // 长按已经被父容器处理过，这一下不再算点击。
                         // 淡出交给动作自己决定：「无动作」不该把胶囊关掉。
                         if (card.consumeSuppressedClick()) return@setOnClickListener
                         onClick()
@@ -2787,9 +2750,33 @@ internal object HookEngine {
                 fadeOut()
                 performGesture(gestures.rightClick)
             }
+            // 分隔线：把胶囊分成左右两半，各自有独立的点击与长按动作
+            val divider = View(activity).apply {
+                setBackgroundColor(dividerColor)
+                contentDescription = Str.t("分隔")
+            }
+
+            card.addView(
+                insideSeg,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            card.addView(
+                divider,
+                LinearLayout.LayoutParams(dp(2), dp(24)).apply { gravity = Gravity.CENTER_VERTICAL },
+            )
+            card.addView(
+                externalSeg,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
 
             /**
-             * 短链展开完成后由 [expandInBackground] 回调，把已弹出的胶囊就地刷新。
+             * 短链展开完成后由 [expandInBackground] 回调，把已弹出的卡片就地刷新。
              *
              * 只换图标和地址，不 dismiss 重弹：用户看到的还是同一颗胶囊，
              * 「淘宝 → 闲鱼」最多一次静默替换，不会整体闪一下。
@@ -2824,11 +2811,11 @@ internal object HookEngine {
                 // 短链刚展开完，用户还没来得及看清，倒计时从头算。
                 armAutoDismiss()
             }
+
             // 右半边的「这次就想用浏览器」出口：长按 250ms 后不动、直接松手。
-            // 以前是挂在 icon 上的 OnLongClickListener（500ms），既跟拖动的 250ms 打架，
+            // 以前是挂在 icon 上的 OnLongClickListener（500ms），
             // 按不到 500ms 还会被当成普通点击直接跳目标应用，所以收到父层统一判定。
-            // 长按的出口：右半边复制链接，左半边强制走系统浏览器。
-            // 到点立刻执行、不等松手；拖动改由「按下后移动」触发，两者不再抢同一个手势。
+            // 长按的出口：右半边复制链接，左半边强制走系统浏览器，到点立刻执行、不等松手。
             card.onLongPressIdle = { rightSide ->
                 // 长按的出口按配置走：右半边默认复制链接，左半边默认系统默认浏览器。
                 // 「无动作」时什么都不做，也不淡出——胶囊留着，用户还能点左右两边。
@@ -2838,31 +2825,6 @@ internal object HookEngine {
                     performGesture(action)
                 }
             }
-
-            // 分隔线兼当拖动把手：加宽到 2dp 才看得见，按住这条线才能拖胶囊
-            val divider = View(activity).apply {
-                setBackgroundColor(dividerColor)
-                contentDescription = Str.t("拖动")
-            }
-
-            card.addView(
-                insideSeg,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ),
-            )
-            card.addView(
-                divider,
-                LinearLayout.LayoutParams(dp(2), dp(24)).apply { gravity = Gravity.CENTER_VERTICAL },
-            )
-            card.addView(
-                externalSeg,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ),
-            )
 
             dialog.setContentView(card)
             dialog.setCanceledOnTouchOutside(true)
@@ -2915,7 +2877,7 @@ internal object HookEngine {
              * 所以要减窗口位置和它自己的系统栏 inset。
              */
             fun followTarget(width: Int, height: Int): Pair<Int, Int>? {
-                if (!chooserFollow || touchAt <= 0L) return null
+                if (touchAt <= 0L) return null
                 if (SystemClock.uptimeMillis() - touchAt > TOUCH_FRESH_MS) return null
                 val fingerX = touchX - bounds.left
                 val fingerY = touchY - bounds.top - (bars?.top ?: 0)
@@ -2974,30 +2936,8 @@ internal object HookEngine {
                 } else {
                     applyPos((ratioX * maxX).toInt(), (ratioY * maxY).toInt())
                 }
-            }
-
-            // 跟随模式下胶囊每次按手指落位，不给拖：拖了也会被下一次点击覆盖，只会误导。
-            // 固定模式保持原来的拖动 + 比例记忆。
-            if (!chooserFollow) {
-                var dragStartX = 0
-                var dragStartY = 0
-                card.onDragStart = {
-                    dragStartX = win.attributes.x + shadowPad
-                    dragStartY = win.attributes.y + shadowPad
-                }
-                card.onDrag = { dx, dy -> applyPos((dragStartX + dx).toInt(), (dragStartY + dy).toInt()) }
-                card.onDragEnd = {
-                    // 松手吸附：拖出边界或贴到边缘 16dp 以内就归位到边上
-                    val snap = dp(CHOOSER_OVERSCROLL_DP)
-                    val current = win.attributes
-                    var x = current.x + shadowPad
-                    val y = current.y + shadowPad
-                    if (x <= snap) x = 0 else if (x >= maxX - snap) x = maxX
-                    applyPos(x, y)
-                    val rx = if (maxX > 0) x.toFloat() / maxX else DEFAULT_CHOOSER_RATIO.first
-                    val ry = if (maxY > 0) y.toFloat() / maxY else DEFAULT_CHOOSER_RATIO.second
-                    saveChooserRatio(activity, rx, ry)
-                }
+                // 上屏且位置确定后，初始化玻璃并录制宿主背景
+                setupGlass(card, activity)
             }
 
             refreshCapsule
@@ -3013,36 +2953,44 @@ internal object HookEngine {
         }.getOrNull()
     }
 
+    /** 胶囊玻璃：按 Miuix 官方「轻透磨砂」装配，然后录制宿主背景。 */
+    private fun setupGlass(card: CapsuleCard, activity: Activity) {
+        try {
+            val density = activity.resources.displayMetrics.density
+            val cw = card.capsuleWidth()
+            val ch = card.capsuleHeight()
+            if (cw <= 0f || ch <= 0f) {
+                XLog.w("glass setup skipped: capsule not laid out cw=$cw ch=$ch")
+                return
+            }
+            CapsuleGlass.setup(density = density, dark = card.darkGlass)
+            XLog.i(
+                "glass setup cw=${cw.toInt()} ch=${ch.toInt()} dark=${card.darkGlass} " +
+                    "blur=18dp eff=${CapsuleGlass.effect() != null}",
+            )
+            runCatching { activity.window?.decorView }.getOrNull()?.let { host ->
+                card.captureBackdrop(host)
+            }
+            if (card.glassReady) card.invalidate()
+        } catch (t: Throwable) {
+            XLog.w("glass setup failed", t)
+            CapsuleGlass.clear()
+        }
+    }
+
     /**
-     * 可拖动的横排胶囊。
+     * 胶囊的底座：自绘阴影 + 毛玻璃底 + 描边。
      *
-     * 阴影在 [onDraw] 里用 setShadowLayer 自绘（而不是 elevation，后者会被窗口矩形裁成黑边），
-     * 外面留 [CHOOSER_SHADOW_DP] 的 padding 当绘制区；圆角取内部高度的一半。
+     * 阴影用 setShadowLayer 自绘（elevation 会被窗口矩形裁成黑边），
+     * 外面留 [CHOOSER_SHADOW_DP] 的 padding 当绘制区，圆角取内部高度的一半（两头全圆）。
      *
-     * 触摸：按住不动到 [CHOOSER_LONG_PRESS_MS] 立刻执行那一半的功能（左＝选择浏览器、右＝复制链接）；
-     * 拖动则要先按住中间的**分隔线**（把手半宽 [CHOOSER_DRAG_HANDLE_DP]）同样到点，震动之后移动才开始拖。
-     * 也就是：两半负责点击与长按功能，分隔线负责长按拖动，长按之前滑动什么都不做，不会误触。
+     * 玻璃链路：宿主背景录进 RenderNode → 套 createBlurEffect → 先画它、再铺一层 tint。
+     * 录不到（宿主用 SurfaceView / 视频 / 还没 layout）就静默回退成不透明纯色底，不报错。
      */
-    private class DragCapsule(context: Context) : LinearLayout(context) {
+    private abstract class CapsuleCard(context: Context) : LinearLayout(context) {
 
-        var onDragStart: (() -> Unit)? = null
-        var onDrag: ((Float, Float) -> Unit)? = null
-        var onDragEnd: (() -> Unit)? = null
-
-        /** 手指按下/抬起（含取消）：胶囊自动消失的倒计时跟着暂停与恢复。 */
-        var onTouchHold: ((Boolean) -> Unit)? = null
-
-        private val density = resources.displayMetrics.density
+        protected val density = resources.displayMetrics.density
         private val shadowPadPx = (CHOOSER_SHADOW_DP * density + 0.5f).toInt()
-        private val dragSlop = (CHOOSER_SLOP_DP * density + 0.5f).toInt()
-        /** 分隔线左右可拖动的半宽。 */
-        private val handleSlop = CHOOSER_DRAG_HANDLE_DP * density
-
-        /** 按下点是否落在分隔线附近：只有这样的手势才允许拖动胶囊。 */
-        private var dragHandleArmed = false
-
-        /** 分隔线上长按到点：从这一刻起移动才真的开始拖（长按前移动不拖、也不做事）。 */
-        private var dragReady = false
 
         private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
             style = Paint.Style.FILL
@@ -3055,8 +3003,21 @@ internal object HookEngine {
             strokeWidth = density
         }
 
-        private val capsulePath = Path()
-        private val capsuleRect = RectF()
+        /** 玻璃之上的 tint：决定「透」的程度。 */
+        private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        private val cardPath = Path()
+        private val cardRect = RectF()
+
+        /** 玻璃背景：宿主内容录制在 RenderNode 里，onDraw 时先画它再画 tint 与描边。 */
+        private var backdropNode: RenderNode? = null
+
+        /** 是否已成功录制过背景；失败时回退成纯色底。 */
+        var glassReady = false
+            private set
+
+        /** 深浅色模式，玻璃 tint 的配色跟着走。 */
+        var darkGlass: Boolean = false
 
         var fillColor: Int = 0
             set(value) {
@@ -3081,14 +3042,148 @@ internal object HookEngine {
                 invalidate()
             }
 
+        init {
+            setWillNotDraw(false)
+            clipChildren = false
+            clipToPadding = false
+            setPadding(shadowPadPx, shadowPadPx, shadowPadPx, shadowPadPx)
+        }
+
+        /** 圆角半径：胶囊两头全圆。 */
+        protected open fun cornerRadius(height: Float): Float = height / 2f
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            cardRect.set(
+                paddingLeft.toFloat(),
+                paddingTop.toFloat(),
+                (w - paddingRight).toFloat(),
+                (h - paddingBottom).toFloat(),
+            )
+            cardPath.reset()
+            val radius = cornerRadius(cardRect.height())
+            cardPath.addRoundRect(cardRect, radius, radius, Path.Direction.CW)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (width <= 0 || height <= 0 || cardRect.height() <= 0f) return
+            // 阴影先画：shadowPaint 的填充是半透明黑，随后会被玻璃盖住内侧，只在外围留一圈投影。
+            canvas.drawPath(cardPath, shadowPaint)
+            val node = backdropNode
+            if (glassReady && node != null && canvas.isHardwareAccelerated) {
+                // RenderNode 是按矩形区域画的：必须裁到圆角路径，
+                // 否则玻璃会铺成一个直角方块，把两端圆角整个盖掉。
+                canvas.save()
+                canvas.clipPath(cardPath)
+                // 1. 模糊后的宿主背景（真采样，底下的内容会糊成色块）
+                canvas.drawRenderNode(node)
+                // 2. tint：这一层决定「透」的程度，太实就把模糊盖住了。
+                tintPaint.color = CapsuleGlass.tint()
+                canvas.drawPath(cardPath, tintPaint)
+                canvas.restore()
+            } else {
+                canvas.drawPath(cardPath, bgPaint)
+            }
+            if ((strokeColor ushr 24) != 0) canvas.drawPath(cardPath, borderPaint)
+        }
+
+        /** 内容区宽（不含 padding）。 */
+        fun capsuleWidth(): Float = cardRect.width()
+
+        /** 内容区高（不含 padding）。 */
+        fun capsuleHeight(): Float = cardRect.height()
+
+        /**
+         * 把宿主窗口里卡片下方的像素录进 [backdropNode]，套上玻璃 RenderEffect。
+         *
+         * 坐标是最容易错的一环：卡片在 Dialog 窗口里，宿主 decorView 在 Activity 窗口里，
+         * 两套窗口坐标系不同，`getLocationInWindow` 拿到的是各自窗口内的坐标，不能直接相减。
+         * 所以两端都用 `getLocationOnScreen` 换成屏幕坐标，再求差。
+         */
+        fun captureBackdrop(hostView: View) {
+            if (glassReady) return
+            val pad = CapsuleGlass.paddingPx()
+            val cw = cardRect.width()
+            val ch = cardRect.height()
+            if (cw <= 0f || ch <= 0f) {
+                XLog.w("glass capture skipped: rect empty cw=$cw ch=$ch")
+                return
+            }
+            val w = (cw + pad * 2).toInt().coerceAtLeast(1)
+            val h = (ch + pad * 2).toInt().coerceAtLeast(1)
+
+            val effect = CapsuleGlass.effect()
+            if (effect == null) {
+                XLog.w("glass capture skipped: no effect")
+                return
+            }
+            val node = RenderNode("capsule-glass").also { backdropNode = it }
+            // 节点覆盖「内容区 + 四周 pad」
+            node.setPosition(
+                (cardRect.left - pad).toInt(),
+                (cardRect.top - pad).toInt(),
+                (cardRect.right + pad).toInt(),
+                (cardRect.bottom + pad).toInt(),
+            )
+            node.setRenderEffect(effect)
+
+            // 两端都换算成屏幕坐标，再求差才是同一个参考系
+            val cardScreen = IntArray(2)
+            getLocationOnScreen(cardScreen)
+            val hostScreen = IntArray(2)
+            hostView.getLocationOnScreen(hostScreen)
+
+            // 节点局部坐标 (pad, pad) 要显示「内容区左上角」处的宿主像素
+            val dx = pad - cardScreen[0] - cardRect.left + hostScreen[0]
+            val dy = pad - cardScreen[1] - cardRect.top + hostScreen[1]
+
+            val rc = node.beginRecording(w, h) ?: run {
+                XLog.w("glass capture skipped: beginRecording null")
+                return
+            }
+            try {
+                rc.translate(dx, dy)
+                hostView.draw(rc)
+                node.endRecording()
+                glassReady = true
+                XLog.i(
+                    "glass ok card=${cardScreen[0]},${cardScreen[1]} host=${hostScreen[0]},${hostScreen[1]} " +
+                        "rect=${cardRect.left.toInt()},${cardRect.top.toInt()}," +
+                        "${cardRect.width().toInt()}x${cardRect.height().toInt()} " +
+                        "rec=${w}x$h pad=${pad.toInt()} d=${dx.toInt()},${dy.toInt()}",
+                )
+            } catch (t: Throwable) {
+                node.setRenderEffect(null)
+                glassReady = false
+                XLog.w("glass capture failed", t)
+            }
+        }
+    }
+
+    /**
+     * 横排胶囊：左右两半各自点按，长按到点立刻执行那一半的长按动作。
+     *
+     * 位置永远跟着点击走（[followTarget]），所以这里没有任何拖动逻辑——
+     * 两半的触摸只用来区分「短按走子 View 点击」和「长按由父层执行」。
+     */
+    private class DragCapsule(context: Context) : CapsuleCard(context) {
+
+        /** 手指按下／抬起（含取消）：胶囊自动消失的倒计时跟着暂停与恢复。 */
+        var onTouchHold: ((Boolean) -> Unit)? = null
+
+        /** 移动超过这个距离就取消长按，避免手指滑开还触发。 */
+        private val pressSlop = (CHOOSER_SLOP_DP * density + 0.5f).toInt()
+
         private var downRawX = 0f
         private var downRawY = 0f
+
         /** 250ms 长按到点：此后这一串手势归本 View 判，子 icon 不能再当点击。 */
         private var longPressed = false
-        /** 长按之后真的移动超过阈值了，正在拖动位置。 */
-        private var dragging = false
+
         /** 长按到点的出口：true 表示落点在右半边（复制链接），false 走系统浏览器。 */
         var onLongPressIdle: ((Boolean) -> Unit)? = null
+
         /**
          * 按下瞬间落在右半边（按屏幕坐标与胶囊中线的位置比，不用按下后可能漂移的当前点）。
          * 之前拿 ACTION_UP 的 ev.x 跟右子 View 的 left 比，坐标系一错就会把左半边判成右边。
@@ -3096,7 +3191,7 @@ internal object HookEngine {
         private var downOnRight = false
 
         /**
-         * 父层已经处理过这串手势（长按 / 拖动），子 View 的点击要吞掉。
+         * 父层已经处理过这串手势（长按），子 View 的点击要吞掉。
          * 短按（<250ms）时不会被置位，点击照常走子 View 自己的 OnClickListener。
          */
         private var suppressClick = false
@@ -3107,59 +3202,14 @@ internal object HookEngine {
             return v
         }
 
-        /** 真正进入拖动：记一次起始窗口位置，之后每帧按相对位移跟随手指。 */
-        private fun startDrag() {
-            if (dragging) return
-            dragging = true
-            onDragStart?.invoke()
-            parent?.requestDisallowInterceptTouchEvent(true)
-        }
-
-        /** 分隔线上的「进入拖动」定时器：到点震动一下，之后手指移动才开始拖。 */
-        private val dragArmRunnable = Runnable {
-            if (dragHandleArmed && !dragging) {
-                dragReady = true
-                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-            }
-        }
-
         private val longPressRunnable = Runnable {
             if (!longPressed) {
                 longPressed = true
                 suppressClick = true
                 performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                // 到点立刻执行那一半的功能（左＝弹浏览器列表，右＝复制链接），不等松手。
-                // 拖动不再依赖长按：手指只要离开原位超过阈值就直接进拖动，所以两者不抢手势。
+                // 到点立刻执行那一半的长按功能，不等松手。
                 onLongPressIdle?.invoke(downOnRight)
             }
-        }
-
-        init {
-            setWillNotDraw(false)
-            clipChildren = false
-            clipToPadding = false
-            setPadding(shadowPadPx, shadowPadPx, shadowPadPx, shadowPadPx)
-        }
-
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            capsuleRect.set(
-                paddingLeft.toFloat(),
-                paddingTop.toFloat(),
-                (w - paddingRight).toFloat(),
-                (h - paddingBottom).toFloat(),
-            )
-            capsulePath.reset()
-            val radius = capsuleRect.height() / 2f
-            capsulePath.addRoundRect(capsuleRect, radius, radius, Path.Direction.CW)
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            if (width <= 0 || height <= 0 || capsuleRect.height() <= 0f) return
-            canvas.drawPath(capsulePath, shadowPaint)
-            canvas.drawPath(capsulePath, bgPaint)
-            if ((strokeColor ushr 24) != 0) canvas.drawPath(capsulePath, borderPaint)
         }
 
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -3177,7 +3227,6 @@ internal object HookEngine {
                     downRawX = ev.rawX
                     downRawY = ev.rawY
                     longPressed = false
-                    dragging = false
                     suppressClick = false
                     // 落点只看按下瞬间，并按屏幕横坐标与胶囊中线比较：ev.rawX 是绝对坐标，
                     // 不受「父容器拦截前后坐标系是否被 offset」的影响
@@ -3185,65 +3234,30 @@ internal object HookEngine {
                     getLocationOnScreen(loc)
                     val midX = loc[0] + width / 2f
                     downOnRight = width > 0 && ev.rawX >= midX
-                    // 只有按在分隔线附近才允许拖动；点左右两半时再怎么滑也只会取消长按，
-                    // 这样「点一下就跳」不会因为手指微动被拖走。
-                    dragHandleArmed = width > 0 && kotlin.math.abs(ev.rawX - midX) <= handleSlop
                     removeCallbacks(longPressRunnable)
-                    removeCallbacks(dragArmRunnable)
-                    dragReady = false
-                    // 分隔线上排「进入拖动」的定时器，两半排长按功能：
-                    // 分开排队，才不会出现「按住分隔线却弹了复制链接」。
-                    if (dragHandleArmed) {
-                        postDelayed(dragArmRunnable, CHOOSER_LONG_PRESS_MS)
-                    } else {
-                        postDelayed(longPressRunnable, CHOOSER_LONG_PRESS_MS)
-                    }
+                    postDelayed(longPressRunnable, CHOOSER_LONG_PRESS_MS)
                 }
 
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = ev.rawX - downRawX
-                    val dy = ev.rawY - downRawY
-                    val beyond = kotlin.math.abs(dx) > dragSlop || kotlin.math.abs(dy) > dragSlop
-                    if (beyond && !longPressed && !dragging) {
-                        if (dragHandleArmed) {
-                            if (dragReady) {
-                                // 分隔线上长按到点之后，手指开始移动才真的拖
-                                startDrag()
-                                downRawX = ev.rawX
-                                downRawY = ev.rawY
-                            } else {
-                                // 长按还没到点就滑开了：放弃这次拖动，不做任何动作
-                                removeCallbacks(dragArmRunnable)
-                            }
-                        } else {
-                            // 点左右两半时移动：只取消长按判定，交给点击流程
-                            removeCallbacks(longPressRunnable)
-                        }
-                    }
+                    // 移动超过阈值就取消长按判定，交给点击流程（点一下就跳不该因为手指微动变成长按）。
+                    val beyond = kotlin.math.abs(ev.rawX - downRawX) > pressSlop ||
+                        kotlin.math.abs(ev.rawY - downRawY) > pressSlop
+                    if (beyond && !longPressed) removeCallbacks(longPressRunnable)
                 }
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     removeCallbacks(longPressRunnable)
-                    removeCallbacks(dragArmRunnable)
-                    dragReady = false
                     longPressed = false
                 }
             }
-            // 长按到点或已经开始拖动时都由本 View 接管：子 icon 收到 CANCEL，不会再把这次当点击
-            return longPressed || dragging
+            // 长按到点时由本 View 接管：子 icon 收到 CANCEL，不会再把这次当点击
+            return longPressed
         }
 
         override fun onTouchEvent(ev: MotionEvent): Boolean {
             when (ev.actionMasked) {
-                MotionEvent.ACTION_MOVE -> {
-                    if (dragging) onDrag?.invoke(ev.rawX - downRawX, ev.rawY - downRawY)
-                }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     removeCallbacks(longPressRunnable)
-                    if (dragging) {
-                        dragging = false
-                        onDragEnd?.invoke()
-                    }
                     // 长按到点那一下已经执行了功能（左＝选浏览器，右＝复制链接），这里只收尾。
                     longPressed = false
                 }
@@ -3253,7 +3267,6 @@ internal object HookEngine {
 
         override fun onDetachedFromWindow() {
             removeCallbacks(longPressRunnable)
-            removeCallbacks(dragArmRunnable)
             super.onDetachedFromWindow()
         }
     }
@@ -3283,6 +3296,19 @@ internal object HookEngine {
 
         private val cardPath = Path()
         private val cardRect = RectF()
+
+        /** 玻璃背景：宿主内容录制在 RenderNode 里。 */
+        private var backdropNode: RenderNode? = null
+
+        /** 玻璃之上的 tint。 */
+        private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+
+        /** 是否已成功录制过背景；失败时回退成纯色底。 */
+        var glassReady = false
+            private set
+
+        /** 深浅色，玻璃 tint 跟着走。 */
+        var darkGlass: Boolean = false
 
         var fillColor: Int = 0
             set(value) {
@@ -3325,8 +3351,73 @@ internal object HookEngine {
             cardPath.reset()
             cardPath.addRoundRect(cardRect, cornerRadius, cornerRadius, Path.Direction.CW)
             canvas.drawPath(cardPath, shadowPaint)
-            canvas.drawPath(cardPath, bgPaint)
+            val node = backdropNode
+            val glass = glassReady && node != null && canvas.isHardwareAccelerated
+            if (glass && node != null) {
+                // 和胶囊同一套：模糊后的宿主背景 + 白色 tint，裁到卡片圆角内
+                canvas.save()
+                canvas.clipPath(cardPath)
+                canvas.drawRenderNode(node)
+                tintPaint.color = CapsuleGlass.tint()
+                canvas.drawPath(cardPath, tintPaint)
+                canvas.restore()
+            } else {
+                canvas.drawPath(cardPath, bgPaint)
+            }
             if ((strokeColor ushr 24) != 0) canvas.drawPath(cardPath, borderPaint)
+        }
+
+        /**
+         * 录制宿主背景并套上毛玻璃。
+         *
+         * 和胶囊一样：卡片在 Dialog 窗口里，宿主 decorView 在 Activity 窗口里，
+         * 两套坐标系不同，所以两端都换算成屏幕坐标再求差。
+         */
+        fun captureBackdrop(hostView: View) {
+            if (glassReady) return
+            val pad = CapsuleGlass.paddingPx()
+            val l = paddingLeft.toFloat()
+            val t = paddingTop.toFloat()
+            val r = (width - paddingRight).toFloat()
+            val b = (height - paddingBottom).toFloat()
+            if (r - l <= 0f || b - t <= 0f) {
+                XLog.w("card glass skipped: rect empty ${(r - l).toInt()}x${(b - t).toInt()}")
+                return
+            }
+            val w = ((r - l) + pad * 2).toInt().coerceAtLeast(1)
+            val h = ((b - t) + pad * 2).toInt().coerceAtLeast(1)
+            val effect = CapsuleGlass.effect()
+            if (effect == null) {
+                XLog.w("card glass skipped: no effect")
+                return
+            }
+            val node = RenderNode("picker-glass").also { backdropNode = it }
+            node.setPosition((l - pad).toInt(), (t - pad).toInt(), (r + pad).toInt(), (b + pad).toInt())
+            node.setRenderEffect(effect)
+
+            val cardScreen = IntArray(2)
+            getLocationOnScreen(cardScreen)
+            val hostScreen = IntArray(2)
+            hostView.getLocationOnScreen(hostScreen)
+            val dx = pad - cardScreen[0] - l + hostScreen[0]
+            val dy = pad - cardScreen[1] - t + hostScreen[1]
+
+            val rc = node.beginRecording(w, h) ?: run {
+                XLog.w("card glass skipped: beginRecording null")
+                return
+            }
+            try {
+                rc.translate(dx, dy)
+                hostView.draw(rc)
+                node.endRecording()
+                glassReady = true
+                invalidate()
+                XLog.i("card glass ok rect=${(r - l).toInt()}x${(b - t).toInt()} d=${dx.toInt()},${dy.toInt()}")
+            } catch (th: Throwable) {
+                node.setRenderEffect(null)
+                glassReady = false
+                XLog.w("card glass capture failed", th)
+            }
         }
     }
 
