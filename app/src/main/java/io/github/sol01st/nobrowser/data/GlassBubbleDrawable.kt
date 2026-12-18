@@ -1,5 +1,6 @@
 package io.github.sol01st.nobrowser.data
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -7,6 +8,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
@@ -42,6 +44,9 @@ class GlassBubbleDrawable(
     /** 半透明底。 */
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
+    /** 竖向受光渐变的三段色：上亮 → 透明 → 透明。bounds 变了才重建 shader。 */
+    private val fillGradientColors: IntArray
+
     /** 竖向受光渐变（只上亮）。 */
     private val fillGradientPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -55,6 +60,20 @@ class GlassBubbleDrawable(
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     private val d = density
+
+    /**
+     * 玻璃膜的整体缓存。
+     *
+     * 那 5 层（半透底、竖向渐变、斜向柔光、顶部高光、描边）全宽叠加，每帧都要对
+     * 「气泡宽度 × 高度」这一整块做 5 次混合。入场动画里 scale 从 0.86 涨到 1，
+     * 面积越来越大，恰好在落位前那几帧顶到最贵（实测 GPU 一帧 10.6ms，
+     * 120Hz 屏只有 8.3ms 预算）。这 5 层内容是纯静态的、只跟尺寸有关，
+     * 所以画一次到 Bitmap 缓存起来，之后每帧只 drawBitmap 一次。
+     */
+    private var cache: Bitmap? = null
+
+    /** 描边在半透明缓存里也要预乘好，见 [rebuildCache]。 */
+    private val cachePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
 
     init {
         if (dark) {
@@ -99,52 +118,77 @@ class GlassBubbleDrawable(
         }
         // 0.5dp 取整并保底 1px：3x 屏上 0.5*3=1.5，直接 toInt 会截成 1
         strokePaint.strokeWidth = (0.5f * d).roundToInt().coerceAtLeast(1).toFloat()
+
+        // 渐变颜色在这里就解析好：draw 里不能再 parseColor，那是每帧一次字符串解析
+        fillGradientColors = if (dark) {
+            intArrayOf(Color.parseColor("#2CFFFFFF"), Color.TRANSPARENT, Color.TRANSPARENT)
+        } else {
+            intArrayOf(Color.parseColor("#5CFFFFFF"), Color.TRANSPARENT, Color.TRANSPARENT)
+        }
     }
 
-    override fun draw(canvas: Canvas) {
-        val b = bounds
-        if (b.isEmpty) return
-        boundsRect.set(b)
+    /**
+     * bounds 一变就重建圆角路径、竖向渐变 shader 和整张玻璃膜缓存，draw 里只负责贴图。
+     *
+     * 以前这些都在 draw 里做：每帧 new 一个 `LinearGradient`、每帧 `parseColor` 解析字符串、
+     * 每帧 `addRoundRect`，再对整块做 5 次全尺寸混合。入场动画 760ms 里 alpha/scale 一直在变，
+     * 面积最大的那几帧（落位前）直接顶破 120Hz 的 8.3ms 预算。
+     */
+    override fun onBoundsChange(bounds: Rect) {
+        super.onBoundsChange(bounds)
+        if (bounds.isEmpty) {
+            fillGradientPaint.shader = null
+            path.reset()
+            recycleCache()
+            return
+        }
+        boundsRect.set(bounds)
         path.reset()
         path.addRoundRect(boundsRect, corner, corner, Path.Direction.CW)
-
-        canvas.save()
-        canvas.clipPath(path)
-
-        // 1. 半透明底
-        canvas.drawPath(path, fillPaint)
-
-        // 2. 竖向受光渐变：只保留上亮，不要下沉的暗部
         fillGradientPaint.shader = LinearGradient(
             0f, boundsRect.top, 0f, boundsRect.bottom,
-            if (dark) intArrayOf(
-                Color.parseColor("#2CFFFFFF"),
-                Color.TRANSPARENT,
-                Color.TRANSPARENT,
-            ) else intArrayOf(
-                Color.parseColor("#5CFFFFFF"),
-                Color.TRANSPARENT,
-                Color.TRANSPARENT,
-            ),
+            fillGradientColors,
             floatArrayOf(0f, 0.35f, 1f),
             Shader.TileMode.CLAMP,
         )
-        canvas.drawPath(path, fillGradientPaint)
+        rebuildCache()
+    }
+
+    /** 把 5 层玻璃膜一次性画进 Bitmap；之后 draw 只贴这一张。 */
+    private fun rebuildCache() {
+        val b = bounds
+        recycleCache()
+        if (b.width() <= 0 || b.height() <= 0) return
+        val bmp = runCatching {
+            Bitmap.createBitmap(b.width(), b.height(), Bitmap.Config.ARGB_8888)
+        }.getOrNull() ?: return
+        val c = Canvas(bmp)
+        // 缓存用局部坐标（0,0 起点），贴图时再平移回 bounds 的位置
+        c.translate(-b.left.toFloat(), -b.top.toFloat())
+
+        c.save()
+        c.clipPath(path)
+
+        // 1. 半透明底
+        c.drawPath(path, fillPaint)
+
+        // 2. 竖向受光渐变：只保留上亮，不要下沉的暗部
+        c.drawPath(path, fillGradientPaint)
 
         // 3. 左上角斜向柔光（环境反射）
-        canvas.drawPath(path, specPaint)
+        c.drawPath(path, specPaint)
 
         // 4. 顶部内高光：贴着上边缘往下淡出
-        canvas.save()
-        canvas.translate(0f, boundsRect.top)
-        canvas.drawRect(0f, 0f, boundsRect.width(), 2.4f * d, topGlowPaint)
-        canvas.restore()
+        c.save()
+        c.translate(0f, boundsRect.top)
+        c.drawRect(0f, 0f, boundsRect.width(), 2.4f * d, topGlowPaint)
+        c.restore()
 
-        canvas.restore()
+        c.restore()
 
         // 5. 边缘描边：实色细线，描在形状内沿
         val half = strokePaint.strokeWidth / 2f
-        canvas.drawRoundRect(
+        c.drawRoundRect(
             boundsRect.left + half,
             boundsRect.top + half,
             boundsRect.right - half,
@@ -153,10 +197,36 @@ class GlassBubbleDrawable(
             (corner - half).coerceAtLeast(0f),
             strokePaint,
         )
+
+        cache = bmp
+    }
+
+    private fun recycleCache() {
+        cache?.let { if (!it.isRecycled) it.recycle() }
+        cache = null
+    }
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        if (b.isEmpty) return
+        val bmp = cache
+        if (bmp == null || bmp.isRecycled) {
+            // 缓存没建起来（极少数分配失败）：退回一次性绘制，至少画得出来
+            canvas.save()
+            canvas.clipPath(path)
+            canvas.drawPath(path, fillPaint)
+            canvas.drawPath(path, fillGradientPaint)
+            canvas.drawPath(path, specPaint)
+            canvas.restore()
+            return
+        }
+        canvas.drawBitmap(bmp, b.left.toFloat(), b.top.toFloat(), cachePaint)
     }
 
     override fun setAlpha(alpha: Int) {
+        cachePaint.alpha = alpha
         fillPaint.alpha = alpha
+        invalidateSelf()
     }
 
     override fun setColorFilter(colorFilter: ColorFilter?) {

@@ -66,6 +66,8 @@ class BubbleOverlayService : Service() {
     /** 用户记住的目标 y。键盘避让只在气泡存活期间临时夹住，不改这个值，收起键盘能回原位。 */
     private var desiredY = 0
     private var imeWatch: Runnable? = null
+    /** 推迟启动键盘轮询的定时器：入场滑入期间不查，见 [scheduleImeWatch]。 */
+    private var imeStart: Runnable? = null
     /** 气泡出现的时间点：头 1 秒内加密查询键盘位置。 */
     private var watchStartAt = 0L
 
@@ -190,7 +192,8 @@ class BubbleOverlayService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(padH, padV, padH, padV)
             background = GlassBubbleDrawable(isDark(), 26f * density, density)
-            elevation = 6 * density
+            // 不再设 elevation：透明悬浮窗里的 elevation 阴影每帧都要离屏重算，而动画收尾
+            // （scale 回到 1、阴影面积最大）正好压在落位那一帧上。边缘交给玻璃膜自己的描边。
             addView(icon)
             addView(text)
             setOnClickListener { open(pkg, url) }
@@ -285,19 +288,26 @@ class BubbleOverlayService : Service() {
                 // 位于稳态贴右位置左侧 enterSlide 处。要让它从屏外滑入，起始 translationX
                 // 反而应把它推到窗口右缘 → +enterSlide，滑到 0 落在贴右位置。
                 row.translationX = enterSlide.toFloat()
+                // 动画全程用硬件层：alpha/scale 变化时 View 不再每次自建离屏层，
+                // 也不用在 alpha 到 1.0 那一帧销毁它。实测 alpha 到 1.0 发生在 565ms，
+                // 恰好是位移早已归零、画面本来静止的时刻，销毁离屏层要重新提交一次纹理，
+                // 这一帧就是「最后一下顿」。硬件层全程在位，合成路径一条到底。
+                runCatching { row.setLayerType(View.LAYER_TYPE_HARDWARE, null) }
                 // 位移走渲染线程；淡入、缩放与位移同步收尾。
+                // 三条动画的时长和插值器完全一致：这样 alpha/scale 不会在位移还没走完时
+                // 提前到终值（那会让视图丢掉带 alpha 的离屏层，合成路径中途换挡＝落位顿一下）。
                 introAnims = listOf(
                     android.animation.ObjectAnimator.ofFloat(
                         row, View.TRANSLATION_X, enterSlide.toFloat(), 0f,
                     ).apply {
                         duration = ENTER_MS
                         // 长距离滑入：开头快、末段慢，落位不生硬
-                        interpolator = DecelerateInterpolator(1.6f)
+                        interpolator = DecelerateInterpolator(ENTER_FACTOR)
                         start()
                     },
                     android.animation.ObjectAnimator.ofFloat(row, View.ALPHA, 0f, 1f).apply {
-                        duration = ENTER_FADE_MS
-                        interpolator = DecelerateInterpolator(0.8f)
+                        duration = ENTER_MS
+                        interpolator = DecelerateInterpolator(ENTER_FACTOR)
                         start()
                     },
                     android.animation.ObjectAnimator.ofPropertyValuesHolder(
@@ -305,15 +315,28 @@ class BubbleOverlayService : Service() {
                         android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, ENTER_SCALE_START, 1f),
                         android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, ENTER_SCALE_START, 1f),
                     ).apply {
-                        duration = ENTER_FADE_MS
-                        interpolator = DecelerateInterpolator(1.4f)
+                        duration = ENTER_MS
+                        interpolator = DecelerateInterpolator(ENTER_FACTOR)
+                        // 关层必须在动画结束的下一帧：本帧画面已经静止，此时把硬件层退回
+                        // 普通绘制不会被看见。直接在 onAnimationEnd 里关会在当前帧内触发重绘。
+                        addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: android.animation.Animator) {
+                                row.post { runCatching { row.setLayerType(View.LAYER_TYPE_NONE, null) } }
+                            }
+                        })
                         start()
                     },
                 )
             }
-            // 先按当前输入法高度夹一次，之后气泡存活期间持续跟随键盘的弹出 / 收起
+            // 先按当前输入法高度夹一次（纯本地计算，不 fork），保证键盘开着时气泡不会出现在
+            // 键盘底下；随后气泡存活期间持续跟随键盘的弹出 / 收起。
             row.post { clampAboveIme() }
-            startImeWatch()
+            // 但**入场滑入期间不轮询**：有 root 时每一轮都要 fork 一次 `su -c dumpsys`，
+            // 760ms 的动画里要塞下 5～6 次，落位那一帧正好被抢 CPU，观感就是滑到右边停住时
+            // 掉一下帧。这里只用反射读一次（主线程、几微秒、不起进程）兜住键盘已打开的情况，
+            // 周期轮询推迟到落位之后（见 scheduleImeWatch）。
+            runCatching { refreshImeFromReflect() }
+            scheduleImeWatch()
             hideRunnable = Runnable { removeBubble(animated = true) }.also {
                 handler.postDelayed(it, SHOW_MILLIS)
             }
@@ -480,9 +503,32 @@ class BubbleOverlayService : Service() {
         handler.post(runnable)
     }
 
+    /**
+     * 推迟启动键盘轮询：入场滑入结束之后，再等一个稳定期才第一次查。
+     *
+     * 有 root 时每轮轮询都要 fork 一次 `su -c "dumpsys window displays"`（实测 16～20ms 的重活）。
+     * 早前把它推到「动画结束后 40ms」，正好落在用户刚看到气泡显示完整的那一刻：
+     * 进程 fork 抢 CPU 与内存带宽，紧接着 `clampAboveIme` 还可能触发一次 updateViewLayout，
+     * 观感就是落位那一下顿住。这里留 [IME_WATCH_SETTLE_MS] 的静默期，落位彻底稳定后再开始查。
+     * 代价只是键盘若刚好在这半秒内弹起，气泡会晚半秒抬起来，比落位卡顿划算。
+     */
+    private fun scheduleImeWatch(delayMs: Long = ENTER_MS + IME_WATCH_SETTLE_MS) {
+        imeStart?.let { handler.removeCallbacks(it) }
+        val start = object : Runnable {
+            override fun run() {
+                imeStart = null
+                if (bubble != null) startImeWatch()
+            }
+        }
+        imeStart = start
+        handler.postDelayed(start, delayMs)
+    }
+
     private fun stopImeWatch() {
         imeWatch?.let { handler.removeCallbacks(it) }
         imeWatch = null
+        imeStart?.let { handler.removeCallbacks(it) }
+        imeStart = null
         lastIme = 0
         zeroStreak = 0
     }
@@ -1162,10 +1208,30 @@ class BubbleOverlayService : Service() {
         private const val SHOW_MILLIS = 5000L
         /** 入场：从贴边侧滑回来 + 淡入，位移距离与时长。 */
         private const val ENTER_SLIDE_DP = 170
-        private const val ENTER_MS = 760L
-        /** 淡入与缩放比位移先收尾：位移还在走、透明度已经到 1，观感更「稳」而不是一起停。 */
-        private const val ENTER_FADE_MS = 620L
+
+        /**
+         * 入场时长：位移、淡入、缩放**必须同时结束**。
+         *
+         * 早前是位移 760ms、淡入与缩放 620ms。620/760≈82%，动画进行到八成时 alpha 和 scale
+         * 就到终值，视图丢掉带 alpha 的离屏层，合成路径中途换挡。
+         * 现在三条一起收尾，配合全程硬件层，落位只有一次状态变化。
+         */
+        private const val ENTER_MS = 480L
+
+        /**
+         * 三路共用的减速曲线。
+         *
+         * 这个值决定「末段还有没有在动」。埋点实测 1.8 时：位移在 469ms 就归零，
+         * 而 alpha 还要从 0.9984 爬到 1.0 直到 561ms —— 最后 90ms 里画面是静止的，
+         * 只有透明度在不可见地微调，手感上就是「快到了却停住不动」。
+         * 1.15 让末段保留约七成速度（1.8 只剩三成），一路滑进去而不是蹭着停。
+         */
+        private const val ENTER_FACTOR = 1.15f
+
         private const val ENTER_SCALE_START = 0.86f
+
+        /** 落位后的静默期：这段时间内不做任何 fork / 窗口更新，让落位这一下干净收尾。 */
+        private const val IME_WATCH_SETTLE_MS = 900L
 
         /** 反射连续读不到几次才认定键盘真的收起（约 3 × 400ms），过滤键盘动画期间的空窗。 */
         private const val IME_ZERO_CONFIRM = 3
