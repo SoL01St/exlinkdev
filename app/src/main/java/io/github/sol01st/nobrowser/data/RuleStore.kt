@@ -1,6 +1,7 @@
 package io.github.sol01st.nobrowser.data
 
 import android.content.Context
+import io.github.sol01st.nobrowser.core.CapsuleStyle
 import io.github.sol01st.nobrowser.core.ClickAllowEntry
 import io.github.sol01st.nobrowser.core.Constants
 import io.github.sol01st.nobrowser.core.CopyBlockEntry
@@ -118,8 +119,15 @@ class RuleStore(context: Context) {
                 whiteUrls = mergedWhite,
             )
         }
+        // 手势样式统一切到新版网格：老用户若存了 classic，这次升级只覆盖 style，
+        // 经典那套左右点击/长按动作仍留在配置里，用户随时能再切回经典。
+        val saved = sp.getString(Constants.PREFS_KEY_RULES, null)
+        val gridGestures = RulesCodec.gesturesOf(saved).copy(style = CapsuleStyle.GRID)
+        sp.edit().putString(
+            Constants.PREFS_KEY_RULES,
+            configJson(list, loadDispatch(), gridGestures),
+        ).commit()
         sp.edit().putInt(KEY_RULES_VERSION, RULES_VERSION).commit()
-        save(list)
         justMigrated = true
         android.util.Log.i("ExLinkNoBrowser", "built-in rules migrated to v$RULES_VERSION")
     }
@@ -137,7 +145,11 @@ class RuleStore(context: Context) {
      * 组装完整配置。复制直达的两个设置也要原样带回，
      * 否则改一次规则就把浏览器设置重置成默认值。
      */
-    private fun configJson(apps: List<TargetApp>, dispatch: List<DispatchRule>): String {
+    private fun configJson(
+        apps: List<TargetApp>,
+        dispatch: List<DispatchRule>,
+        gestureOverride: GestureConfig? = null,
+    ): String {
         val saved = sp.getString(Constants.PREFS_KEY_RULES, null)
         return RulesCodec.encode(
             apps,
@@ -149,7 +161,7 @@ class RuleStore(context: Context) {
             RulesCodec.rootBoostOf(saved),
             RulesCodec.copyBlocklistOf(saved),
             RulesCodec.smallWindowModeOf(saved).value,
-            RulesCodec.gesturesOf(saved),
+            gestureOverride ?: RulesCodec.gesturesOf(saved),
             LangPrefs.loadEffective(app).key,
             RulesCodec.clickAllowlistOf(saved),
         )
@@ -575,7 +587,7 @@ class RuleStore(context: Context) {
         const val MAX_BACKUPS = 10
 
         /** 内置规则版本：改动 DefaultRules 后加一，老用户下次启动会自动刷新内置规则。 */
-        private const val RULES_VERSION = 32
+        private const val RULES_VERSION = 33
 
         /** 导入后「新增」徽标保留多久：30 分钟，过时自动从列表上消失。 */
         const val IMPORT_MARK_TTL_MS = 30 * 60 * 1000L
