@@ -1177,6 +1177,10 @@ fun DispatchScreen(
                                                                     dragOffset += h
                                                                     dragHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                                 }
+                                                                // 到顶/到底后手指继续拖：行停在首尾槽位，不再跟着手指飘出去（触顶/触底手感）
+                                                                // 换位后 dragOffset 本来就在 ±h/2 内，继续越界时夹回 0 是平滑的、不会跳
+                                                                if (from == 0 && dragOffset < 0f) dragOffset = 0f
+                                                                if (from == list.lastIndex && dragOffset > 0f) dragOffset = 0f
                                                             }
                                                             while (true) {
                                                                 // 带超时：没有新事件时也走一轮，让边缘自动滚动能连续发生
