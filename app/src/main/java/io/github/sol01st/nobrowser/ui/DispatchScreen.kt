@@ -917,7 +917,7 @@ fun DispatchScreen(
                             BasicComponent(
                                 title = Str.t("尚未配置规则"),
                                 summary = Str.t("当前所有链接仍交由系统浏览器打开。\n") +
-                                    Str.t("点这里从官方仓库导入 40 条常用规则"),
+                                    Str.t("点这里从官方仓库导入常用规则"),
                                 endActions = { NxbArrow() },
                                 onClick = { cloudOpen = true },
                             )

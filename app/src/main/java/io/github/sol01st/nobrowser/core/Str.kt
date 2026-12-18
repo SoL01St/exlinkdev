@@ -973,7 +973,7 @@ object Str {
         // ===== 补充：日志页说明 =====
 
         // ===== 补充：规则页 / 诊断 =====
-        put("点这里从官方仓库导入 40 条常用规则", "Tap here to import 40 common rules from the official repository")
+        put("点这里从官方仓库导入常用规则", "Tap here to import common rules from the official repository")
         put("放行 · 中转页挖不出真链接", "Allowed · relay page, real link not found")
         put("放行 · 只能在客户端打开", "Allowed · in-app only")
         put("放行 · 邮件详情页", "Allowed · mail detail page")
