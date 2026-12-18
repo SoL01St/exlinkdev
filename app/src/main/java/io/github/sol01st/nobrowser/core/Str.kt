@@ -1000,7 +1000,7 @@ object Str {
         put("菜单默认出现在点击位置下方，下方放不下才翻到上方。", "The menu opens below the tap by default, and flips above only when there is no room below.")
         put("同一次点击被应用重复触发，菜单已经在了，这里不再重复弹一次。", "The app fired the same tap again; the menu is already showing, so it is not popped up twice.")
         put("白名单为空，每条命中的链接都会弹菜单", "List is empty — every matched link still asks")
-        put("弹菜单时点亮勾选，再点「目标」或「应用内」，就会记住这个打开方式。", "Tick the box in the menu, then tap Target or In-app to remember that method.")
+        put("仅对开启「每次询问」的应用生效。菜单里勾选并选一种打开方式即可记住，只在该应用内生效。", "Only applies to apps set to \"Ask every time\". Tick a box in the menu and pick an opening method to remember it — it only applies within that app.")
         put("新版网格", "New grid")
         put("经典胶囊", "Classic capsule")
         put("无动作：这一格不显示，最多两个，保证至少两格可点。", "None: that slot is hidden; at most two, so two stay tappable.")
@@ -1030,7 +1030,7 @@ object Str {
         put("记住的规则下次直接跳转，不再询问", "Remembered rules open directly next time")
         put("已记住 %d 条规则", "%d rules remembered")
         put("已记住 %d 条规则，这些链接点开直接跳转", "%d rules remembered — matching links open directly")
-        put("分应用记录，同一个应用里生效，别的应用照样会问。", " Remembered per app: it only applies inside that app, others still ask.")
+
         put("规则已变更，这条不再生效", "Rule changed — no longer in effect")
         put("%s · 直接打开 %s", "%s · opens %s directly")
     }

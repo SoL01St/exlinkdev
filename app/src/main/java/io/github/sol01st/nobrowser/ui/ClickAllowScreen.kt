@@ -141,8 +141,7 @@ fun ClickAllowScreen(store: RuleStore, onBack: () -> Unit) {
                         )
                         Spacer(Modifier.height(6.dp))
                         AppText(
-                            Str.t("弹菜单时点亮勾选，再点「目标」或「应用内」，就会记住这个打开方式。") +
-                                Str.t("分应用记录，同一个应用里生效，别的应用照样会问。"),
+                            Str.t("仅对开启「每次询问」的应用生效。菜单里勾选并选一种打开方式即可记住，只在该应用内生效。"),
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
