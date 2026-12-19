@@ -860,6 +860,9 @@ object Constants {
     /** 小米澎湃 AI 引擎，「复制直达」气泡的宿主；接管它不需要系统框架作用域。 */
     const val COPY_DIRECT_HOST = "com.xiaomi.aicr"
 
+    /** LSPosed 作用域里系统框架的条目名（system_server 单点拦截靠它）。 */
+    const val SYSTEM_FRAMEWORK = "system"
+
     /**
      * 我们自己插进气泡队列的那条 cue，在 intentUri 里带的标记。
      * 点击改写只认这个 extra，官方那条一律不动（保持它自己的浏览器语义）。

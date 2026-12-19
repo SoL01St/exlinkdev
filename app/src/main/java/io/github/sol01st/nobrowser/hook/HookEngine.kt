@@ -1741,12 +1741,46 @@ internal object HookEngine {
     private fun isPackageInstalled(context: Context, pkg: String): Boolean =
         runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
 
+    /**
+     * 系统侧点击接管时「复制」写的剪贴板来源。
+     *
+     * 菜单跑在 ExLink 自己的进程里，system_server 那个剪贴板 hook 看到 uid 是我们自己
+     * 就跳过（防循环），所以那样复制完不会弹复制气泡。由 [SystemClickMenu] 把发起方
+     * 包名填进来，复制后主动走一次 offer，气泡/黑名单/通知的行为就与旧版宿主进程里
+     * 的「复制」一致。
+     */
+    @Volatile
+    internal var selfCopySource: String? = null
+
     private fun copyToClipboard(context: Context, text: String) {
         runCatching {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             // 标记成「自己写的」：不然 OPEN_COPY 写进去的链接会被复制链路再抓一次，弹第二次气泡
             CopyDirectHook.selfWrite {
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("link", text))
+            }
+        }
+        if (context.packageName == Constants.SELF_PACKAGE && text.isNotBlank()) {
+            // 系统侧菜单（ExLink 进程）里复制的：自己补一次「剪贴板变了」上报
+            runCatching {
+                val src = selfCopySource
+                Thread {
+                    runCatching {
+                        val extras = Bundle().apply {
+                            putString("text", text)
+                            if (src != null) {
+                                putString("source", src)
+                                putStringArray("sources", arrayOf(src))
+                            }
+                        }
+                        context.contentResolver.call(
+                            Uri.parse("content://${Constants.CHOOSER_POS_AUTHORITY}/offer"),
+                            "offer",
+                            null,
+                            extras,
+                        )
+                    }
+                }.start()
             }
         }
     }
@@ -2458,7 +2492,17 @@ internal object HookEngine {
                         density = card.resources.displayMetrics.density,
                         dark = dark,
                     )
-                    activity.window?.decorView?.let { host -> card.captureBackdrop(host) }
+                    if (activity.packageName == Constants.SELF_PACKAGE) {
+                        // 系统侧菜单里打开的选择器：同上，宿主窗口录不到，改用系统窗口模糊
+                        val px = CapsuleGlass.blurRadiusPx(card.resources.displayMetrics.density)
+                        val ok = win3 != null &&
+                            runCatching { activity.windowManager.isCrossWindowBlurEnabled() }.getOrDefault(false) &&
+                            runCatching { win3.setBackgroundBlurRadius(px); true }.getOrDefault(false)
+                        XLog.i("picker glass self-mode blurBehind=$ok px=$px")
+                        if (ok) card.blurBehind = true
+                    } else {
+                        activity.window?.decorView?.let { host -> card.captureBackdrop(host) }
+                    }
                 }.onFailure { XLog.w("picker glass setup failed", it) }
                 if (!card.glassReady) i("picker glass not ready, fallback to solid card")
 
@@ -3535,9 +3579,9 @@ internal object HookEngine {
                 // 是纯色底（白），落定瞬间才变玻璃——这正是上次「弹出纯白」的原因。
                 bar.scaleX = 1f
                 bar.scaleY = 1f
-                setupGlass(card, activity)
+                setupGlass(card, activity, win)
                 if (!useGrid && remember != null) {
-                    setupGlass(allowCircle, activity)
+                    setupGlass(allowCircle, activity, win)
                 }
 
                 // 入场：以手指点的那一格为轴心，从 0.86 长大到 1 + 淡入。
@@ -3591,7 +3635,7 @@ internal object HookEngine {
     }
 
     /** 胶囊玻璃：按 Miuix 官方「轻透磨砂」装配，然后录制宿主背景。 */
-    private fun setupGlass(card: CapsuleCard, activity: Activity) {
+    private fun setupGlass(card: CapsuleCard, activity: Activity, win: Window? = null) {
         try {
             val density = activity.resources.displayMetrics.density
             val cw = card.capsuleWidth()
@@ -3605,6 +3649,26 @@ internal object HookEngine {
                 "glass setup cw=${cw.toInt()} ch=${ch.toInt()} dark=${card.darkGlass} " +
                     "blur=18dp eff=${CapsuleGlass.effect() != null}",
             )
+            // 系统侧点击接管的菜单跑在 ExLink 自己进程的透明 Activity 里，宿主的窗口在别的进程
+            // 录不到（captureBackdrop 只能录到自己那份空 decorView）。改用系统级「窗口背景模糊」：
+            // 让 SurfaceFlinger 把窗口后面的内容（微信/QQ…）糊掉，卡片只铺一层同样的半透 tint。
+            if (activity.packageName == Constants.SELF_PACKAGE) {
+                val blurPx = CapsuleGlass.blurRadiusPx(density)
+                val crossEnabled = runCatching {
+                    activity.windowManager.isCrossWindowBlurEnabled()
+                }.getOrDefault(false)
+                val applied = win != null && crossEnabled && runCatching {
+                    win.setBackgroundBlurRadius(blurPx)
+                    true
+                }.getOrDefault(false)
+                XLog.i("glass self-mode blurBehind=$applied crossEnabled=$crossEnabled px=$blurPx")
+                if (applied) {
+                    card.blurBehind = true
+                    card.invalidate()
+                    return
+                }
+                // 系统没开跨窗口模糊：保持原本的回退（半透 tint 透出背景，只是不糊）
+            }
             runCatching { activity.window?.decorView }.getOrNull()?.let { host ->
                 card.captureBackdrop(host)
             }
@@ -3653,6 +3717,10 @@ internal object HookEngine {
         /** 是否已成功录制过背景；失败时回退成纯色底。 */
         var glassReady = false
             private set
+
+        /** 系统侧（ExLink 进程）菜单：背景模糊由系统在窗口后面做（Window.setBackgroundBlurRadius），
+         *  这里只铺一层同样透明度的 tint，不再画自录 backdrop。 */
+        var blurBehind: Boolean = false
 
         /** 深浅色模式，玻璃 tint 的配色跟着走。 */
         var darkGlass: Boolean = false
@@ -3709,7 +3777,11 @@ internal object HookEngine {
             // 阴影先画：shadowPaint 的填充是半透明黑，随后会被玻璃盖住内侧，只在外围留一圈投影。
             canvas.drawPath(cardPath, shadowPaint)
             val node = backdropNode
-            if (glassReady && node != null && canvas.isHardwareAccelerated) {
+            if (blurBehind) {
+                // 背景已由系统在窗口后面糊好（Window.setBackgroundBlurRadius），这里只铺 tint。
+                tintPaint.color = CapsuleGlass.tint()
+                canvas.drawPath(cardPath, tintPaint)
+            } else if (glassReady && node != null && canvas.isHardwareAccelerated) {
                 // RenderNode 是按矩形区域画的：必须裁到圆角路径，
                 // 否则玻璃会铺成一个直角方块，把两端圆角整个盖掉。
                 canvas.save()
@@ -4131,6 +4203,9 @@ internal object HookEngine {
         var glassReady = false
             private set
 
+        /** 系统侧（ExLink 进程）：背景模糊交给系统窗口（Window.setBackgroundBlurRadius），只画 tint。 */
+        var blurBehind: Boolean = false
+
         /** 深浅色，玻璃 tint 跟着走。 */
         var darkGlass: Boolean = false
 
@@ -4177,7 +4252,10 @@ internal object HookEngine {
             canvas.drawPath(cardPath, shadowPaint)
             val node = backdropNode
             val glass = glassReady && node != null && canvas.isHardwareAccelerated
-            if (glass && node != null) {
+            if (blurBehind) {
+                tintPaint.color = CapsuleGlass.tint()
+                canvas.drawPath(cardPath, tintPaint)
+            } else if (glass && node != null) {
                 // 和胶囊同一套：模糊后的宿主背景 + 白色 tint，裁到卡片圆角内
                 canvas.save()
                 canvas.clipPath(cardPath)

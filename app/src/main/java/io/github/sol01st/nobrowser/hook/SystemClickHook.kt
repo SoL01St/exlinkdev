@@ -62,8 +62,6 @@ internal object SystemClickHook {
     private const val CONFIG_REFRESH_MS = 5000L
     /** token 有效期。 */
     private const val TOKEN_TTL_MS = 60_000L
-    /** 回放后的「一次放行」时间窗：宿主（微信）常会把同一次点击再发一次。 */
-    private const val SINGLE_PASS_MS = 3000L
     /** 日志上限，防刷屏。 */
     private const val MAX_LOGS = 500
 
@@ -72,6 +70,11 @@ internal object SystemClickHook {
         "rawUrl", "url", "webUrl", "link", "target_url", "targetUrl",
         "extraUrl", "redirectUrl", "loadUrl", "original_url", "href", "uri",
     )
+
+    /** sniffRealUrl 优先看的 key（小写比对）。 */
+    private val PREFERRED_URL_KEYS: Set<String> = URL_EXTRA_KEYS
+        .map { it.lowercase() }
+        .toSet() + setOf("jumpurl", "jump_url", "targeturl", "target_url")
 
     @Volatile private var installed = false
 
@@ -110,10 +113,6 @@ internal object SystemClickHook {
 
     private val tokens = ConcurrentHashMap<String, Pending>()
     private val seq = AtomicLong(0)
-
-    /** 回放出去的 URL + 时间：同一条链接马上又来一次时不重复拦（宿主重发）。 */
-    @Volatile private var replayUrl: String? = null
-    @Volatile private var replayAt: Long = 0L
 
     /** 最近一次读到的配置（后台线程写、wm 线程读）。 */
     @Volatile private var cfgApps: List<TargetApp> = emptyList()
@@ -202,8 +201,6 @@ internal object SystemClickHook {
                 log(module, "replay restore failed token=$token")
                 return false
             }
-            replayUrl = rec.url
-            replayAt = SystemClock.elapsedRealtime()
             log(module, "replay ok url=${rec.url.take(120)}")
             return true
         }
@@ -249,21 +246,29 @@ internal object SystemClickHook {
             log(module, "skip:no-url caller=$callingPkg target=$target data=${intent.dataString?.take(80)} extras=[$keys]")
             return false
         }
-        val openUrl = UrlUtil.unwrapRedirect(rawUrl).ifBlank { rawUrl }
+        var openUrl = UrlUtil.unwrapRedirect(rawUrl).ifBlank { rawUrl }
         if (!openUrl.startsWith("http", true)) {
             log(module, "skip:non-http caller=$callingPkg url=${openUrl.take(120)}")
             return false
         }
 
-        // 5) 回放后宿主重发同一条链接：放行（一次性）
-        if (replayAt > 0 && now - replayAt < SINGLE_PASS_MS && replayUrl == openUrl) {
-            replayAt = 0L
-            replayUrl = null
-            log(module, "single-pass ${openUrl.take(120)}")
-            return false
+        // 空壳中转页（QQ 邮箱 wx.mail.qq.com/xmspamcheck/xmsafejump、钉钉 qr.dingtalk.com/common_webview.html）：
+        // URL 本身不带真实链接，得反过来从 Intent 的 extras 里挖（与 app 内 HookEngine 同一套逻辑）。
+        if (openUrl == rawUrl && UrlUtil.isBareRelay(rawUrl)) {
+            if (UrlUtil.isMailDetailRelay(rawUrl)) {
+                log(module, "skip:mail-detail caller=$callingPkg url=${rawUrl.take(120)}")
+                return false
+            }
+            val sniffed = sniffRealUrl(intent, rawUrl)
+            if (sniffed == null) {
+                log(module, "skip:relay-bare caller=$callingPkg url=${rawUrl.take(120)}")
+                return false
+            }
+            log(module, "relay-bare caller=$callingPkg url=${rawUrl.take(80)} sniffed=${sniffed.take(120)}")
+            openUrl = sniffed
         }
 
-        // 6) 白名单 / 客户端专用页：放行
+        // 5) 白名单 / 客户端专用页：放行
         val white = app.whiteUrls.filter { it !in app.disabledWhiteUrls }
         if (UrlUtil.matchWhite(openUrl, white)) {
             log(module, "whitelisted caller=$callingPkg url=${openUrl.take(120)}")
@@ -299,6 +304,8 @@ internal object SystemClickHook {
 
         val menuIntent = Intent(Intent.ACTION_VIEW, Uri.parse(openUrl)).apply {
             component = ComponentName(Constants.SELF_PACKAGE, CLICK_MENU_CLASS)
+            // 不要 Activity 级转场动画（菜单自己会缩放淡入；不关掉的话各宿主表现不一）
+            addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
             putExtra(EXTRA_TOKEN, token)
             putExtra(EXTRA_URL, openUrl)
             putExtra(EXTRA_CALLER, callingPkg)
@@ -460,11 +467,117 @@ internal object SystemClickHook {
             val v = runCatching { extras.getString(k) }.getOrNull()?.trim()
             if (!v.isNullOrBlank() && isHttp(v)) return v
         }
+        // 链接藏在一段文本/JSON 里（网易邮箱把页面地址塞在 extras 的 config 字符串中）：
+        // 与 app 内 HookEngine.strictSniff 一样，对 extras 的值做 findUrl。
+        for (k in keys) {
+            val v = runCatching { extras.get(k)?.toString() }.getOrNull() ?: continue
+            UrlUtil.findUrl(v.take(MAX_SNIFF_CHARS))?.let { return it }
+        }
+        for (k in extras.keySet()) {
+            val v = runCatching { extras.get(k)?.toString() }.getOrNull() ?: continue
+            UrlUtil.findUrl(v.take(MAX_SNIFF_CHARS))?.let { return it }
+        }
         return null
     }
 
+    /** findUrl 兜底时单个 extras 值最多看这么多字符（防超大 JSON 拖慢 wm 线程）。 */
+    private const val MAX_SNIFF_CHARS = 20000
+
     private fun isHttp(raw: String): Boolean =
         raw.startsWith("http://", true) || raw.startsWith("https://", true)
+
+    /** 空壳中转页挖真实链接：从 Intent 的 extras 里找 http 候选（与 app 内 pickRealUrl 一套规则）。 */
+    private fun sniffRealUrl(intent: Intent, relayUrl: String): String? {
+        val candidates = ArrayList<Pair<String, String>>() // key -> url
+        collectCandidates("", runCatching { intent.extras }.getOrNull(), 0, relayUrl, candidates)
+        if (candidates.isEmpty()) return null
+        val preferred = candidates.firstOrNull { (key, _) ->
+            key.substringAfterLast('.').lowercase() in PREFERRED_URL_KEYS
+        }
+        return (preferred ?: candidates.first()).second
+    }
+
+    private fun collectCandidates(
+        prefix: String,
+        b: android.os.Bundle?,
+        depth: Int,
+        relayUrl: String,
+        out: MutableList<Pair<String, String>>,
+    ) {
+        if (b == null || depth > 3) return
+        for (k in b.keySet()) {
+            if (k.contains("config", true)) continue
+            val v = runCatching { b.get(k) }.getOrNull() ?: continue
+            collectValue("$prefix$k", v, depth, relayUrl, out)
+        }
+    }
+
+    private fun collectValue(
+        key: String,
+        v: Any?,
+        depth: Int,
+        relayUrl: String,
+        out: MutableList<Pair<String, String>>,
+    ) {
+        if (v == null || depth > 5) return
+        when (v) {
+            is android.os.Bundle -> collectCandidates("$key.", v, depth + 1, relayUrl, out)
+            is Map<*, *> -> for ((mk, mv) in v) collectValue("$key.$mk", mv, depth + 1, relayUrl, out)
+            is Iterable<*> -> {
+                var i = 0
+                for (item in v) {
+                    collectValue("$key[$i]", item, depth + 1, relayUrl, out)
+                    i++
+                }
+            }
+            is Array<*> -> v.forEachIndexed { i, item ->
+                collectValue("$key[$i]", item, depth + 1, relayUrl, out)
+            }
+            is org.json.JSONObject -> for (mk in v.keys()) {
+                collectValue("$key.$mk", v.opt(mk), depth + 1, relayUrl, out)
+            }
+            is org.json.JSONArray -> for (i in 0 until v.length()) {
+                collectValue("$key[$i]", v.opt(i), depth + 1, relayUrl, out)
+            }
+            is CharSequence -> addCandidate(key, v.toString(), depth, relayUrl, out)
+            else -> {
+                val text = runCatching { v.toString() }.getOrNull() ?: return
+                addCandidate(key, text, depth, relayUrl, out)
+            }
+        }
+    }
+
+    private fun addCandidate(
+        key: String,
+        text: String,
+        depth: Int,
+        relayUrl: String,
+        out: MutableList<Pair<String, String>>,
+    ) {
+        if (text.isBlank() || text.length > 8192) return
+        val head = text.trimStart()
+        if (head.startsWith("{") || head.startsWith("[")) {
+            val node = runCatching { org.json.JSONTokener(head).nextValue() }.getOrNull()
+            if (node != null) {
+                collectValue(key, node, depth + 1, relayUrl, out)
+                return
+            }
+        }
+        val url = UrlUtil.findUrl(text) ?: return
+        if (url == relayUrl) return
+        if (UrlUtil.isRelayHost(url)) return
+        if (isStaticAsset(url)) return
+        out.add(key to url)
+    }
+
+    /** 配置里夹带的脚本/图片地址：拦到这些等于没拦，还不如保持原链接。 */
+    private fun isStaticAsset(url: String): Boolean {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        return path.endsWith(".js") || path.endsWith(".css") || path.endsWith(".map") ||
+            path.endsWith(".png") || path.endsWith(".jpg") || path.endsWith(".jpeg") ||
+            path.endsWith(".webp") || path.endsWith(".gif") || path.endsWith(".svg") ||
+            path.endsWith(".json")
+    }
 
     // ---------------------------------------------------------------- 反射工具
 

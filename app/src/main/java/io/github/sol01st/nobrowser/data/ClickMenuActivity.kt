@@ -2,7 +2,11 @@ package io.github.sol01st.nobrowser.data
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Bundle
+import android.view.WindowInsetsController
+import android.view.WindowManager
 import io.github.sol01st.nobrowser.hook.SystemClickHook
 import io.github.sol01st.nobrowser.hook.SystemClickMenu
 
@@ -22,6 +26,10 @@ class ClickMenuActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Activity 级转场各宿主表现不一（微信里是从右往左滑入），菜单进场交给胶囊自己的缩放。
+        runCatching { overridePendingTransition(0, 0) }
+        runCatching { window?.setWindowAnimations(0) }
+        setupTransparentBars()
         dispatch(intent)
     }
 
@@ -29,6 +37,25 @@ class ClickMenuActivity : Activity() {
         super.onNewIntent(newIntent)
         setIntent(newIntent)
         dispatch(newIntent)
+    }
+
+    /**
+     * 透明菜单壳默认会把状态栏变成一整条黑（主题没画系统栏背景、也没有透明色）。
+     * 这里让系统栏透明、图标颜色跟随深浅色，弹出菜单时上下的内容就还是宿主的画面。
+     */
+    private fun setupTransparentBars() {
+        runCatching {
+            val w = window ?: return@runCatching
+            w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
+            w.statusBarColor = Color.TRANSPARENT
+            w.navigationBarColor = Color.TRANSPARENT
+            val light = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) !=
+                Configuration.UI_MODE_NIGHT_YES
+            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            w.insetsController?.setSystemBarsAppearance(if (light) mask else 0, mask)
+        }
     }
 
     private fun dispatch(i: Intent?) {

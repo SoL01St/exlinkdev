@@ -443,15 +443,23 @@ fun AppRoot() {
                         }
                     }
                     else -> {
-                        val updated = apps.map { app ->
-                            if (app.packageName in installedPkgs) {
-                                app.copy(enabled = app.packageName in remote)
-                            } else {
-                                app
+                        // 只勾了系统框架（system-only 实验）：scope 里没有任何本模块管理的应用，
+                        // 这时不能把各应用的 enabled 同步成 false——否则 system_server 侧读配置
+                        // 全是「未启用」，点击接管直接失效。保留 enabled 原样，由 system 侧 hook 兜底。
+                        val managedInScope = remote.filter { it in installedPkgs }
+                        if (managedInScope.isEmpty()) {
+                            if (!silent) HintState.show(Str.t("已同步作用域：%d 个应用", remote.size))
+                        } else {
+                            val updated = apps.map { app ->
+                                if (app.packageName in installedPkgs) {
+                                    app.copy(enabled = app.packageName in remote)
+                                } else {
+                                    app
+                                }
                             }
+                            persist(updated)
+                            if (!silent) HintState.show(Str.t("已同步作用域：%d 个应用", remote.size))
                         }
-                        persist(updated)
-                        if (!silent) HintState.show(Str.t("已同步作用域：%d 个应用", remote.size))
                     }
                 }
                 val info = withContext(Dispatchers.IO) { ModuleState.query() }
@@ -503,7 +511,18 @@ fun AppRoot() {
 
     fun syncScope(pkg: String, enabled: Boolean, silent: Boolean = false) {
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { ScopeManager.setScope(pkg, enabled) }
+            val ok = withContext(Dispatchers.IO) {
+                // 只勾系统框架（system-only）模式：scope 里只有 system、没有任何本模块管理的应用，
+                // 这时不该再往 scope 里写 app——写进去会让 syncFromScope 把其它应用的 enabled
+                // 覆写成「是否在 scope 里」，system_server 侧读到全是未启用，点击接管直接失效。
+                val cur = ScopeManager.readScope()
+                val installedPkgs = installed.map { it.pkg }.toHashSet()
+                if (cur != null && Constants.SYSTEM_FRAMEWORK in cur && cur.none { it in installedPkgs }) {
+                    true
+                } else {
+                    ScopeManager.setScope(pkg, enabled)
+                }
+            }
             // 成功不提示：开关与应用页行的状态本身就是反馈，只在下发失败时说话
             if (silent || ok) return@launch
             HintState.show(Str.t("作用域同步失败：LSPosed 未启用模块"))

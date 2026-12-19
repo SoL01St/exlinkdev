@@ -49,6 +49,8 @@ internal object SystemClickMenu {
     fun show(activity: Activity, newToken: String, url: String, callerPkg: String) {
         token = newToken
         currentUrl = url
+        // 菜单里点「复制」时，用发起方（微信/QQ…）当复制来源，气泡与黑名单照常生效
+        HookEngine.selfCopySource = callerPkg
 
         val raw = runCatching {
             activity.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)

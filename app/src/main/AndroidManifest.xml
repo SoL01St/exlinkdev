@@ -55,7 +55,7 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:launchMode="singleTop"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@style/Theme.NiXiang.MenuHost" />
 
         <!-- 主界面：不导出，只允许应用内部（含 EntryActivity）启动。
              这样即使桌面图标隐藏了，也不会被第三方应用直接拉起。 -->

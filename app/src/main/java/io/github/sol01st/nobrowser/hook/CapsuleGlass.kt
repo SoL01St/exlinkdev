@@ -72,6 +72,9 @@ object CapsuleGlass {
 
     fun effect(): RenderEffect? = renderEffect
 
+    /** 模糊半径（像素）。系统侧「窗口背景模糊」用同一个值。 */
+    fun blurRadiusPx(density: Float): Int = (BLUR_DP * density + 0.5f).toInt()
+
     fun paddingPx(): Float = paddingPxValue
 
     /** 玻璃上覆盖的 tint 颜色（含 alpha）。 */
