@@ -3096,6 +3096,25 @@ internal object HookEngine {
                         .withEndAction { runCatching { dialog.dismiss() } }
                         .start()
                     fadeDim(0f)
+                    if (selfMode) {
+                        // 系统侧菜单的毛玻璃是跨窗口模糊（setBackgroundBlurRadius），画在窗口背后，
+                        // 不会跟着内容 alpha 淡出：bar 已经透明、窗口还在的那 160ms 里，屏幕上会
+                        // 剩一块模糊的圆角矩形再「啪」地消失。blur 半径跟内容一起收到 0。
+                        val fromPx = CapsuleGlass.blurRadiusPx(activity.resources.displayMetrics.density)
+                        ValueAnimator.ofFloat(fromPx.toFloat(), 0f).apply {
+                            duration = CHOOSER_FADE_MS
+                            addUpdateListener { anim ->
+                                if (dialog.isShowing) {
+                                    runCatching {
+                                        dialog.window?.setBackgroundBlurRadius(
+                                            (anim.animatedValue as Float).toInt(),
+                                        )
+                                    }
+                                }
+                            }
+                            start()
+                        }
+                    }
                 }
             }
 
