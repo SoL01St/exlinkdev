@@ -111,10 +111,62 @@ internal object SystemClickHook {
         val userId: Int,
         val url: String,
         val at: Long,
+        val caller: String,
+        val target: String,
     )
 
     private val tokens = ConcurrentHashMap<String, Pending>()
     private val seq = AtomicLong(0)
+
+    /**
+     * 刚被「应用内打开」放行过的链接。
+     *
+     * QQ / TIM 点链接先启动的是转发壳 QQBrowserDelegationActivity，放行后它自己再
+     * startActivity 一次真正的网页容器 QQBrowserActivity —— 这一跳不能再弹菜单
+     * （旧 app 内模式由 caller 规则天然放行，系统侧只看得到包名，只能靠这条记录区分）。
+     */
+    private class ReplayPass(val caller: String, val target: String, val url: String, val at: Long)
+    private const val REPLAY_PASS_MS = 4000L
+    private val replayPasses = ArrayList<ReplayPass>()
+
+    private fun recordReplayPass(rec: Pending) {
+        if (rec.caller.isEmpty() || rec.target.isEmpty()) return
+        val now = SystemClock.elapsedRealtime()
+        synchronized(replayPasses) {
+            replayPasses.removeAll { now - it.at > REPLAY_PASS_MS }
+            if (replayPasses.size >= 8) replayPasses.removeAt(0)
+            replayPasses.add(ReplayPass(rec.caller, rec.target, rec.url, now))
+        }
+    }
+
+    /** 同一个发起 app、同一条链接，但目标换成了另一个容器 → 壳的二次转发，放行一次。 */
+    private fun consumeReplayPass(caller: String, target: String, url: String): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(replayPasses) {
+            val it = replayPasses.iterator()
+            while (it.hasNext()) {
+                val p = it.next()
+                if (now - p.at > REPLAY_PASS_MS) { it.remove(); continue }
+                if (p.caller != caller || p.target == target) continue
+                if (!sameLink(p.url, url)) continue
+                it.remove()
+                return true
+            }
+        }
+        return false
+    }
+
+    /** 同一条链接：完全相同，或 host + path 相同（壳转发时可能补上 query 参数）。 */
+    private fun sameLink(a: String, b: String): Boolean {
+        if (a == b) return true
+        val pa = runCatching { Uri.parse(a) }.getOrNull() ?: return false
+        val pb = runCatching { Uri.parse(b) }.getOrNull() ?: return false
+        val ha = pa.host ?: return false
+        val hb = pb.host ?: return false
+        val pathA = pa.path ?: ""
+        val pathB = pb.path ?: ""
+        return ha == hb && pathA == pathB && pathA.length > 1
+    }
 
     /** 最近一次读到的配置（后台线程写、wm 线程读）。 */
     @Volatile private var cfgApps: List<TargetApp> = emptyList()
@@ -244,6 +296,7 @@ internal object SystemClickHook {
                 log(module, "replay restore failed token=$token")
                 return false
             }
+            recordReplayPass(rec)
             log(module, "replay ok url=${rec.url.take(120)}")
             return true
         }
@@ -317,7 +370,13 @@ internal object SystemClickHook {
             openUrl = sniffed
         }
 
-        // 5) 白名单 / 客户端专用页：放行
+        // 5) 刚放行过的同一条链接被转发壳换成真正的网页容器：放行，别再弹一次菜单
+        if (consumeReplayPass(callingPkg, target, openUrl)) {
+            log(module, "replay-pass caller=$callingPkg target=$target url=${openUrl.take(120)}")
+            return false
+        }
+
+        // 6) 白名单 / 客户端专用页：放行
         val white = app.whiteUrls.filter { it !in app.disabledWhiteUrls }
         if (UrlUtil.matchWhite(openUrl, white)) {
             log(module, "whitelisted caller=$callingPkg url=${openUrl.take(120)}")
@@ -346,6 +405,8 @@ internal object SystemClickHook {
             userId = userId,
             url = openUrl,
             at = now,
+            caller = callingPkg,
+            target = target,
         )
         val cut = now - TOKEN_TTL_MS
         if (tokens.size > 16) tokens.values.removeAll { it.at < cut }
