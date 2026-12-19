@@ -89,10 +89,11 @@ internal fun buildSelfCheckReport(context: Context, audits: List<RuleAudit.Audit
         }
         appendLine("${app.appName} ${app.packageName}$ver · $state")
         app.rules.forEach { rule ->
-            val flag = when (rule.found) {
-                true -> "OK  "
-                false -> "FAIL"
-                null -> "??  "
+            val flag = when {
+                rule.external -> "SKIP"
+                rule.found == true -> "OK  "
+                rule.found == false -> "FAIL"
+                else -> "??  "
             }
             val toggle = if (rule.ruleEnabled) "" else Str.t(" (已关闭)")
             appendLine("  $flag ${rule.scope.padEnd(6)} ${rule.activityName}$toggle")
@@ -206,6 +207,7 @@ internal fun SelfCheckDetails(summary: SelfCheckSummary) {
                 summary = when {
                     !app.installed -> Str.t("未安装")
                     app.rules.isEmpty() -> Str.t("没有配置规则")
+                    app.total == 0 && app.rules.isNotEmpty() -> Str.t("%d 条规则", app.rules.size)
                     app.ok -> Str.t("%d 条规则 · 全部有效", app.total)
                     else -> Str.t("%d 条规则 · %d 条已失效", app.total, app.broken.size)
                 },
@@ -258,15 +260,17 @@ internal fun SelfCheckDetails(summary: SelfCheckSummary) {
 /** 单条规则的核对结果。 */
 @Composable
 private fun RuleAuditLine(rule: RuleAudit.AuditRule) {
-    val color = when (rule.found) {
-        true -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-        false -> WarnColorStrong
-        null -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val color = when {
+        rule.external -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+        rule.found == true -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+        rule.found == false -> WarnColorStrong
+        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
     }
-    val flag = when (rule.found) {
-        true -> Str.t("有效")
-        false -> Str.t("失效")
-        null -> Str.t("未知")
+    val flag = when {
+        rule.external -> Str.t("外部目标 · 不核对")
+        rule.found == true -> Str.t("有效")
+        rule.found == false -> Str.t("失效")
+        else -> Str.t("未知")
     }
     val scopeText = if (rule.scope == "caller") Str.t("发起方") else Str.t("目标页")
     Column(Modifier.padding(start = 52.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {

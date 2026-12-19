@@ -31,6 +31,11 @@ object RuleAudit {
         val wildcard: Boolean,
         /** 规则自身的开关，关掉的不参与计分但仍列出来。 */
         val ruleEnabled: Boolean,
+        /**
+         * 外部目标：scope=target 且类名不属于宿主包（例如酷安规则里登记的 Via 的
+         * Trampoline）。这类类名本来就不在宿主 manifest 里，核对不了，也不算失效。
+         */
+        val external: Boolean = false,
     )
 
     /** 一个应用的核对结果。 */
@@ -75,13 +80,15 @@ object RuleAudit {
             ?: emptySet()
 
         val rules = app.rules.map { rule ->
+            val external = isExternalTarget(app.packageName, rule)
             AuditRule(
                 activityName = rule.activityName,
                 scope = rule.scope,
                 extrasKey = rule.extrasKey,
-                found = if (info == null) null else matchesAny(rule, activities),
+                found = if (info == null || external) null else matchesAny(rule, activities),
                 wildcard = rule.activityName.any { it == '*' || it == '?' },
                 ruleEnabled = rule.enabled,
+                external = external,
             )
         }
 
@@ -93,6 +100,21 @@ object RuleAudit {
             versionName = info?.versionName,
             rules = rules,
         )
+    }
+
+    /**
+     * 规则指向的是不是「别的应用」里的类名。
+     *
+     * 只有 scope=target、类名不带通配、且不属于宿主包前缀时才算——比如酷安的
+     * `mark.via.Trampoline`（Via 浏览器里接收网页 Activity）。自己去宿主清单里找它
+     * 只会必然落空、误报失效。带通配（`*`）的规则本来就是模糊匹配，不算外部。
+     */
+    private fun isExternalTarget(pkg: String, rule: LinkRule): Boolean {
+        if (rule.isCaller()) return false
+        val name = rule.activityName.trim()
+        if (name.isEmpty() || name.any { it == '*' || it == '?' }) return false
+        if (name.equals(pkg, ignoreCase = true)) return false
+        return !name.startsWith("$pkg.", ignoreCase = true)
     }
 
     /** 至少有一个真实 Activity 能被这条规则匹配到，才算有效。 */
