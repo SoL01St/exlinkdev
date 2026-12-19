@@ -1500,6 +1500,19 @@ internal object HookEngine {
 
     internal fun activeChooserDialog(): Dialog? = activeChooser
 
+    internal fun activePickerDialog(): Dialog? = activePicker
+
+    /**
+     * 系统侧菜单（ClickMenuActivity）里刚点过「其他浏览器」的时间。
+     *
+     * 选择器挂在同一个透明 Activity 上、而且要等菜单淡出后才创建（CHOOSER_FADE_MS + 40ms），
+     * 菜单 dismiss 后的收尾据此判断要不要等它，别提前把 Activity finish 掉。
+     */
+    @Volatile private var selfPickerRequestedAt = 0L
+
+    internal fun selfPickerRequestedRecently(): Boolean =
+        selfPickerRequestedAt > 0L && SystemClock.uptimeMillis() - selfPickerRequestedAt < 2000L
+
     /** 规则直跳。被白名单直接放行和胶囊点右半边走的是同一条出口。 */
     private fun ruleJump(activity: Activity, url: String, browserUrl: String, rule: DispatchRule) {
         openByRule(activity, url, browserUrl, rule)
@@ -2069,6 +2082,9 @@ internal object HookEngine {
         originX: Int = -1,
         originY: Int = -1,
     ) {
+        if (activity.packageName == Constants.SELF_PACKAGE) {
+            selfPickerRequestedAt = SystemClock.uptimeMillis()
+        }
         android.os.Handler(Looper.getMainLooper()).postDelayed({
             runCatching { showBrowserPicker(activity, url, anchor, originX, originY) }
                 .onFailure {
@@ -2498,7 +2514,10 @@ internal object HookEngine {
                         val ok = win3 != null &&
                             runCatching { activity.windowManager.isCrossWindowBlurEnabled() }.getOrDefault(false) &&
                             runCatching { win3.setBackgroundBlurRadius(px); true }.getOrDefault(false)
-                        XLog.i("picker glass self-mode blurBehind=$ok px=$px")
+                        XLog.i(
+                            "picker glass self-mode blurBehind=$ok px=$px " +
+                                "translucent=${windowTranslucent(win3)}",
+                        )
                         if (ok) card.blurBehind = true
                     } else {
                         activity.window?.decorView?.let { host -> card.captureBackdrop(host) }
@@ -2517,15 +2536,7 @@ internal object HookEngine {
                     .setInterpolator(DecelerateInterpolator(1.5f))
                     .start()
                 scroll.animate().alpha(1f).setDuration(PICKER_CONTENT_FADE_MS).start()
-                // 遮罩同步淡上来
-                val w2 = dialog.window
-                ValueAnimator.ofFloat(0f, PICKER_DIM).apply {
-                    duration = PICKER_EXPAND_MS
-                    addUpdateListener { anim ->
-                        runCatching { w2?.setDimAmount(anim.animatedValue as Float) }
-                    }
-                    start()
-                }
+                // 不暗化背景（用户要求）：dimAmount 保持 0，菜单之外的画面维持原亮度
             }
         }.onFailure {
             pickerHold.remove(activity)
@@ -2706,11 +2717,10 @@ internal object HookEngine {
     private const val PICKER_ICON_GAP_DP = 10
     private const val PICKER_ROW_TAIL_DP = 14
     private const val PICKER_ICON_DP = 24
-    /** 浏览器列表：形变时长、内容淡入、终态遮罩浓度。 */
+    /** 浏览器列表：形变时长、内容淡入。 */
     private const val PICKER_EXPAND_MS = 240L
     private const val PICKER_EXPAND_SCALE = 0.90f
     private const val PICKER_CONTENT_FADE_MS = 140L
-    private const val PICKER_DIM = 0.10f
 
     /** 系统给「浏览器」这个角色留的分类，比看谁能打开 http 更准。 */
     private const val APP_BROWSER_CATEGORY = "android.intent.category.APP_BROWSER"
@@ -3545,8 +3555,7 @@ internal object HookEngine {
             lastChooserShownAt = SystemClock.elapsedRealtime()
             // 入场动画不在 show 后立刻启动：位置是在下面 bar.post 里 placeCapsule 才定下来的，
             // 而且玻璃必须在 scale=1 时先录好（否则放大全程是纯色底，落定才变玻璃→闪白）。
-            // 遮罩不依赖位置，可以现在就淡。
-            fadeDim(0.10f, CHOOSER_ENTER_MS)
+            // 不暗化背景（用户要求）：dimAmount 保持 0，菜单之外的画面维持原亮度
             dialog.setOnDismissListener {
                 if (activeChooser === dialog) activeChooser = null
                 // 用户没点任何一半（点胶囊外面、按返回键、Dialog 被系统收走）＝ 放弃这次跳转。
@@ -3635,6 +3644,11 @@ internal object HookEngine {
     }
 
     /** 胶囊玻璃：按 Miuix 官方「轻透磨砂」装配，然后录制宿主背景。 */
+    /** PhoneWindow.isTranslucent()：跨窗口模糊（ProcessBlur）要求为 true，否则模糊半径被当成 0。 */
+    private fun windowTranslucent(win: Window?): Boolean? = runCatching {
+        win?.javaClass?.getMethod("isTranslucent")?.invoke(win) as? Boolean
+    }.getOrNull()
+
     private fun setupGlass(card: CapsuleCard, activity: Activity, win: Window? = null) {
         try {
             val density = activity.resources.displayMetrics.density
@@ -3661,7 +3675,10 @@ internal object HookEngine {
                     win.setBackgroundBlurRadius(blurPx)
                     true
                 }.getOrDefault(false)
-                XLog.i("glass self-mode blurBehind=$applied crossEnabled=$crossEnabled px=$blurPx")
+                XLog.i(
+                    "glass self-mode blurBehind=$applied crossEnabled=$crossEnabled px=$blurPx " +
+                        "translucent=${windowTranslucent(win)}",
+                )
                 if (applied) {
                     card.blurBehind = true
                     card.invalidate()

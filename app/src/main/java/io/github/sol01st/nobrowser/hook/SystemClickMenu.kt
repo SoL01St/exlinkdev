@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import io.github.sol01st.nobrowser.core.Constants
 import io.github.sol01st.nobrowser.core.DefaultRules
 import io.github.sol01st.nobrowser.core.DispatchRule
@@ -192,8 +193,43 @@ internal object SystemClickMenu {
             } else {
                 null
             },
-            onDismiss = { activity.finish() },
+            onDismiss = { finishAfterMenu(activity) },
         )
+    }
+
+    /**
+     * 菜单消失后的收尾。
+     *
+     * 点「其他浏览器」时选择器紧接着（菜单淡出后 40ms）弹在同一个透明的
+     * ClickMenuActivity 上：这时若立刻 finish，选择器的窗口 token 随 Activity 销毁失效，
+     * 列表就弹不出来了。所以先等选择器亮起来、再等它关掉，然后才退出；
+     * 其它出口（应用内 / 目标 / 复制 / 分享 / 点空白）没有选择器，直接退出。
+     */
+    private fun finishAfterMenu(activity: Activity) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (!HookEngine.selfPickerRequestedRecently()) {
+            runCatching { activity.finish() }
+            return
+        }
+        val deadline = SystemClock.uptimeMillis() + 600L
+        val check = object : Runnable {
+            override fun run() {
+                if (activity.isFinishing || activity.isDestroyed) return
+                val picker = HookEngine.activePickerDialog()
+                if (picker != null && picker.isShowing) {
+                    // 选择器亮着：等它关（选完浏览器 / 点空白取消）
+                    main.postDelayed(this, 120L)
+                    return
+                }
+                if (picker == null && SystemClock.uptimeMillis() < deadline) {
+                    // 选择器要等菜单淡出后才创建，给它一点时间
+                    main.postDelayed(this, 60L)
+                    return
+                }
+                runCatching { activity.finish() }
+            }
+        }
+        main.postDelayed(check, 60L)
     }
 
     /** 短链后台展开：展开 → 重新匹配 → 回填缓存 → 回主线程。 */

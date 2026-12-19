@@ -9,7 +9,8 @@
 
     <!-- 系统侧点击接管的透明菜单宿主：
          · 去掉 Activity 级转场（各宿主表现不一，微信里是从右往左滑入；进场动画交给胶囊自己的缩放）
-         · 系统栏保持透明，否则弹出菜单时状态栏会变成一整条黑 -->
+         · 系统栏保持透明，否则弹出菜单时状态栏会变成一整条黑
+         · dialogTheme 指向 MenuDialog：菜单/选择器的 Dialog 走这个主题，才有 windowIsTranslucent -->
     <style name="Theme.NiXiang.MenuHost" parent="@android:style/Theme.Translucent.NoTitleBar">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsTranslucent">true</item>
@@ -20,5 +21,18 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:dialogTheme">@style/Theme.NiXiang.MenuDialog</item>
+    </style>
+
+    <!-- 菜单 / 浏览器列表的 Dialog 主题。
+         系统的跨窗口模糊（Window.setBackgroundBlurRadius）在 DecorView 里要求
+         window.isTranslucent() 为真，否则模糊半径会被当成 0——默认的 Dialog 主题不是
+         translucent，所以毛玻璃一直是纯 tint。这里显式打开 windowIsTranslucent。 -->
+    <style name="Theme.NiXiang.MenuDialog" parent="@android:style/Theme.DeviceDefault.Dialog">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
     </style>
 </resources>
