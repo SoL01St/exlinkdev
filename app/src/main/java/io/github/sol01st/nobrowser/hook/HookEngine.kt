@@ -2218,12 +2218,18 @@ internal object HookEngine {
             val dialog = Dialog(activity)
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
 
+            /** 系统侧菜单：窗口模糊是整块窗口矩形，窗口必须 = 卡片本身（不留阴影 padding），
+             *  否则模糊会在卡片外多出一圈直角框。 */
+            val selfMode = activity.packageName == Constants.SELF_PACKAGE
+            val shadowPadDp = if (selfMode) 0 else CHOOSER_SHADOW_DP
+
             val card = RoundCard(activity).apply {
                 fillColor = fill
                 strokeColor = stroke
                 shadowColorValue = shadowColor
                 darkGlass = dark
             }
+            if (selfMode) card.setNoShadowPad()
             // 行放在 ScrollView 里：浏览器多的时候不截断，超出卡片高度就滚动
             val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
             val scroll = android.widget.ScrollView(activity).apply {
@@ -2336,7 +2342,12 @@ internal object HookEngine {
             dialog.setCanceledOnTouchOutside(true)
 
             val win = dialog.window ?: return@runCatching
-            win.setBackgroundDrawableResource(android.R.color.transparent)
+            if (selfMode) {
+                // 窗口背景给一个圆角 16dp 的透明 drawable：跨窗口模糊按它的 outline 圆角裁形状
+                win.setBackgroundDrawable(roundedWindowBg(16f * activity.resources.displayMetrics.density))
+            } else {
+                win.setBackgroundDrawableResource(android.R.color.transparent)
+            }
             win.setGravity(Gravity.TOP or Gravity.START)
             win.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
             applyNoImeSteal(win)
@@ -2368,7 +2379,7 @@ internal object HookEngine {
             // 卡片四边各留了 CHOOSER_SHADOW_DP 的自绘阴影 padding，宽度要一起算上，
             // 否则量出来的宽度里内容区会被阴影吃掉 2×10dp。
             val pickerW = (widestText + dp(PICKER_ROW_LEAD_DP + PICKER_ICON_DP + PICKER_ICON_GAP_DP +
-                PICKER_ROW_TAIL_DP) + dp(CHOOSER_SHADOW_DP) * 2 + dp(6))
+                PICKER_ROW_TAIL_DP) + dp(shadowPadDp) * 2 + dp(6))
                 .toInt()
                 .coerceIn(
                     dp(PICKER_MIN_WIDTH_DP),
@@ -2400,7 +2411,7 @@ internal object HookEngine {
 
             // Dialog 与胶囊共用同一个坐标原点（状态栏下方），anchor 已经是视觉坐标，
             // 窗口坐标仍然要减掉自绘阴影的 padding
-            val shadowPad = dp(CHOOSER_SHADOW_DP)
+            val shadowPad = dp(shadowPadDp)
             val innerW = (card.measuredWidth - shadowPad * 2).coerceAtLeast(1)
             val innerH = (card.measuredHeight - shadowPad * 2).coerceAtLeast(1)
             val maxX = (screenW - innerW).coerceAtLeast(0)
@@ -2895,6 +2906,11 @@ internal object HookEngine {
             /** 网格还是经典。两套设置互不影响，选哪套就只用哪套。 */
             val useGrid = gestures.style == CapsuleStyle.GRID
 
+            /** 系统侧菜单：窗口模糊是整块窗口矩形，窗口必须 = 卡片本身（不留阴影 padding），
+             *  否则模糊会在卡片外多出一圈直角框。 */
+            val selfMode = activity.packageName == Constants.SELF_PACKAGE
+            val shadowPadDp = if (selfMode) 0 else CHOOSER_SHADOW_DP
+
             /**
              * 勾选状态：经典是右侧那颗圆，网格是底部那行方框。
              * 两种形态共用这一个变量，[performGesture] 里只认它。
@@ -2935,6 +2951,11 @@ internal object HookEngine {
                 strokeColor = capsuleStroke
                 shadowColorValue = shadowColor
                 darkGlass = dark
+            }
+            if (selfMode) {
+                classicCard.setNoShadowPad()
+                allowCircle.setNoShadowPad()
+                gridCard.setNoShadowPad()
             }
 
             val gridCheck = GridCheck(activity).apply {
@@ -2987,7 +3008,7 @@ internal object HookEngine {
                     // 而四格是固定宽度从左排起，右边就空出一大片。
                     // 钉死 = 四格宽 + 两侧阴影留白，内容区刚好装满四格。
                     if (useGrid) {
-                        dp(GRID_CELL_DP * gridVisible.size) + dp(CHOOSER_SHADOW_DP) * 2
+                        dp(GRID_CELL_DP * gridVisible.size) + dp(shadowPadDp) * 2
                     } else {
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     },
@@ -3002,11 +3023,11 @@ internal object HookEngine {
                 // 看着比胶囊本身还抢眼；勾选框只是个开关，尺寸应该退到次要位置。
                 // 间隙 = 20dp（两边各 10dp 阴影留白）+ marginStart，
                 // 取 -15dp 就是视觉上隔 5dp，贴着胶囊但不连在一起。
-                val side = dp(CLASSIC_DOT_DP + CHOOSER_SHADOW_DP * 2)
+                val side = dp(CLASSIC_DOT_DP + shadowPadDp * 2)
                 bar.addView(
                     allowCircle,
                     LinearLayout.LayoutParams(side, side).apply {
-                        marginStart = -dp(CHOOSER_SHADOW_DP + 5)
+                        marginStart = -dp(shadowPadDp + 5)
                     },
                 )
             } else {
@@ -3447,6 +3468,12 @@ internal object HookEngine {
             val win = dialog.window ?: return@runCatching null
             win.setBackgroundDrawableResource(android.R.color.transparent)
             win.setGravity(Gravity.TOP or Gravity.START)
+            if (selfMode) {
+                // 系统侧菜单：窗口背景给圆角透明 drawable（跨窗口模糊按它的 outline 圆角裁形状）
+                val radius = if (useGrid) 16f * activity.resources.displayMetrics.density
+                    else 24f * activity.resources.displayMetrics.density
+                win.setBackgroundDrawable(roundedWindowBg(radius))
+            }
             // 窗口只有胶囊那么大：默认带 FLAG_NOT_TOUCH_MODAL，点「空白处」的事件会直接落到
             // 宿主页面，Dialog 的 outside-touch 判定永远收不到 → 表现为点一下空白不消失、
             // 还要点第二下。清掉它变成模态窗口，空白处一按就关，顺手挡住误触宿主页面。
@@ -3471,8 +3498,13 @@ internal object HookEngine {
                 bar.measuredWidth.coerceAtLeast(1),
                 bar.measuredHeight.coerceAtLeast(1),
             )
+            if (selfMode && !useGrid) {
+                // 经典胶囊：圆角 = 胶囊高度的一半，量完才知道
+                val h = card.capsuleHeight().takeIf { it > 0f } ?: bar.measuredHeight.toFloat()
+                win.setBackgroundDrawable(roundedWindowBg(h / 2f))
+            }
 
-            val shadowPad = dp(CHOOSER_SHADOW_DP)
+            val shadowPad = dp(shadowPadDp)
             val overscroll = dp(CHOOSER_OVERSCROLL_DP)
             var maxX = (screenW - (bar.measuredWidth - shadowPad * 2)).coerceAtLeast(0)
             var maxY = (availH - (bar.measuredHeight - shadowPad * 2)).coerceAtLeast(0)
@@ -3644,6 +3676,19 @@ internal object HookEngine {
     }
 
     /** 胶囊玻璃：按 Miuix 官方「轻透磨砂」装配，然后录制宿主背景。 */
+    /**
+     * 窗口背景：透明圆角矩形。
+     *
+     * 跨窗口模糊（Window.setBackgroundBlurRadius）按窗口背景 drawable 的 outline 圆角裁形状，
+     * 传透明 resource 会得到圆角 0 的直角矩形——模糊区就会在卡片外多出一圈直角框。
+     * 这里给一个与卡片圆角一致的 outline，同时窗口本身不留阴影 padding，模糊区就与卡片重合。
+     */
+    private fun roundedWindowBg(radiusPx: Float): Drawable =
+        GradientDrawable().apply {
+            setColor(0x00000000)
+            cornerRadius = radiusPx
+        }
+
     /** PhoneWindow.isTranslucent()：跨窗口模糊（ProcessBlur）要求为 true，否则模糊半径被当成 0。 */
     private fun windowTranslucent(win: Window?): Boolean? = runCatching {
         win?.javaClass?.getMethod("isTranslucent")?.invoke(win) as? Boolean
@@ -3770,6 +3815,11 @@ internal object HookEngine {
             clipChildren = false
             clipToPadding = false
             setPadding(shadowPadPx, shadowPadPx, shadowPadPx, shadowPadPx)
+        }
+
+        /** 系统侧菜单（窗口模糊整块窗口）用：去掉阴影留白，窗口 = 卡片本身，模糊不再外溢。 */
+        fun setNoShadowPad() {
+            setPadding(0, 0, 0, 0)
         }
 
         /** 圆角半径：胶囊两头全圆。 */
@@ -4253,6 +4303,11 @@ internal object HookEngine {
             setWillNotDraw(false)
             orientation = VERTICAL
             setPadding(shadowPadPx, shadowPadPx, shadowPadPx, shadowPadPx)
+        }
+
+        /** 系统侧菜单（窗口模糊整块窗口）用：去掉阴影留白，窗口 = 卡片本身，模糊不再外溢。 */
+        fun setNoShadowPad() {
+            setPadding(0, 0, 0, 0)
         }
 
         override fun onDraw(canvas: Canvas) {
