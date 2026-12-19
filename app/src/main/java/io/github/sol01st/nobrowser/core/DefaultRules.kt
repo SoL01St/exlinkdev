@@ -1,7 +1,11 @@
 package io.github.sol01st.nobrowser.core
 
 /**
- * 内置规则：首页默认接管的 8 个应用（网易邮箱已移除：它的链接藏在对象里、只有 app 内 WebView 通道能拦，system-only 模式形同虚设）。
+ * 内置规则：首页默认接管的 9 个应用。
+ *
+ * 网易邮箱是唯一的例外：它的链接藏在对象里，系统侧拿到的 Intent 永远取不到 URL，
+ * 只能靠 app 内 WebView 通道拦 —— 用户需要自己把它加进 LSPosed 作用域。
+ * 系统侧 [io.github.sol01st.nobrowser.hook.SystemClickHook] 对它整包跳过。
  *
  * 判定思路是「默认放行，只拦登记过的入口」：
  * - scope=caller（入口白名单）：只有这些**发起方**页面里跳出去的链接才进入判定。
@@ -64,6 +68,19 @@ object DefaultRules {
         { "activityName": "com.tencent.qqmail.ftn.activity.FtnWebViewActivity", "extrasKey": "ExAuto", "scope": "target" }
       ],
       "whiteUrl": [ "=mail.qq.com", "exmail.qq.com", "w.mail.qq.com" ]
+    },
+    {
+      "appName": "网易邮箱",
+      "packageName": "com.netease.mobimail",
+      "isUse": true, "isTest": false, "isUserBuild": false, "frequent": true,
+      "askEachTime": true,
+      "rules": [
+        { "activityName": "com.netease.mobimail.module.conversation.ConversationActivity", "extrasKey": "ExAuto", "scope": "caller" },
+        { "activityName": "com.netease.mobimail.module.notificationbar.handler.NotificationActivity", "extrasKey": "ExAuto", "scope": "caller" },
+        { "activityName": "com.netease.mail.inappbrowser.InAppBrowser", "extrasKey": "ExAuto", "scope": "caller" },
+        { "activityName": "com.netease.mail.inappbrowser.InAppBrowser", "extrasKey": "ExDat", "scope": "target" }
+      ],
+      "whiteUrl": [ "mail.163.com", "mail.126.com", "mail.yeah.net", "mail.188.com", "webmail.163.com", "id.163.com", "reg.163.com", "mailtech.163.com", "126.net", "127.net", "netease.com", "163yun.com" ]
     },
     {
       "appName": "百度贴吧",

@@ -111,7 +111,7 @@ fun AppsScreen(
     }
 
     /**
-     * 内置应用的默认顺序（qq、微信、酷安、闲鱼、钉钉、TIM、贴吧、QQ邮箱）。
+     * 内置应用的默认顺序（qq、微信、酷安、闲鱼、钉钉、TIM、贴吧、QQ邮箱、网易邮箱）。
      * 同一分组内按它排，用户自己添加的应用排在它们后面、组内按名称排。
      */
     val orderIndex = remember(defaultOrder) {
