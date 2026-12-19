@@ -2749,6 +2749,12 @@ internal object HookEngine {
     /** 经典胶囊右侧那颗勾选圆的内容区直径。只是个开关，不该跟胶囊等高。 */
     private const val CLASSIC_DOT_DP = 18
 
+    /** 勾选圆嵌进经典胶囊中间时额外加的直径（视觉 22dp，跟两边 28dp 的图标成比例）。 */
+    private const val CLASSIC_DOT_IN_EXTRA_DP = 4
+
+    /** 经典胶囊的内容高（图标 28 + 上下各 7）：嵌在中间的圆的点击热区按这个高度撑满。 */
+    private const val CLASSIC_CAPSULE_HEIGHT_DP = 42
+
     /** 勾选圆的点击热区边长。视觉 18dp 太小按不准，热区撑到 44dp 但只向右、下、上扩。 */
     private const val CLASSIC_DOT_TOUCH_DP = 44
 
@@ -3054,20 +3060,7 @@ internal object HookEngine {
             )
             if (useGrid) {
                 // 网格是单张卡片：内容在下面按四个格子装配（需要 visualFor / performGesture）
-            } else if (remember != null) {
-                // 内容区 22dp：整颗圆跟里面那圈灰圈差不多大就够，不必跟胶囊等高。
-                // 早前做成 42dp（与胶囊内高一致），一颗空圆占掉的宽度快赶上一半胶囊，
-                // 看着比胶囊本身还抢眼；勾选框只是个开关，尺寸应该退到次要位置。
-                // 间隙 = 20dp（两边各 10dp 阴影留白）+ marginStart，
-                // 取 -15dp 就是视觉上隔 5dp，贴着胶囊但不连在一起。
-                val side = dp(CLASSIC_DOT_DP + shadowPadDp * 2)
-                bar.addView(
-                    allowCircle,
-                    LinearLayout.LayoutParams(side, side).apply {
-                        marginStart = -dp(shadowPadDp + 5)
-                    },
-                )
-            } else {
+            } else if (remember == null) {
                 allowCircle.visibility = View.GONE
             }
 
@@ -3304,12 +3297,31 @@ internal object HookEngine {
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                     ),
                 )
-                classicCard.addView(
-                    divider,
-                    LinearLayout.LayoutParams(dp(2), dp(24)).apply {
-                        gravity = Gravity.CENTER_VERTICAL
-                    },
-                )
+                // 中间：有可记的规则时放「记住此目标打开方式」的勾选圆（嵌在胶囊本体里，
+                // 不再单独一颗带灰底的圆贴在外面），取代原来的竖条分隔线；没规则时仍是竖条。
+                if (remember != null) {
+                    allowCircle.insideCapsule = true
+                    allowCircle.setNoShadowPad()
+                    classicCard.addView(
+                        allowCircle,
+                        LinearLayout.LayoutParams(
+                            dp(CLASSIC_DOT_DP + CLASSIC_DOT_IN_EXTRA_DP),
+                            dp(CLASSIC_DOT_DP + CLASSIC_DOT_IN_EXTRA_DP),
+                        ).apply {
+                            gravity = Gravity.CENTER_VERTICAL
+                            marginStart = dp(1)
+                            marginEnd = dp(1)
+                        },
+                    )
+                    classicCard.exemptTouchChild = allowCircle
+                } else {
+                    classicCard.addView(
+                        divider,
+                        LinearLayout.LayoutParams(dp(2), dp(24)).apply {
+                            gravity = Gravity.CENTER_VERTICAL
+                        },
+                    )
+                }
                 classicCard.addView(
                     externalSeg,
                     LinearLayout.LayoutParams(
@@ -3677,9 +3689,6 @@ internal object HookEngine {
                 bar.scaleX = 1f
                 bar.scaleY = 1f
                 setupGlass(card, activity, win)
-                if (!useGrid && remember != null) {
-                    setupGlass(allowCircle, activity, win)
-                }
 
                 // 入场：以手指点的那一格为轴心，从 0.86 长大到 1 + 淡入。
                 // 只动 bar 自身 transform，不碰窗口几何（位置已在 placeCapsule 定好）。
@@ -3703,16 +3712,15 @@ internal object HookEngine {
                     .start()
 
                 if (!useGrid && remember != null) {
-                    // 视觉 18dp 太小按不准：用一个 TouchDelegate 把热区撑到 44dp。
-                    // **只向右、上、下扩，左边不动**——往左扩会盖住胶囊右半边，
-                    // 点「直达规则目标」时会被这颗圆抢走。
+                    // 视觉 22dp 太小按不准：用 TouchDelegate 把热区上下撑到胶囊高度。
+                    // **只上下扩、左右不动**——圆夹在左右两半中间，往两边扩会抢走
+                    // 「应用内打开」「直达规则目标」的点击。
                     runCatching {
                         val hit = android.graphics.Rect()
                         allowCircle.getHitRect(hit)
-                        val want = dp(CLASSIC_DOT_TOUCH_DP)
+                        val want = dp(CLASSIC_CAPSULE_HEIGHT_DP)
                         val growV = ((want - hit.height()) / 2).coerceAtLeast(0)
-                        val growR = (want - hit.width()).coerceAtLeast(0)
-                        hit.set(hit.left, hit.top - growV, hit.right + growR, hit.bottom + growV)
+                        hit.set(hit.left, hit.top - growV, hit.right, hit.bottom + growV)
                         bar.touchDelegate = android.view.TouchDelegate(hit, allowCircle)
                     }.onFailure { XLog.w("dot touch delegate failed", it) }
                 }
@@ -4015,6 +4023,14 @@ internal object HookEngine {
         /** 勾上之后的底色（跟胶囊里的彩色图标同色）。 */
         var accentColor: Int = 0xFF007AFF.toInt()
 
+        /**
+         * 嵌在经典胶囊中间（而不是独立一颗圆）。
+         *
+         * 这时不画自己的阴影/毛玻璃底/描边——底就是胶囊自己的玻璃，这颗只画那圈圆环
+         * （勾上时画实心圆 + 白勾），不然会在胶囊中间多出一块灰底。
+         */
+        var insideCapsule: Boolean = false
+
         /** 切换后回调：用来重置自动消失的倒计时。 */
         var onToggle: (() -> Unit)? = null
 
@@ -4064,7 +4080,7 @@ internal object HookEngine {
         }
 
         override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
+            if (!insideCapsule) super.onDraw(canvas)
             if (checked) {
                 // 勾上：实心圆（盖住玻璃）+ 白勾，跟系统多选圈选中态一个观感
                 accentPaint.color = accentColor
@@ -4215,6 +4231,14 @@ internal object HookEngine {
          */
         private var suppressClick = false
 
+        /**
+         * 嵌在胶囊中间的子 View（勾选圆）：落在它上面的按下不参与左右半边的长按判定。
+         *
+         * 否则按住勾选圆 250ms 会触发胶囊的长按（复制链接 / 选浏览器），跟这颗圆的
+         * 点击语义打架。
+         */
+        var exemptTouchChild: View? = null
+
         fun consumeSuppressedClick(): Boolean {
             val v = suppressClick
             suppressClick = false
@@ -4254,7 +4278,10 @@ internal object HookEngine {
                     val midX = loc[0] + width / 2f
                     downOnRight = width > 0 && ev.rawX >= midX
                     removeCallbacks(longPressRunnable)
-                    postDelayed(longPressRunnable, CHOOSER_LONG_PRESS_MS)
+                    val ex = exemptTouchChild
+                    val onExempt = ex != null && ex.visibility == View.VISIBLE &&
+                        ev.x >= ex.left && ev.x < ex.right && ev.y >= ex.top && ev.y < ex.bottom
+                    if (!onExempt) postDelayed(longPressRunnable, CHOOSER_LONG_PRESS_MS)
                 }
 
                 MotionEvent.ACTION_MOVE -> {
