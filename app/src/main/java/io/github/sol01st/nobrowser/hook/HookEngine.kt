@@ -2814,6 +2814,13 @@ internal object HookEngine {
         remember: ((DispatchRule, String) -> Unit)? = null,
         /** 菜单消失（选完 / 点空白 / 返回键）时回调；系统侧点击接管在透明 Activity 里用。 */
         onDismiss: (() -> Unit)? = null,
+        /**
+         * 宿主应用的包名（「应用内打开」那格显示它的图标）。
+         *
+         * 默认就是当前 Activity 自己的包名；系统侧点击接管的菜单跑在 ExLink 自己的透明
+         * Activity 里，得把发起方（微信/QQ…）的包名传进来，图标才不会显示成 ExLink 自己。
+         */
+        hostPackage: String? = null,
     ): ((DispatchRule?, String) -> Unit)? {
         if (activity.isFinishing || activity.isDestroyed) {
             // 宿主页面已经没了：胶囊弹不出来，至少把链接交给浏览器，别吞掉
@@ -2883,7 +2890,11 @@ internal object HookEngine {
                 return label
             }
 
-            val hostIconBmp = cachedIcon(activity.packageName) {
+            val hostPkg = hostPackage?.takeIf { it.isNotBlank() } ?: activity.packageName
+            val hostIconBmp = cachedIcon(hostPkg) {
+                activity.packageManager.getApplicationIcon(hostPkg)
+            } ?: cachedIcon(activity.packageName) {
+                // 发起方包名取不到图标（已卸载/被隐藏）时退回 ExLink 自己的图标，不留空格
                 activity.packageManager.getApplicationIcon(activity.packageName)
             }
 

@@ -197,6 +197,8 @@ internal object SystemClickMenu {
                 null
             },
             onDismiss = { finishAfterMenu(activity) },
+            // 「应用内打开」那格要显示发起方（微信/QQ…）的图标，而不是透明宿主 ExLink 自己的
+            hostPackage = callerPkg,
         )
     }
 
