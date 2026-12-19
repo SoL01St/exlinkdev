@@ -285,8 +285,14 @@ internal object SystemClickHook {
         // 4) 取 URL
         val rawUrl = extractUrl(intent, app)
         if (rawUrl == null) {
-            val keys = runCatching { intent.extras?.keySet()?.take(12)?.joinToString(",") }.getOrDefault("?")
-            log(module, "skip:no-url caller=$callingPkg target=$target data=${intent.dataString?.take(80)} extras=[$keys]")
+            val dump = runCatching {
+                val b = intent.extras
+                if (b == null) "-" else b.keySet().take(6).joinToString(" | ") { k ->
+                    val v = runCatching { b.get(k)?.toString() }.getOrNull() ?: "null"
+                    k + "=" + v.take(220)
+                }
+            }.getOrDefault("?")
+            log(module, "skip:no-url caller=$callingPkg target=$target data=${intent.dataString?.take(80)} extras=[$dump]")
             return false
         }
         var openUrl = UrlUtil.unwrapRedirect(rawUrl).ifBlank { rawUrl }
@@ -521,14 +527,39 @@ internal object SystemClickHook {
             if (!v.isNullOrBlank() && isHttp(v)) return v
         }
         // 链接藏在一段文本/JSON 里（网易邮箱把页面地址塞在 extras 的 config 字符串中）：
-        // 与 app 内 HookEngine.strictSniff 一样，对 extras 的值做 findUrl。
+        // 与 app 内 HookEngine.strictSniff 一样，对 extras 的值做 findUrl；
+        // 另外还要兜住转义（`https:\/\/…`）、URL 编码（`https%3A%2F%2F…`）和 base64 三种包装。
         for (k in keys) {
             val v = runCatching { extras.get(k)?.toString() }.getOrNull() ?: continue
-            UrlUtil.findUrl(v.take(MAX_SNIFF_CHARS))?.let { return it }
+            looseFindUrl(v)?.let { return it }
         }
         for (k in extras.keySet()) {
             val v = runCatching { extras.get(k)?.toString() }.getOrNull() ?: continue
-            UrlUtil.findUrl(v.take(MAX_SNIFF_CHARS))?.let { return it }
+            looseFindUrl(v)?.let { return it }
+        }
+        return null
+    }
+
+    /** 在一段任意文本里找 http 链接：原文 → 反转义 `\/` → URL 解码 → base64 解码。 */
+    private fun looseFindUrl(raw: String): String? {
+        val v = raw.take(MAX_SNIFF_CHARS)
+        UrlUtil.findUrl(v)?.let { return it }
+        if (v.contains("\\/")) {
+            UrlUtil.findUrl(v.replace("\\/", "/"))?.let { return it }
+        }
+        if (v.contains("%3A") || v.contains("%2F")) {
+            val dec = runCatching { java.net.URLDecoder.decode(v, "UTF-8") }.getOrNull()
+            if (dec != null) UrlUtil.findUrl(dec)?.let { return it }
+        }
+        // base64（可能带换行/补零）：解出来像 JSON 或含 http 再认
+        if (v.length in 16..4000 && v.none { it == ' ' || it == '\n' || it == '\r' }) {
+            val dec = runCatching {
+                String(android.util.Base64.decode(v, android.util.Base64.DEFAULT), Charsets.UTF_8)
+            }.getOrNull()
+            if (dec != null && (dec.contains("http") || dec.contains("{"))) {
+                UrlUtil.findUrl(dec)?.let { return it }
+                if (dec.contains("\\/")) UrlUtil.findUrl(dec.replace("\\/", "/"))?.let { return it }
+            }
         }
         return null
     }

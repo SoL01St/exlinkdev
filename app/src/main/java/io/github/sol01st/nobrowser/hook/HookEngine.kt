@@ -2547,7 +2547,12 @@ internal object HookEngine {
                             "picker glass self-mode blurBehind=$ok px=$px " +
                                 "translucent=${windowTranslucent(win3)}",
                         )
-                        if (ok) card.blurBehind = true
+                        if (ok) {
+                            card.blurBehind = true
+                            // 首帧（post 之前）按「纯色底」画过一遍；ViewPropertyAnimator 只动
+                            // RenderNode 的 alpha/scale、不会再触发 onDraw，必须显式重画一次
+                            card.invalidate()
+                        }
                     } else {
                         activity.window?.decorView?.let { host -> card.captureBackdrop(host) }
                     }
