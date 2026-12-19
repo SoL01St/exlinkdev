@@ -49,7 +49,6 @@ class RuleStore(context: Context) {
         "com.tencent.tim",
         "com.baidu.tieba",
         "com.tencent.androidqqmail",
-        "com.netease.mobimail",
     )
 
     /** 内置应用的默认展示顺序；应用页在「已安装 / 未安装」分组内按这个顺序排。 */
@@ -83,8 +82,7 @@ class RuleStore(context: Context) {
         // 内置默认项补全，避免版本升级后缺项
         val known = list.map { it.packageName }.toHashSet()
         val defaults = defaultApps()
-        var restoredBuiltIn = false
-        defaults.forEach { if (known.add(it.packageName)) { list.add(it); restoredBuiltIn = true } }
+        defaults.forEach { if (known.add(it.packageName)) list.add(it) }
         // 默认应用按固定顺序排在最前，其余保持添加顺序
         val order = defaults.map { it.packageName }
         list.sortWith(
@@ -94,7 +92,7 @@ class RuleStore(context: Context) {
             },
         )
         migrateBuiltInRules(list)
-        if (prunedBuiltIn || restoredBuiltIn) save(list)
+        if (prunedBuiltIn) save(list)
         return list
     }
 

@@ -93,13 +93,6 @@ internal object SystemClickHook {
     // 接由 scanbase 打开；聊天里点链接走的是 ImmerseContainerActivityV2，不经过它）。
     // 所以钉钉里遇到这个中转页就是扫码来的，直接放行让钉钉自己打开。
     private const val DINGTALK_PKG = "com.alibaba.android.rimet"
-
-    /**
-     * 只能走应用通道（app 作用域）的宿主：链接藏在 extras 对象里，系统侧从 Intent 永远取不到
-     * URL（只会刷 skip:no-url）。例如网易邮箱的 [InAppBrowser]，拦截点是 app 内 WebView.
-     * loadUrl —— 整个包在系统侧直接放行，交给用户自己勾选作用域后的应用通道处理。
-     */
-    private val APP_CHANNEL_ONLY = setOf("com.netease.mobimail")
     private fun isDingTalkQrRelay(url: String): Boolean {
         val u = runCatching { Uri.parse(url) }.getOrNull() ?: return false
         val host = u.host?.lowercase() ?: return false
@@ -554,13 +547,6 @@ internal object SystemClickHook {
         }
 
         if (callingPkg.isNullOrBlank()) return false
-
-        // 应用通道（app 作用域）已经放行过一次的启动：它在重发 Intent 时打了 EXTRA_GUARD，
-        // 系统侧认得这个标记就放行，绝不二次弹菜单（同时勾了 app + system 作用域时才可能走到）。
-        if (intent.getBooleanExtra(Constants.EXTRA_GUARD, false)) return false
-
-        // 只能走应用通道的宿主（网易邮箱）：系统侧取不到 URL，整包跳过，不刷 skip:no-url
-        if (callingPkg in APP_CHANNEL_ONLY) return false
 
         // 2) 配置：只用内存里的，绝不在这里读 provider（实测可能卡 20 秒）
         val now = SystemClock.elapsedRealtime()
