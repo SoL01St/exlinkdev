@@ -93,6 +93,38 @@ internal object SystemClickMenu {
                 replayAndFinish(activity)
                 return
             }
+            // 短链：必须先拿到 302 展开后的地址再套模板，直接拿短链套模板取不到
+            // 捕获组（track_id / item_id…），expandOrNull 返回 null 就会被当成兜底丢给浏览器。
+            // 与 app 内旧路径一致：先查缓存，没有就后台展开，展开后再按新规则判一次白名单。
+            if (hit.resolve302) {
+                val cached = RedirectCache.get(openUrl)
+                if (cached != null) {
+                    val rule = rematch(cached, hit)
+                    val finalUrl = UrlUtil.expandDispatch(cached, rule).ifBlank { cached }
+                    log("click-allow short-cache pkg=$callerPkg rule=${rule.name}")
+                    val again = HookEngine.selfClickAllowFor(callerPkg, rule)
+                    if (again != null) {
+                        if (again.inside) replayAndFinish(activity)
+                        else HookEngine.selfOpenByRule(activity, finalUrl, cached, rule)
+                        activity.finish()
+                    } else {
+                        decideAndShow(activity, app, callerPkg, finalUrl, cached, rule)
+                    }
+                    return
+                }
+                expandInBackground(activity, openUrl, hit) { rule, resolved, expanded ->
+                    val again = HookEngine.selfClickAllowFor(callerPkg, rule)
+                    log("click-allow short pkg=$callerPkg rule=${rule.name} inside=${again?.inside}")
+                    if (again != null) {
+                        if (again.inside) replayAndFinish(activity)
+                        else HookEngine.selfOpenByRule(activity, resolved, expanded, rule)
+                        activity.finish()
+                    } else {
+                        decideAndShow(activity, app, callerPkg, resolved, expanded, rule)
+                    }
+                }
+                return
+            }
             val expanded = UrlUtil.expandOrNull(openUrl, hit)
             if (expanded != null) HookEngine.selfOpenByRule(activity, expanded, openUrl, hit)
             else HookEngine.selfOpenExternal(activity, openUrl)
