@@ -82,7 +82,7 @@ object Str {
         put("已允许", "Allowed")
         put("未授权", "Not granted")
         put("复制直达气泡需要授予权限", "Copy bubbles need this permission")
-        put("复制后可在其他应用上弹出气泡 • ", "Shows a bubble over other apps after copying • ")
+        put("复制后可在其他应用上弹出气泡", "Shows a bubble over other apps after copying")
         put("复制链接后右侧不会弹出跳转气泡 • ", "No jump bubble on the right after copying a link • ")
         put("通知", "Notifications")
         put("复制直达通知样式", "Copy action notification style")

@@ -231,12 +231,7 @@ fun SettingsScreen(
                         )
                         if (overlayAllowed) {
                             Text(
-                                text = buildAnnotatedString {
-                                    append(Str.t("复制后可在其他应用上弹出气泡 • "))
-                                    withStyle(style = SpanStyle(fontWeight = FontWeight.Bold)) {
-                                        append(Str.t("已允许"))
-                                    }
-                                },
+                                text = Str.t("复制后可在其他应用上弹出气泡"),
                                 fontSize = MiuixTheme.textStyles.body2.fontSize,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
