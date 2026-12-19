@@ -65,19 +65,28 @@ internal object SystemClickHook {
     /** token 有效期。 */
     private const val TOKEN_TTL_MS = 60_000L
     /** 日志上限，防刷屏。 */
-    private const val MAX_LOGS = 5000
+    private const val MAX_LOGS = 500
 
-    // ---------------------------------------------------------------- B2 探针（临时）
-    // 目的：把「聊天点链接 / 扫码 / 长按识别图中二维码」三种来源的 Intent extras 值
-    // （尤其 geta8key_scene）以及此前几秒内启动过的扫码类 Activity 打出来对比，
-    // 看有没有可用来区分「扫码」的信号。确认完了就删。
+    // ---------------------------------------------------------------- 扫码/长按识别放行
+    // 系统侧拿不到调用栈（旧 app 内模式靠 looksLikeScan 看栈），改用 Intent extras 判定。
+    // 2026-12-19 探针实测（微信 / QQ 各测「聊天点链接 / 扫一扫 / 长按识别」）：
+    //   聊天点链接   geta8key_scene=0，无扫码字段，最近无扫码 Activity
+    //   微信扫一扫   geta8key_scene=34, stastic_scene=14, key_scan_qr_code_get_a8key_resp, 最近启动 BaseScanUI
+    //   微信长按识别 geta8key_scene=37, stastic_scene=13, code_scene=3, key_scan_qr_code_get_a8key_resp
+    //   QQ 扫码/长按  fromQrcode=true, SourceActivityName=…qrscan…ScannerActivity/DispatchScanResultActivity,
+    //                big_brother_source_key=biz_src_jc_sacan_qr（腾讯自己的拼写）
+    // 命中就放行，页面直接在 app 内打开，不弹菜单。
 
-    private class RecentLaunch(val cls: String, val at: Long)
-    private const val RECENT_LAUNCH_MS = 6000L
+    /** 微信里「扫码 / 长按识别二维码」对应的 geta8key_scene 值（探针实测）。 */
+    private val WX_SCAN_SCENES = setOf(34, 37)
+    /** 类名里带这些词就认为是扫码类 Activity。 */
     private val SCAN_CLS = Regex("(?i)scan|qrcode|barcode|capture")
+    private const val RECENT_LAUNCH_MS = 6000L
+    private class RecentLaunch(val cls: String, val at: Long)
     private val recentLaunches = ArrayList<RecentLaunch>()
 
     private fun recordLaunch(cls: String) {
+        if (!SCAN_CLS.containsMatchIn(cls)) return
         val now = SystemClock.elapsedRealtime()
         synchronized(recentLaunches) {
             recentLaunches.add(RecentLaunch(cls, now))
@@ -99,22 +108,31 @@ internal object SystemClickHook {
         }
     }
 
-    /** 把 extras 的「键=值」打出来：值短的优先（场景号、来源号），长值截断。 */
-    private fun dumpExtras(intent: Intent, maxKeys: Int = 16, eachMax: Int = 70): String {
-        val b = intent.extras ?: return "-"
-        return runCatching {
-            val keys = b.keySet().toList()
-            val priority = keys.filter { k ->
-                val l = k.lowercase()
-                l.contains("scene") || l.contains("geta8key") || l.contains("source") ||
-                    l.contains("from") || l.contains("enter") || l.contains("scene")
+    /** 判断这次启动是不是来自扫码 / 长按识别二维码。命中返回原因（写日志用），否则 null。 */
+    private fun scanSource(intent: Intent): String? {
+        val b = intent.extras ?: return null
+        runCatching {
+            // 1) QQ：fromQrcode=true
+            for (k in listOf("fromQrcode", "from_qrcode", "fromQRCode")) {
+                if (!b.containsKey(k)) continue
+                val v = runCatching { b.get(k) }.getOrNull()
+                if (v == true || v?.toString().equals("true", ignoreCase = true)) return "extra:$k"
             }
-            val ordered = (priority + keys.filter { k -> k !in priority }).take(maxKeys)
-            ordered.joinToString("; ") { k ->
-                val v = runCatching { b.get(k)?.toString() }.getOrNull() ?: "null"
-                k + "=" + v.replace('\n', ' ').take(eachMax)
+            // 2) QQ：来源 Activity 是扫码类
+            for (k in listOf("SourceActivityName", "sourceActivityName", "preAct")) {
+                val v = runCatching { b.get(k) }.getOrNull()?.toString() ?: continue
+                if (SCAN_CLS.containsMatchIn(v)) return "extra:$k=${v.substringAfterLast('.')}"
             }
-        }.getOrDefault("?")
+            // 3) 微信：扫码/识别二维码后取 a8key 的专用字段与场景号
+            if (b.containsKey("key_scan_qr_code_get_a8key_resp")) return "wx:scan_resp"
+            if (b.containsKey("code_scene")) return "wx:code_scene"
+            val scene = runCatching { b.get("geta8key_scene")?.toString()?.toIntOrNull() }.getOrNull()
+            if (scene != null && scene in WX_SCAN_SCENES) return "wx:geta8key_scene=$scene"
+        }
+        // 4) 兜底：最近几秒刚启动过扫码类 Activity（微信扫一扫会先开 BaseScanUI）
+        val recent = recentScanClasses()
+        if (recent.isNotEmpty()) return "recent=${recent.joinToString("/")}"
+        return null
     }
 
     // 候选 URL 的通用 extras key（抓不到规则里配的 extrasKey 时用）
@@ -331,7 +349,7 @@ internal object SystemClickHook {
         val intent = fIntent?.get(obj) as? Intent ?: return false
         val callingPkg = fCallingPackage?.get(obj) as? String
 
-        // B2 探针：记录每次启动的目标 Activity（供扫码前的 BaseScanUI 之类被发现）
+        // 记录每次启动的目标 Activity（扫码类会先开 BaseScanUI，作为扫码判定的兜底信号）
         runCatching {
             val launchCls = (fAInfo?.get(obj) as? ActivityInfo)?.name
                 ?: (fRInfo?.get(obj) as? ResolveInfo)?.activityInfo?.name
@@ -428,14 +446,11 @@ internal object SystemClickHook {
             openUrl = sniffed
         }
 
-        // B2 探针：打印 extras 值与最近的扫码类 Activity
-        runCatching {
-            log(
-                module,
-                "probe caller=$callingPkg target=${target.substringAfterLast('.')} " +
-                    "scan=${recentScanClasses().joinToString("/")} url=${openUrl.take(90)} " +
-                    "extras=[${dumpExtras(intent)}]",
-            )
+        // 扫码 / 长按识别二维码来的：放行，页面直接在 app 内打开（与旧 app 内模式一致）
+        val scan = scanSource(intent)
+        if (scan != null) {
+            log(module, "skip:scan caller=$callingPkg by=$scan url=${openUrl.take(120)}")
+            return false
         }
 
         // 5) 刚放行过的同一条链接被转发壳换成真正的网页容器：放行，别再弹一次菜单
