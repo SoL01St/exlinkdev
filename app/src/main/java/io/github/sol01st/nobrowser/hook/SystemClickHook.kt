@@ -451,10 +451,13 @@ internal object SystemClickHook {
         method.isAccessible = true
         module.hook(method).intercept(object : XposedInterface.Hooker {
             override fun intercept(chain: XposedInterface.Chain): Any? {
-                val r = chain.proceed()
+                // 必须在 chain.proceed() 之前读：原方法末尾 finishInputEvent 会把 MotionEvent
+                // 交还系统回收，之后再读 rawX/rawY 会拿到空 pointer 数组，native 层直接 abort
+                // system_server（16:40 那次软重启就是这么崩的）；被 runCatching 吞掉的读取
+                // 失败正是「菜单不跟手」的根因。
                 runCatching {
                     val ev = chain.args.firstOrNull() as? android.view.MotionEvent
-                    if (ev != null) {
+                    if (ev != null && ev.pointerCount > 0) {
                         val a = ev.actionMasked
                         if (a == android.view.MotionEvent.ACTION_DOWN ||
                             a == android.view.MotionEvent.ACTION_UP
@@ -465,7 +468,7 @@ internal object SystemClickHook {
                         }
                     }
                 }
-                return r
+                return chain.proceed()
             }
         })
         module.log(Log.INFO, TAG, "touch capture installed: MiuiGestureEventDispatcher")
