@@ -31,8 +31,8 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * 1. 先 `chain.proceed()`，让系统原有的拦截（应用锁、有害应用等）先跑完；
  * 2. 没有命中系统拦截时，自己判一遍：
- *    - 是「只读探针」时代验证过的路径：caller 是我们接管的 app、目标是该 app 规则里的
- *      网页容器（`scope=target` 那些类名）、能从 Intent 里取到 http 链接；
+ *    - caller 是我们接管的 app、目标是该 app 规则里的网页容器（`scope=target` 那些类名）、
+ *      能从 Intent 里取到 http 链接；
  *    - 命中的话把这次启动改写成 ExLink 的 `ClickMenuActivity`（网格菜单），
  *      原始请求（Intent / ResolveInfo / ActivityInfo / caller uid & pid / userId ...）
  *      存进 token 表；
@@ -42,7 +42,8 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * 安全约束：
  * - 全程 runCatching，任何异常都当「没拦」处理（返回 chain.proceed() 的结果）；
- * - 配置读取有 TTL 缓存；读不到就原样放行；
+ * - **绝不在拦截器里做跨进程调用**：配置在后台线程刷新（实测 provider 调用可能卡 20 秒，
+ *   放在 wm 线程里会把整个系统拖死）；
  * - 不勾任何 app 作用域，app 进程里没有任何 ExLink 的代码。
  */
 internal object SystemClickHook {
@@ -57,16 +58,14 @@ internal object SystemClickHook {
     const val EXTRA_TARGET = "io.github.sol01st.nobrowser.extra.SYS_CLICK_TARGET"
     const val CLICK_MENU_CLASS = "io.github.sol01st.nobrowser.data.ClickMenuActivity"
 
-    /** 配置 TTL：我们接管的 app 每次点击都重读一次（3 秒节流）。 */
-    private const val CONFIG_TTL_MS = 3000L
-    /** 非目标 app 触发的「顺手刷新」最长间隔，避免给系统里每个 Activity 启动都去问一遍 provider。 */
-    private const val CONFIG_IDLE_TTL_MS = 30000L
+    /** 配置刷新节流：两次刷新请求之间至少隔这么久。 */
+    private const val CONFIG_REFRESH_MS = 5000L
     /** token 有效期。 */
     private const val TOKEN_TTL_MS = 60_000L
     /** 回放后的「一次放行」时间窗：宿主（微信）常会把同一次点击再发一次。 */
     private const val SINGLE_PASS_MS = 3000L
     /** 日志上限，防刷屏。 */
-    private const val MAX_LOGS = 200
+    private const val MAX_LOGS = 500
 
     // 候选 URL 的通用 extras key（抓不到规则里配的 extrasKey 时用）
     private val URL_EXTRA_KEYS = listOf(
@@ -116,9 +115,10 @@ internal object SystemClickHook {
     @Volatile private var replayUrl: String? = null
     @Volatile private var replayAt: Long = 0L
 
-    /** 最近一次读到的配置。 */
+    /** 最近一次读到的配置（后台线程写、wm 线程读）。 */
     @Volatile private var cfgApps: List<TargetApp> = emptyList()
     @Volatile private var cfgAt: Long = 0L
+    @Volatile private var cfgLoading = false
 
     private val logCount = AtomicLong(0)
     private val hitCount = AtomicLong(0)
@@ -176,6 +176,8 @@ internal object SystemClickHook {
                 "click hook installed: intercept/${method.parameterTypes.size} " +
                     "fields=${listOf(fIntent, fRInfo, fAInfo, fCallingPackage, fCallingUid, fUserId, fSupervisor).count { it != null }}/7",
             )
+            // 启动后后台读一次配置（绝不阻塞 wm 线程）
+            requestConfigRefresh(module)
         }.onFailure { module.log(Log.WARN, TAG, "install failed: $it") }
     }
 
@@ -208,37 +210,50 @@ internal object SystemClickHook {
 
         if (callingPkg.isNullOrBlank()) return false
 
-        // 2) 找配置（带 TTL 缓存）
-        var apps = cfgApps
-        var app = apps.firstOrNull { it.enabled && it.packageName == callingPkg }
+        // 2) 配置：只用内存里的，绝不在这里读 provider（实测可能卡 20 秒）
         val now = SystemClock.elapsedRealtime()
+        if (cfgApps.isEmpty() || now - cfgAt > CONFIG_REFRESH_MS) {
+            requestConfigRefresh(module)
+        }
+        val app = cfgApps.firstOrNull { it.enabled && it.packageName == callingPkg }
         if (app == null) {
-            // 不在名单里：只按较低频率刷新一次，防止「刚在 ExLink 里加了新 app 但缓存还没过期」
-            if (now - cfgAt > CONFIG_IDLE_TTL_MS) {
-                apps = loadConfig(module, force = true)
-                app = apps.firstOrNull { it.enabled && it.packageName == callingPkg }
-            }
-            if (app == null) return false
-        } else if (now - cfgAt > CONFIG_TTL_MS) {
-            // 命中的 app：到 TTL 就刷新，保证规则/白名单改动几分钟内生效
-            apps = loadConfig(module, force = true)
-            app = apps.firstOrNull { it.enabled && it.packageName == callingPkg } ?: return false
+            // 只有名单里的 app 才值得记日志（其它系统噪声直接放行）
+            if (cfgApps.isNotEmpty()) log(module, "skip:no-app caller=$callingPkg")
+            else log(module, "skip:cfg-empty caller=$callingPkg")
+            return false
         }
 
         // 3) 目标必须是这个 app 规则里的「网页容器」（scope=target 的类名，支持 * 通配）
         val target = (fAInfo?.get(obj) as? ActivityInfo)?.name
             ?: (fRInfo?.get(obj) as? ResolveInfo)?.activityInfo?.name
             ?: intent.component?.className
-            ?: return false
+            ?: run {
+                log(module, "skip:no-target caller=$callingPkg")
+                return false
+            }
         if (target.startsWith(Constants.SELF_PACKAGE)) return false
         val targetRules = app.targetRules()
-        if (targetRules.isEmpty()) return false
-        if (targetRules.none { it.matches(target) }) return false
+        if (targetRules.isEmpty()) {
+            log(module, "skip:no-target-rules caller=$callingPkg target=$target")
+            return false
+        }
+        if (targetRules.none { it.matches(target) }) {
+            log(module, "skip:target-mismatch caller=$callingPkg target=$target rules=${targetRules.joinToString { it.activityName }}")
+            return false
+        }
 
         // 4) 取 URL
-        val rawUrl = extractUrl(intent, app) ?: return false
+        val rawUrl = extractUrl(intent, app)
+        if (rawUrl == null) {
+            val keys = runCatching { intent.extras?.keySet()?.take(12)?.joinToString(",") }.getOrDefault("?")
+            log(module, "skip:no-url caller=$callingPkg target=$target data=${intent.dataString?.take(80)} extras=[$keys]")
+            return false
+        }
         val openUrl = UrlUtil.unwrapRedirect(rawUrl).ifBlank { rawUrl }
-        if (!openUrl.startsWith("http", true)) return false
+        if (!openUrl.startsWith("http", true)) {
+            log(module, "skip:non-http caller=$callingPkg url=${openUrl.take(120)}")
+            return false
+        }
 
         // 5) 回放后宿主重发同一条链接：放行（一次性）
         if (replayAt > 0 && now - replayAt < SINGLE_PASS_MS && replayUrl == openUrl) {
@@ -291,7 +306,8 @@ internal object SystemClickHook {
         }
         if (!rewriteAndResolve(obj, menuIntent)) {
             tokens.remove(token)
-            log(module, "rewrite failed caller=$callingPkg url=${openUrl.take(120)}")
+            log(module, "rewrite failed caller=$callingPkg url=${openUrl.take(120)} " +
+                "resolveIntent=${mResolveIntent != null} resolveActivity=${mResolveActivity != null}")
             return false
         }
         log(module, "intercept caller=$callingPkg target=$target url=${openUrl.take(120)} token=$token")
@@ -356,41 +372,57 @@ internal object SystemClickHook {
         }.getOrDefault(false)
     }
 
-    // ---------------------------------------------------------------- 配置
+    // ---------------------------------------------------------------- 配置（全在后台线程）
 
     /**
-     * 读配置。优先走 app 的 provider（app 自己的 SharedPreferences，实时值）；
-     * 读不到（app 进程挂了/还没起）就退回 LSPosed remote prefs 里的快照。
+     * 后台刷新配置。**绝不能在 handle() 里同步调用**：实测 provider 调用可能花 20 秒，
+     * 而 handle() 跑在持有 WindowManager 全局锁的线程上。
+     *
+     * 来源依次是 app 的 provider（实时配置）和 LSPosed remote prefs（可能读不到）。
      */
-    private fun loadConfig(module: XposedModule, force: Boolean): List<TargetApp> {
-        val now = SystemClock.elapsedRealtime()
-        if (!force && cfgAt != 0L && now - cfgAt < CONFIG_TTL_MS) return cfgApps
-        cfgAt = now
-        val t0 = SystemClock.elapsedRealtime()
-        var json: String? = null
-        runCatching {
-            val ctx = systemContext() ?: return@runCatching
-            json = ctx.contentResolver.call(
-                Uri.parse("content://" + Constants.CHOOSER_POS_AUTHORITY + "/config"),
-                "config_get",
-                null,
-                null,
-            )?.getString("json")
-        }
-        if (json.isNullOrBlank()) {
-            json = runCatching {
-                module.getRemotePreferences(Constants.PREFS_NAME)
-                    .getString(Constants.PREFS_KEY_RULES, null)
-            }.getOrNull()
-        }
-        val dt = SystemClock.elapsedRealtime() - t0
-        if (json.isNullOrBlank()) return cfgApps
-        val apps = runCatching { RulesCodec.decode(json) }.getOrDefault(emptyList())
-        if (apps.isNotEmpty()) {
-            cfgApps = apps
-            if (dt >= 80) log(module, "config loaded ${apps.size} apps in ${dt}ms")
-        }
-        return cfgApps
+    private fun requestConfigRefresh(module: XposedModule) {
+        if (cfgLoading) return
+        cfgLoading = true
+        cfgAt = SystemClock.elapsedRealtime()   // 从请求时刻开始算节流窗口
+        Thread({
+            try {
+                val t0 = SystemClock.elapsedRealtime()
+                var json: String? = null
+                runCatching {
+                    val ctx = systemContext() ?: return@runCatching
+                    json = ctx.contentResolver.call(
+                        Uri.parse("content://" + Constants.CHOOSER_POS_AUTHORITY + "/config"),
+                        "config_get",
+                        null,
+                        null,
+                    )?.getString("json")
+                }
+                val providerMs = SystemClock.elapsedRealtime() - t0
+                if (json.isNullOrBlank()) {
+                    val t1 = SystemClock.elapsedRealtime()
+                    json = runCatching {
+                        module.getRemotePreferences(Constants.PREFS_NAME)
+                            .getString(Constants.PREFS_KEY_RULES, null)
+                    }.getOrNull()
+                    val remoteMs = SystemClock.elapsedRealtime() - t1
+                    log(module, "config: provider=${providerMs}ms(empty) remote=${remoteMs}ms(${if (json.isNullOrBlank()) "empty" else "ok"})")
+                } else {
+                    log(module, "config: provider=${providerMs}ms ok(${json!!.length} chars)")
+                }
+                val raw = json
+                if (!raw.isNullOrBlank()) {
+                    val apps = runCatching { RulesCodec.decode(raw) }.getOrDefault(emptyList())
+                    if (apps.isNotEmpty()) {
+                        cfgApps = apps
+                        log(module, "config loaded ${apps.size} apps")
+                    }
+                }
+            } catch (t: Throwable) {
+                log(module, "config refresh threw ${t.javaClass.simpleName} ${t.message}")
+            } finally {
+                cfgLoading = false
+            }
+        }, "ExLinkSysCfg").apply { isDaemon = true }.start()
     }
 
     private fun systemContext(): Context? = runCatching {
