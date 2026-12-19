@@ -29,7 +29,7 @@ class ClickMenuActivity : Activity() {
         // Activity 级转场各宿主表现不一（微信里是从右往左滑入），菜单进场交给胶囊自己的缩放。
         runCatching { overridePendingTransition(0, 0) }
         runCatching { window?.setWindowAnimations(0) }
-        setupTransparentBars()
+        setupTransparentBars(intent.getIntExtra(SystemClickHook.EXTRA_STATUS_APPEARANCE, -1))
         dispatch(intent)
     }
 
@@ -43,18 +43,24 @@ class ClickMenuActivity : Activity() {
      * 透明菜单壳默认会把状态栏变成一整条黑（主题没画系统栏背景、也没有透明色）。
      * 这里让系统栏透明、图标颜色跟随深浅色，弹出菜单时上下的内容就还是宿主的画面。
      */
-    private fun setupTransparentBars() {
+    private fun setupTransparentBars(hostAppearance: Int = -1) {
         runCatching {
             val w = window ?: return@runCatching
             w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
             w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
             w.statusBarColor = Color.TRANSPARENT
             w.navigationBarColor = Color.TRANSPARENT
-            val light = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) !=
-                Configuration.UI_MODE_NIGHT_YES
             val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                 WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            w.insetsController?.setSystemBarsAppearance(if (light) mask else 0, mask)
+            val appearance = if (hostAppearance >= 0) {
+                // 照抄发起页当前的状态栏外观：微信/酷安这类深色状态栏下保持白色图标，不反色
+                hostAppearance and mask
+            } else {
+                val light = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) !=
+                    Configuration.UI_MODE_NIGHT_YES
+                if (light) mask else 0
+            }
+            w.insetsController?.setSystemBarsAppearance(appearance, mask)
         }
     }
 

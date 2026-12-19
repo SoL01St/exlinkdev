@@ -58,6 +58,8 @@ internal object SystemClickHook {
     const val EXTRA_TARGET = "io.github.sol01st.nobrowser.extra.SYS_CLICK_TARGET"
     const val EXTRA_TOUCH_X = "io.github.sol01st.nobrowser.extra.SYS_CLICK_TOUCH_X"
     const val EXTRA_TOUCH_Y = "io.github.sol01st.nobrowser.extra.SYS_CLICK_TOUCH_Y"
+    /** 发起页当前的状态栏外观（APPEARANCE_LIGHT_* 位），菜单宿主照它设，状态栏图标才不会反色。 */
+    const val EXTRA_STATUS_APPEARANCE = "io.github.sol01st.nobrowser.extra.SYS_CLICK_STATUS_APPEARANCE"
     const val CLICK_MENU_CLASS = "io.github.sol01st.nobrowser.data.ClickMenuActivity"
 
     /** 配置刷新节流：两次刷新请求之间至少隔这么久。 */
@@ -193,6 +195,11 @@ internal object SystemClickHook {
     @Volatile private var fRootWindowContainer: Field? = null
     @Volatile private var mGetTopResumedActivity: Method? = null
     @Volatile private var fActivityComponent: Field? = null
+    // 状态栏外观：RootWindowContainer.getTopFocusedDisplayContent() → DisplayContent.mDisplayPolicy
+    // → DisplayPolicy.mLastAppearance（正在生效的 Appearance 位，含 LIGHT_STATUS_BARS）。
+    @Volatile private var mGetTopFocusedDisplay: Method? = null
+    @Volatile private var fDisplayPolicy: Field? = null
+    @Volatile private var fLastAppearance: Field? = null
 
     private class TopActivity(val pkg: String, val cls: String)
 
@@ -211,6 +218,13 @@ internal object SystemClickHook {
             fRootWindowContainer = rwcField
             mGetTopResumedActivity = m
             fActivityComponent = compField
+            mGetTopFocusedDisplay = findMethodInHierarchy(rwc.javaClass) {
+                it.name == "getTopFocusedDisplayContent" && it.parameterCount == 0
+            }
+            fDisplayPolicy = runCatching { Class.forName("com.android.server.wm.DisplayContent") }
+                .getOrNull()?.let { fieldOf(it, "mDisplayPolicy") }
+            fLastAppearance = runCatching { Class.forName("com.android.server.wm.DisplayPolicy") }
+                .getOrNull()?.let { fieldOf(it, "mLastAppearance") }
             atmsRefsReady = true
         }
     }
@@ -225,6 +239,24 @@ internal object SystemClickHook {
             val comp = fActivityComponent?.get(rec) as? ComponentName ?: return@runCatching null
             TopActivity(comp.packageName, comp.className)
         }.getOrNull()
+    }
+
+    /**
+     * 当前生效的状态栏外观位（APPEARANCE_LIGHT_STATUS_BARS 等）。
+     *
+     * 透明菜单宿主 Activity 会顶替发起页成为「控制状态栏的窗口」，不照抄它的外观，
+     * 系统亮色模式下就会一律改成深色图标——发起页状态栏是深色（微信绿、酷安绿）时
+     * 就显得反色了。取不到返回 -1，宿主退回旧的按系统深浅色处理。
+     */
+    private fun statusAppearance(service: Any?): Int {
+        if (service == null) return -1
+        return runCatching {
+            ensureAtmsRefs(service)
+            val rwc = fRootWindowContainer?.get(service) ?: return@runCatching -1
+            val dc = mGetTopFocusedDisplay?.invoke(rwc) ?: return@runCatching -1
+            val policy = fDisplayPolicy?.get(dc) ?: return@runCatching -1
+            (fLastAppearance?.get(policy) as? Int) ?: -1
+        }.getOrDefault(-1)
     }
 
     @Volatile private var mResolveIntent: Method? = null
@@ -666,6 +698,9 @@ internal object SystemClickHook {
                 putExtra(EXTRA_TOUCH_X, lastTouchX)
                 putExtra(EXTRA_TOUCH_Y, lastTouchY)
             }
+            // 发起页当前的状态栏外观，菜单宿主照抄，避免弹出时图标反色
+            val appearance = statusAppearance(fService?.get(obj))
+            if (appearance >= 0) putExtra(EXTRA_STATUS_APPEARANCE, appearance)
         }
         if (lastTouchX >= 0 && now - lastTouchAt < 1500L) {
             log(module, "touch=${lastTouchX},${lastTouchY} age=${now - lastTouchAt}ms")
