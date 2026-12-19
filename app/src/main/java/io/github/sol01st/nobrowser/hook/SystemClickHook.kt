@@ -212,19 +212,22 @@ internal object SystemClickHook {
             val m = findMethodInHierarchy(rwc.javaClass) {
                 it.name == "getTopResumedActivity" && it.parameterCount == 0
             } ?: return
-            val recCls = runCatching { Class.forName("com.android.server.wm.ActivityRecord") }.getOrNull()
-                ?: return
-            val compField = fieldOf(recCls, "mActivityComponent") ?: return
+            // 不要用 Class.forName（services 的类在这个类加载器里不一定能找到）；
+            // 直接拿方法的返回类型（ActivityRecord）再查字段。
+            val compField = fieldOf(m.returnType, "mActivityComponent") ?: return
             fRootWindowContainer = rwcField
             mGetTopResumedActivity = m
             fActivityComponent = compField
-            mGetTopFocusedDisplay = findMethodInHierarchy(rwc.javaClass) {
+            // 状态栏外观链：getTopFocusedDisplayContent() → DisplayContent → mDisplayPolicy
+            // → DisplayPolicy → mLastAppearance。同样靠返回类型/字段类型拿到类。
+            val mDc = findMethodInHierarchy(rwc.javaClass) {
                 it.name == "getTopFocusedDisplayContent" && it.parameterCount == 0
             }
-            fDisplayPolicy = runCatching { Class.forName("com.android.server.wm.DisplayContent") }
-                .getOrNull()?.let { fieldOf(it, "mDisplayPolicy") }
-            fLastAppearance = runCatching { Class.forName("com.android.server.wm.DisplayPolicy") }
-                .getOrNull()?.let { fieldOf(it, "mLastAppearance") }
+            val fPolicy = mDc?.returnType?.let { fieldOf(it, "mDisplayPolicy") }
+            val fApp = fPolicy?.type?.let { fieldOf(it, "mLastAppearance") }
+            mGetTopFocusedDisplay = mDc
+            fDisplayPolicy = fPolicy
+            fLastAppearance = fApp
             atmsRefsReady = true
         }
     }
@@ -700,6 +703,7 @@ internal object SystemClickHook {
             }
             // 发起页当前的状态栏外观，菜单宿主照抄，避免弹出时图标反色
             val appearance = statusAppearance(fService?.get(obj))
+            log(module, "status appearance=$appearance (service=${fService?.get(obj) != null} dc=${mGetTopFocusedDisplay != null} policy=${fDisplayPolicy != null} field=${fLastAppearance != null})")
             if (appearance >= 0) putExtra(EXTRA_STATUS_APPEARANCE, appearance)
         }
         if (lastTouchX >= 0 && now - lastTouchAt < 1500L) {

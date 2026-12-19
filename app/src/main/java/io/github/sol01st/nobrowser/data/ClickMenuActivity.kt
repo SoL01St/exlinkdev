@@ -32,7 +32,9 @@ class ClickMenuActivity : Activity() {
         // 确保 DecorView 已建立：window.insetsController 依赖它，onCreate 里不先碰一下会拿到 null，
         // 状态栏外观就设不进去（只剩主题默认值）。
         runCatching { window?.decorView }
-        setupTransparentBars(intent.getIntExtra(SystemClickHook.EXTRA_STATUS_APPEARANCE, -1))
+        val hostAppearance = intent.getIntExtra(SystemClickHook.EXTRA_STATUS_APPEARANCE, -1)
+        io.github.sol01st.nobrowser.hook.HookEngine.selfLog("sys-click status extra=$hostAppearance")
+        setupTransparentBars(hostAppearance)
         dispatch(intent)
     }
 
