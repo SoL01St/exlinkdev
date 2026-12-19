@@ -186,6 +186,30 @@ fun SettingsScreen(
                 }
             }
 
+            // ===== 点击接管 =====
+            item { SmallTitle(Str.t("点击接管")) }
+            item {
+                GroupCard {
+                    BasicComponent(
+                        title = Str.t("菜单手势"),
+                        summary = Str.t("仅对开启「每次询问」的应用生效"),
+                        endActions = { NxbArrow() },
+                        onClick = onOpenGesture,
+                    )
+                    GroupDivider()
+                    BasicComponent(
+                        title = Str.t("点击跳转白名单"),
+                        summary = if (clickAllowCount == 0) {
+                            Str.t("记住的规则下次直接跳转，不再询问")
+                        } else {
+                            Str.t("已记住 %d 条规则", clickAllowCount)
+                        },
+                        endActions = { NxbArrow() },
+                        onClick = onOpenClickAllow,
+                    )
+                }
+            }
+
             // ===== 复制直达 =====
             item { SmallTitle(Str.t("复制直达")) }
             item {
@@ -238,30 +262,6 @@ fun SettingsScreen(
                         },
                         endActions = { NxbArrow() },
                         onClick = onOpenCopyBlocklist,
-                    )
-                }
-            }
-
-            // ===== 点击接管 =====
-            item { SmallTitle(Str.t("点击接管")) }
-            item {
-                GroupCard {
-                    BasicComponent(
-                        title = Str.t("菜单手势"),
-                        summary = Str.t("仅对开启「每次询问」的应用生效"),
-                        endActions = { NxbArrow() },
-                        onClick = onOpenGesture,
-                    )
-                    GroupDivider()
-                    BasicComponent(
-                        title = Str.t("点击跳转白名单"),
-                        summary = if (clickAllowCount == 0) {
-                            Str.t("记住的规则下次直接跳转，不再询问")
-                        } else {
-                            Str.t("已记住 %d 条规则", clickAllowCount)
-                        },
-                        endActions = { NxbArrow() },
-                        onClick = onOpenClickAllow,
                     )
                 }
             }
