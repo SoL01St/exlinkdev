@@ -34,7 +34,7 @@ object DefaultRules {
         { "activityName": "com.tencent.mobileqq.activity.miniaio.MiniChatActivity", "extrasKey": "url", "scope": "caller" },
         { "activityName": "com.tencent.mobileqq.activity.QQBrowserDelegationActivity", "extrasKey": "ExAuto", "scope": "caller" }
       ],
-      "whiteUrl": [ "qzone.qq.com", "qun.qq.com", "jq.qq.com", "mqq.tenpay.com", "mp.qq.com", "yundong.qq.com", "ptlogin2.qq.com", "docs.qq.com", "pay.qq.com", "qqai.qq.com", "qfile.qq.com", "gamecenter.qq.com", "qm.qq.com", "weixin.qq.com", "wx.mail.qq.com", "vip.qq.com", "tencentwm.com", "q.qq.com" ]
+      "whiteUrl": [ "qzone.qq.com", "qun.qq.com", "jq.qq.com", "mqq.tenpay.com", "mp.qq.com", "yundong.qq.com", "ptlogin2.qq.com", "docs.qq.com", "pay.qq.com", "qqai.qq.com", "qfile.qq.com", "gamecenter.qq.com", "qm.qq.com", "weixin.qq.com", "wx.mail.qq.com", "vip.qq.com", "tencentwm.com", "q.qq.com", "openmobile.qq.com", "wpa.qq.com", "graph.qq.com", "accounts.qq.com", "ti.qq.com", "aq.qq.com" ]
     },
     {
       "appName": "微信",
@@ -122,7 +122,7 @@ object DefaultRules {
         { "activityName": "com.tencent.mobileqq.activity.miniaio.MiniChatActivity", "extrasKey": "url", "scope": "caller" },
         { "activityName": "com.tencent.mobileqq.activity.QQBrowserDelegationActivity", "extrasKey": "ExAuto", "scope": "caller" }
       ],
-      "whiteUrl": [ "qzone.qq.com", "qun.qq.com", "jq.qq.com", "mqq.tenpay.com", "mp.qq.com", "yundong.qq.com", "ptlogin2.qq.com", "docs.qq.com", "pay.qq.com", "qqai.qq.com", "qfile.qq.com", "gamecenter.qq.com", "qm.qq.com", "weixin.qq.com", "vip.qq.com", "tencentwm.com", "q.qq.com" ]
+      "whiteUrl": [ "qzone.qq.com", "qun.qq.com", "jq.qq.com", "mqq.tenpay.com", "mp.qq.com", "yundong.qq.com", "ptlogin2.qq.com", "docs.qq.com", "pay.qq.com", "qqai.qq.com", "qfile.qq.com", "gamecenter.qq.com", "qm.qq.com", "weixin.qq.com", "vip.qq.com", "tencentwm.com", "q.qq.com", "openmobile.qq.com", "wpa.qq.com", "graph.qq.com", "accounts.qq.com", "ti.qq.com", "aq.qq.com" ]
     },
     {
       "appName": "闲鱼",

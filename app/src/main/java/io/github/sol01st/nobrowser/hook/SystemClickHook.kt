@@ -81,7 +81,20 @@ internal object SystemClickHook {
     private val WX_SCAN_SCENES = setOf(34, 37)
     /** 类名里带这些词就认为是扫码类 Activity。 */
     private val SCAN_CLS = Regex("(?i)scan|qrcode|barcode|capture")
-    private const val RECENT_LAUNCH_MS = 6000L
+    /** 扫码类 Activity 的新鲜窗口：太长会把「扫完码不久后点的手外链」也误放行。 */
+    private const val RECENT_LAUNCH_MS = 2500L
+
+    // 钉钉的扫码 / 长按识别二维码结果统一走轻应用容器中转页 qr.dingtalk.com/common_webview.html
+    // （反编译 classes19/classes4：RuntimeNavigatorUtil.doOpenWebPage 用它当入口，扫码结果链
+    // 接由 scanbase 打开；聊天里点链接走的是 ImmerseContainerActivityV2，不经过它）。
+    // 所以钉钉里遇到这个中转页就是扫码来的，直接放行让钉钉自己打开。
+    private const val DINGTALK_PKG = "com.alibaba.android.rimet"
+    private fun isDingTalkQrRelay(url: String): Boolean {
+        val u = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        val host = u.host?.lowercase() ?: return false
+        val path = (u.path ?: "").lowercase()
+        return host == "qr.dingtalk.com" && path.startsWith("/common_webview")
+    }
     private class RecentLaunch(val cls: String, val at: Long)
     private val recentLaunches = ArrayList<RecentLaunch>()
 
@@ -427,6 +440,12 @@ internal object SystemClickHook {
         var openUrl = UrlUtil.unwrapRedirect(rawUrl).ifBlank { rawUrl }
         if (!openUrl.startsWith("http", true)) {
             log(module, "skip:non-http caller=$callingPkg url=${openUrl.take(120)}")
+            return false
+        }
+
+        // 钉钉扫码 / 长按识别二维码：打开链接统一走轻应用容器中转页，直接放行
+        if (callingPkg == DINGTALK_PKG && isDingTalkQrRelay(openUrl)) {
+            log(module, "skip:dingtalk-qr caller=$callingPkg url=${openUrl.take(90)}")
             return false
         }
 

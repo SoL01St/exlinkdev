@@ -587,7 +587,7 @@ class RuleStore(context: Context) {
         const val MAX_BACKUPS = 10
 
         /** 内置规则版本：改动 DefaultRules 后加一，老用户下次启动会自动刷新内置规则。 */
-        private const val RULES_VERSION = 33
+        private const val RULES_VERSION = 34
 
         /** 导入后「新增」徽标保留多久：30 分钟，过时自动从列表上消失。 */
         const val IMPORT_MARK_TTL_MS = 30 * 60 * 1000L
