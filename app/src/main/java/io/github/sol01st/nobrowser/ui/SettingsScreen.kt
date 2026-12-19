@@ -237,7 +237,7 @@ fun SettingsScreen(
                             )
                         } else {
                             Text(
-                                text = Str.t("复制直达气泡需要授予权限"),
+                                text = Str.t("授权后复制链接会在右侧弹出气泡"),
                                 fontSize = MiuixTheme.textStyles.body2.fontSize,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
