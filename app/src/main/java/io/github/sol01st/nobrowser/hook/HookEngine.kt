@@ -2553,6 +2553,7 @@ internal object HookEngine {
                 }.onFailure { XLog.w("picker place failed", it) }
             }
             i("picker shown follow tap=$rawX,$rawY -> win=$finalWinX,$finalWinY ${finalWinW}x${finalWinH} hasOrigin=$hasOrigin")
+            var pickerEnterBlur = 0
             card.post {
                 // 先录毛玻璃，再启动放大淡入动画。
                 // captureBackdrop 用 getLocationOnScreen 按布局坐标采样宿主背景，与卡片自身
@@ -2565,17 +2566,20 @@ internal object HookEngine {
                         density = card.resources.displayMetrics.density,
                         dark = dark,
                     )
+                    var pickerBlurPx = 0
                     if (activity.packageName == Constants.SELF_PACKAGE) {
-                        // 系统侧菜单里打开的选择器：同上，宿主窗口录不到，改用系统窗口模糊
+                        // 系统侧菜单里打开的选择器：同上，宿主窗口录不到，改用系统窗口模糊。
+                        // 半径先置 0，下面跟卡片展开一起淡入（否则先闪一块满尺寸的模糊矩形）。
                         val px = CapsuleGlass.blurRadiusPx(card.resources.displayMetrics.density)
                         val ok = win3 != null &&
                             runCatching { activity.windowManager.isCrossWindowBlurEnabled() }.getOrDefault(false) &&
-                            runCatching { win3.setBackgroundBlurRadius(px); true }.getOrDefault(false)
+                            runCatching { win3.setBackgroundBlurRadius(0); true }.getOrDefault(false)
                         XLog.i(
                             "picker glass self-mode blurBehind=$ok px=$px " +
                                 "translucent=${windowTranslucent(win3)}",
                         )
                         if (ok) {
+                            pickerBlurPx = px
                             card.blurBehind = true
                             // 首帧（post 之前）按「纯色底」画过一遍；ViewPropertyAnimator 只动
                             // RenderNode 的 alpha/scale、不会再触发 onDraw，必须显式重画一次
@@ -2584,6 +2588,7 @@ internal object HookEngine {
                     } else {
                         activity.window?.decorView?.let { host -> card.captureBackdrop(host) }
                     }
+                    pickerEnterBlur = pickerBlurPx
                 }.onFailure { XLog.w("picker glass setup failed", it) }
                 if (!card.glassReady) i("picker glass not ready, fallback to solid card")
 
@@ -2597,6 +2602,19 @@ internal object HookEngine {
                     .setDuration(PICKER_EXPAND_MS)
                     .setInterpolator(DecelerateInterpolator(1.5f))
                     .start()
+                if (pickerEnterBlur > 0 && win3 != null) {
+                    ValueAnimator.ofFloat(0f, pickerEnterBlur.toFloat()).apply {
+                        duration = PICKER_EXPAND_MS
+                        interpolator = DecelerateInterpolator(1.5f)
+                        addUpdateListener { anim ->
+                            if (!dialog.isShowing) return@addUpdateListener
+                            runCatching {
+                                win3.setBackgroundBlurRadius((anim.animatedValue as Float).toInt())
+                            }
+                        }
+                        start()
+                    }
+                }
                 scroll.animate().alpha(1f).setDuration(PICKER_CONTENT_FADE_MS).start()
                 // 不暗化背景（用户要求）：dimAmount 保持 0，菜单之外的画面维持原亮度
             }
@@ -3102,6 +3120,8 @@ internal object HookEngine {
             // 内容」，但那个行为会在用户正犹豫时把按钮抽走，比挡着更烦。
             var leaving = false
             var fadeOut: () -> Unit = {}
+            /** 系统侧菜单当前生效的跨窗口模糊半径：入场淡入时更新，退出从这里收到 0。 */
+            var curBlurPx = 0f
 
             /** 背景遮罩跟着一起淡，否则胶囊是渐变的、变暗却是一下子的事。 */
             fun fadeDim(target: Float, durationMs: Long = CHOOSER_FADE_MS) {
@@ -3136,15 +3156,15 @@ internal object HookEngine {
                         // 系统侧菜单的毛玻璃是跨窗口模糊（setBackgroundBlurRadius），画在窗口背后，
                         // 不会跟着内容 alpha 淡出：bar 已经透明、窗口还在的那 160ms 里，屏幕上会
                         // 剩一块模糊的圆角矩形再「啪」地消失。blur 半径跟内容一起收到 0。
-                        val fromPx = CapsuleGlass.blurRadiusPx(activity.resources.displayMetrics.density)
-                        ValueAnimator.ofFloat(fromPx.toFloat(), 0f).apply {
+                        val fromPx = curBlurPx
+                        ValueAnimator.ofFloat(fromPx, 0f).apply {
                             duration = CHOOSER_FADE_MS
                             addUpdateListener { anim ->
                                 if (dialog.isShowing) {
+                                    val v = anim.animatedValue as Float
+                                    curBlurPx = v
                                     runCatching {
-                                        dialog.window?.setBackgroundBlurRadius(
-                                            (anim.animatedValue as Float).toInt(),
-                                        )
+                                        dialog.window?.setBackgroundBlurRadius(v.toInt())
                                     }
                                 }
                             }
@@ -3714,7 +3734,7 @@ internal object HookEngine {
                 // 是纯色底（白），落定瞬间才变玻璃——这正是上次「弹出纯白」的原因。
                 bar.scaleX = 1f
                 bar.scaleY = 1f
-                setupGlass(card, activity, win)
+                val enterBlurPx = setupGlass(card, activity, win)
 
                 // 入场：以手指点的那一格为轴心，从 0.86 长大到 1 + 淡入。
                 // 只动 bar 自身 transform，不碰窗口几何（位置已在 placeCapsule 定好）。
@@ -3736,6 +3756,21 @@ internal object HookEngine {
                     .setDuration(CHOOSER_ENTER_MS)
                     .setInterpolator(DecelerateInterpolator(1.5f))
                     .start()
+                // 系统侧菜单的跨窗口模糊层跟内容一起淡入（0 → 满半径），否则会先闪出一块
+                // 满尺寸的模糊矩形再长出卡片。
+                if (enterBlurPx > 0) {
+                    ValueAnimator.ofFloat(0f, enterBlurPx.toFloat()).apply {
+                        duration = CHOOSER_ENTER_MS
+                        interpolator = DecelerateInterpolator(1.5f)
+                        addUpdateListener { anim ->
+                            if (leaving || !dialog.isShowing) return@addUpdateListener
+                            val v = anim.animatedValue as Float
+                            curBlurPx = v
+                            runCatching { win.setBackgroundBlurRadius(v.toInt()) }
+                        }
+                        start()
+                    }
+                }
 
                 if (!useGrid && remember != null) {
                     // 视觉 22dp 太小按不准：用 TouchDelegate 把热区上下撑到胶囊高度。
@@ -3784,14 +3819,14 @@ internal object HookEngine {
         win?.javaClass?.getMethod("isTranslucent")?.invoke(win) as? Boolean
     }.getOrNull()
 
-    private fun setupGlass(card: CapsuleCard, activity: Activity, win: Window? = null) {
+    private fun setupGlass(card: CapsuleCard, activity: Activity, win: Window? = null): Int {
         try {
             val density = activity.resources.displayMetrics.density
             val cw = card.capsuleWidth()
             val ch = card.capsuleHeight()
             if (cw <= 0f || ch <= 0f) {
                 XLog.w("glass setup skipped: capsule not laid out cw=$cw ch=$ch")
-                return
+                return 0
             }
             CapsuleGlass.setup(density = density, dark = card.darkGlass)
             XLog.i(
@@ -3801,13 +3836,17 @@ internal object HookEngine {
             // 系统侧点击接管的菜单跑在 ExLink 自己进程的透明 Activity 里，宿主的窗口在别的进程
             // 录不到（captureBackdrop 只能录到自己那份空 decorView）。改用系统级「窗口背景模糊」：
             // 让 SurfaceFlinger 把窗口后面的内容（微信/QQ…）糊掉，卡片只铺一层同样的半透 tint。
+            //
+            // 模糊层是系统画在窗口背后的，不会跟着内容 alpha/scale 动画走：进场时如果直接给满
+            // 半径，会先闪出一块满尺寸的模糊圆角矩形，卡片再从 0.86 放大淡入（看着像画了两层）。
+            // 所以这里只把半径置 0、打开开关，真正的半径由调用方在入场动画里从 0 淡到满值。
             if (activity.packageName == Constants.SELF_PACKAGE) {
                 val blurPx = CapsuleGlass.blurRadiusPx(density)
                 val crossEnabled = runCatching {
                     activity.windowManager.isCrossWindowBlurEnabled()
                 }.getOrDefault(false)
                 val applied = win != null && crossEnabled && runCatching {
-                    win.setBackgroundBlurRadius(blurPx)
+                    win.setBackgroundBlurRadius(0)
                     true
                 }.getOrDefault(false)
                 XLog.i(
@@ -3817,7 +3856,7 @@ internal object HookEngine {
                 if (applied) {
                     card.blurBehind = true
                     card.invalidate()
-                    return
+                    return blurPx
                 }
                 // 系统没开跨窗口模糊：保持原本的回退（半透 tint 透出背景，只是不糊）
             }
@@ -3829,6 +3868,7 @@ internal object HookEngine {
             XLog.w("glass setup failed", t)
             CapsuleGlass.clear()
         }
+        return 0
     }
 
     /**
