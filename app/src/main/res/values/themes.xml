@@ -19,7 +19,7 @@
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <!-- 不在这里写死 windowLightStatusBar：由 ClickMenuActivity 按发起页当前外观动态设 -->
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
         <item name="android:dialogTheme">@style/Theme.NiXiang.MenuDialog</item>
     </style>

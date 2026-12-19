@@ -29,6 +29,9 @@ class ClickMenuActivity : Activity() {
         // Activity 级转场各宿主表现不一（微信里是从右往左滑入），菜单进场交给胶囊自己的缩放。
         runCatching { overridePendingTransition(0, 0) }
         runCatching { window?.setWindowAnimations(0) }
+        // 确保 DecorView 已建立：window.insetsController 依赖它，onCreate 里不先碰一下会拿到 null，
+        // 状态栏外观就设不进去（只剩主题默认值）。
+        runCatching { window?.decorView }
         setupTransparentBars(intent.getIntExtra(SystemClickHook.EXTRA_STATUS_APPEARANCE, -1))
         dispatch(intent)
     }
