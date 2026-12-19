@@ -1,0 +1,254 @@
+package io.github.sol01st.nobrowser.hook
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import io.github.sol01st.nobrowser.core.Constants
+import io.github.sol01st.nobrowser.core.DefaultRules
+import io.github.sol01st.nobrowser.core.DispatchRule
+import io.github.sol01st.nobrowser.core.EmbedPage
+import io.github.sol01st.nobrowser.core.RedirectCache
+import io.github.sol01st.nobrowser.core.RulesCodec
+import io.github.sol01st.nobrowser.core.TargetApp
+import io.github.sol01st.nobrowser.core.UrlUtil
+
+/**
+ * 系统侧点击接管的 app 进程半边。
+ *
+ * [SystemClickHook] 在 system_server 里做粗筛（caller 是接管的 app、目标是网页容器、取到 http url、
+ * 不算白名单）之后，把原始请求用 token 存起来、改写成启动 [ClickMenuActivity]。
+ * 这里在 ExLink 自己的进程里接着做完整的判定（dispatch 规则、短链展开、点击跳转白名单、
+ * 每次询问开关）并弹出与 app 内接管同一套网格菜单：
+ *
+ * - 「应用内打开」→ 发一个带回 token 的请求，system_server 把最初的启动原样放回去；
+ * - 「目标应用 / 系统浏览器 / 其他浏览器 / 复制 / 分享」→ 走 HookEngine 里同一套出口；
+ * - 点空白 / 返回 = 取消（什么都不启动）。
+ */
+internal object SystemClickMenu {
+
+    private const val TAG = "sys-click"
+    private val main = Handler(Looper.getMainLooper())
+
+    /** 最近一次菜单对应的 token 与 url（放行 / 重发去重都要用）。 */
+    @Volatile private var token: String? = null
+    @Volatile private var currentUrl: String? = null
+
+    private fun log(msg: String) {
+        HookLog.write("sys-click $msg")
+    }
+
+    fun isCurrent(url: String): Boolean = currentUrl == url && token != null
+
+    fun updateToken(newToken: String) {
+        token = newToken
+    }
+
+    /** 菜单入口：由 [io.github.sol01st.nobrowser.data.ClickMenuActivity] 调用（主线程）。 */
+    fun show(activity: Activity, newToken: String, url: String, callerPkg: String) {
+        token = newToken
+        currentUrl = url
+
+        val raw = runCatching {
+            activity.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(Constants.PREFS_KEY_RULES, null)
+        }.getOrNull()
+        HookEngine.applySelfConfig(raw)
+        val apps = RulesCodec.decode(raw ?: DefaultRules.JSON)
+        val app = apps.firstOrNull { it.enabled && it.packageName == callerPkg }
+        if (app == null) {
+            log("no-app cfg, replay pkg=$callerPkg")
+            replayAndFinish(activity)
+            return
+        }
+
+        val openUrl = UrlUtil.unwrapRedirect(url).ifBlank { url }
+
+        // 白名单 / 客户端专用页：system_server 已经判过，这里按更实时的配置兜一层
+        val white = app.whiteUrls.filter { it !in app.disabledWhiteUrls }
+        if (UrlUtil.matchWhite(openUrl, white) || EmbedPage.bypass(callerPkg, openUrl)) {
+            log("skip(white/embed) pkg=$callerPkg url=${openUrl.take(120)}")
+            replayAndFinish(activity)
+            return
+        }
+
+        val hit = if (HookEngine.selfRulesEnabled()) {
+            UrlUtil.matchDispatch(openUrl, HookEngine.selfDispatchRules(), DispatchRule.FROM_CLICK)
+        } else {
+            null
+        }
+
+        // 点击跳转白名单：这条规则在这个 app 里记住过打开方式
+        val allowed = hit?.let { HookEngine.selfClickAllowFor(callerPkg, it) }
+        if (allowed != null) {
+            log("click-allow hit pkg=$callerPkg rule=${hit.name} inside=${allowed.inside}")
+            if (allowed.inside) {
+                replayAndFinish(activity)
+                return
+            }
+            val expanded = UrlUtil.expandOrNull(openUrl, hit)
+            if (expanded != null) HookEngine.selfOpenByRule(activity, expanded, openUrl, hit)
+            else HookEngine.selfOpenExternal(activity, openUrl)
+            activity.finish()
+            return
+        }
+
+        // 短链（resolve302）：展开要联网，不能在主线程做
+        if (hit != null && hit.resolve302) {
+            val cached = RedirectCache.get(openUrl)
+            if (cached != null) {
+                val rule = rematch(cached, hit)
+                val finalUrl = UrlUtil.expandDispatch(cached, rule).ifBlank { cached }
+                log("302-cache pkg=$callerPkg rule=${rule.name}")
+                decideAndShow(activity, app, callerPkg, finalUrl, cached, rule)
+                return
+            }
+            // 目标确定型（extract 非空）：先弹菜单，后台展开只补深链参数、就地刷新
+            if (app.askEachTime && hit.extract.isNotBlank()) {
+                val initialUrl = UrlUtil.expandDispatch(openUrl, hit).ifBlank { openUrl }
+                val refresh = showMenu(activity, callerPkg, initialUrl, openUrl, hit)
+                expandInBackground(activity, openUrl, hit) { rule, resolved, expanded ->
+                    if (refresh != null) {
+                        refresh(rule, resolved)
+                    } else {
+                        decideAndShow(activity, app, callerPkg, resolved, expanded, rule)
+                    }
+                }
+                return
+            }
+            // 目标待定型（extract 为空，如淘宝短链）或「不询问」：先展开再决定
+            expandInBackground(activity, openUrl, hit) { rule, resolved, expanded ->
+                decideAndShow(activity, app, callerPkg, resolved, expanded, rule)
+            }
+            return
+        }
+
+        // 普通链接：模板变量取不到（微信常把分享链接截断）就退成「没命中规则」照样弹菜单
+        val expanded = if (hit != null) UrlUtil.expandOrNull(openUrl, hit) else null
+        if (hit != null && expanded == null) {
+            log("expand-fail pkg=$callerPkg rule=${hit.name} url=${openUrl.take(120)}")
+            decideAndShow(activity, app, callerPkg, openUrl, openUrl, null)
+        } else {
+            decideAndShow(activity, app, callerPkg, expanded ?: openUrl, openUrl, hit)
+        }
+    }
+
+    /**
+     * 已确定「给目标的地址 + 原始网页地址 + 命中规则」之后的出口。
+     * 与 app 内 [HookEngine.handleIntent] 尾部 / deliver 的语义保持一致。
+     */
+    private fun decideAndShow(
+        activity: Activity,
+        app: TargetApp,
+        callerPkg: String,
+        url: String,
+        browserUrl: String,
+        destination: DispatchRule?,
+    ) {
+        val dest = destination
+        if (!app.askEachTime) {
+            if (dest != null) HookEngine.selfOpenByRule(activity, url, browserUrl, dest)
+            else HookEngine.selfOpenExternal(activity, browserUrl)
+            activity.finish()
+            return
+        }
+        val handle = showMenu(activity, callerPkg, url, browserUrl, dest)
+        if (handle == null) {
+            log("show menu failed pkg=$callerPkg url=${url.take(120)}")
+            activity.finish()
+            return
+        }
+        // 客户端专用页（微信网页授权、QQ 钱包这类）：探到就关掉菜单、原样放行
+        if (EmbedPage.isProbeHost(callerPkg)) {
+            EmbedPage.probeAsync(callerPkg, url) {
+                val dlg = HookEngine.activeChooserDialog() ?: return@probeAsync
+                if (!dlg.isShowing) return@probeAsync
+                log("client-only auto release pkg=$callerPkg url=${url.take(120)}")
+                runCatching { dlg.dismiss() }
+                replayAndFinish(activity)
+            }
+        }
+    }
+
+    private fun showMenu(
+        activity: Activity,
+        callerPkg: String,
+        url: String,
+        browserUrl: String,
+        destination: DispatchRule?,
+    ): ((DispatchRule?, String) -> Unit)? {
+        return HookEngine.showChooser(
+            activity = activity,
+            origin = Intent(),
+            url = url,
+            browserUrl = browserUrl,
+            destination = destination,
+            openInside = { replayAndFinish(activity) },
+            remember = if (destination != null) {
+                { rule, action -> HookEngine.rememberClickAllowFor(callerPkg, activity, rule, action) }
+            } else {
+                null
+            },
+            onDismiss = { activity.finish() },
+        )
+    }
+
+    /** 短链后台展开：展开 → 重新匹配 → 回填缓存 → 回主线程。 */
+    private fun expandInBackground(
+        activity: Activity,
+        openUrl: String,
+        hit: DispatchRule,
+        onDone: (rule: DispatchRule, resolved: String, expanded: String) -> Unit,
+    ) {
+        Thread {
+            val expandedRaw = runCatching { UrlUtil.followRedirects(openUrl) }.getOrDefault(openUrl)
+            val failed = expandedRaw == openUrl
+            val rule: DispatchRule
+            val resolved: String
+            val expanded: String
+            if (failed) {
+                rule = hit
+                expanded = openUrl
+                resolved = UrlUtil.expandDispatch(openUrl, hit).ifBlank { openUrl }
+                log("302 miss ${openUrl.take(100)}")
+            } else {
+                RedirectCache.put(openUrl, expandedRaw)
+                expanded = expandedRaw
+                rule = rematch(expandedRaw, hit)
+                resolved = UrlUtil.expandDispatch(expandedRaw, rule).ifBlank { expandedRaw }
+                log("302 ${openUrl.take(80)} -> ${expandedRaw.take(80)} rule=${rule.name}")
+            }
+            main.post {
+                if (activity.isFinishing || activity.isDestroyed) return@post
+                onDone(rule, resolved, expanded)
+            }
+        }.start()
+    }
+
+    private fun rematch(expanded: String, hit: DispatchRule): DispatchRule {
+        if (!hit.redistribute || !HookEngine.selfRulesEnabled()) return hit
+        val other = UrlUtil.matchDispatch(expanded, HookEngine.selfDispatchRules(), DispatchRule.FROM_CLICK)
+        return if (other != null && other !== hit) other else hit
+    }
+
+    /**
+     * 放行：发一个带回 token 的请求，让 system_server 把最初那次启动（微信的 MMWebViewUI）
+     * 原样放回去。请求本身会被 [SystemClickHook] 认出来（action + 调用包名）并改写字段。
+     */
+    private fun replayAndFinish(activity: Activity) {
+        val t = token
+        token = null
+        currentUrl = null
+        if (!t.isNullOrBlank()) {
+            runCatching {
+                val i = Intent(SystemClickHook.ACTION_REPLAY)
+                    .setClass(activity, io.github.sol01st.nobrowser.data.ClickMenuActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                    .putExtra(SystemClickHook.EXTRA_TOKEN, t)
+                activity.startActivity(i)
+            }.onFailure { log("replay start failed $it") }
+        }
+        runCatching { activity.finish() }
+    }
+}

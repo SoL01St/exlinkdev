@@ -32,6 +32,9 @@ class HookEntry : XposedModule() {
         runCatching {
             FreeformNormalizer.install(this, param.classLoader)
         }.onFailure { log(Log.WARN, TAG, "system freeform hook failed", it) }
+        runCatching {
+            SystemClickHook.install(this, param.classLoader)
+        }.onFailure { log(Log.WARN, TAG, "system click hook failed", it) }
     }
 
     private companion object {

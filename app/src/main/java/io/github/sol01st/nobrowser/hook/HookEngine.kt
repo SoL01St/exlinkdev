@@ -1435,7 +1435,16 @@ internal object HookEngine {
      * 所以交给模块的 provider 去落盘并下发；失败只记日志，不影响本次跳转。
      */
     private fun rememberClickAllow(activity: Activity, rule: DispatchRule, action: String) {
-        val pkg = activity.packageName
+        rememberClickAllowFor(activity.packageName, activity, rule, action)
+    }
+
+    /**
+     * 勾了勾选框之后点某一格：把「这个应用 + 这条规则 + 打开方式」写进点击跳转白名单。
+     *
+     * [pkg] 必须显式传：系统侧点击接管时 [activity] 是 ExLink 自己的透明菜单 Activity，
+     * 它的 packageName 不是发起方应用。
+     */
+    internal fun rememberClickAllowFor(pkg: String, activity: Activity, rule: DispatchRule, action: String) {
         runCatching {
             val payload = org.json.JSONObject().apply {
                 put("pkg", pkg)
@@ -1453,6 +1462,43 @@ internal object HookEngine {
             }.start()
         }.onFailure { XLog.w("remember click-allow failed", it) }
     }
+
+    // ------------------------------------------------ 系统侧点击接管（SystemClickMenu 用）
+
+    /**
+     * 在 ExLink 自己的进程里把配置灌进本对象的状态。
+     *
+     * 系统侧点击接管时，菜单 Activity 跑在 ExLink 进程里（不是宿主进程），
+     * 这里读的是自己的 SharedPreferences（实时值），灌完 [showChooser] 等才能按配置工作。
+     */
+    internal fun applySelfConfig(raw: String?) {
+        dispatchRules = RulesCodec.decodeDispatch(raw)
+        rulesEnabled = RulesCodec.rulesEnabledOf(raw)
+        smallWindowMode = RulesCodec.smallWindowModeOf(raw)
+        gestures = RulesCodec.gesturesOf(raw)
+        clickAllowlist = RulesCodec.clickAllowlistOf(raw)
+        loggingEnabled = RulesCodec.loggingOf(raw)
+        applyLang(raw)
+        configSignature = signatureOf(raw)
+    }
+
+    internal fun selfDispatchRules(): List<DispatchRule> = dispatchRules
+
+    internal fun selfRulesEnabled(): Boolean = rulesEnabled
+
+    internal fun selfClickAllowFor(pkg: String, rule: DispatchRule): ClickAllowEntry? = clickAllowFor(pkg, rule)
+
+    internal fun selfOpenByRule(activity: Activity, url: String, browserUrl: String, rule: DispatchRule) {
+        openByRule(activity, url, browserUrl, rule)
+    }
+
+    internal fun selfOpenExternal(activity: Activity, browserUrl: String) {
+        openExternal(activity, browserUrl)
+    }
+
+    internal fun selfLog(msg: String) = i(msg)
+
+    internal fun activeChooserDialog(): Dialog? = activeChooser
 
     /** 规则直跳。被白名单直接放行和胶囊点右半边走的是同一条出口。 */
     private fun ruleJump(activity: Activity, url: String, browserUrl: String, rule: DispatchRule) {
@@ -2641,7 +2687,7 @@ internal object HookEngine {
      * 这里的处理：View 自己留 10dp padding，在 onDraw 里用 setShadowLayer 画。
      * 圆角取内部高度的一半，所以不论胶囊多高都是正圆端头。
      */
-    private fun showChooser(
+    internal fun showChooser(
         activity: Activity,
         origin: Intent,
         url: String,
@@ -2656,8 +2702,10 @@ internal object HookEngine {
          * 打开方式只可能是 [ClickAllowEntry.ACTION_RULE] / [ClickAllowEntry.ACTION_INSIDE]；
          * 复制、分享、其他浏览器这三格不看这个回调，本来也不记。
          * null = 这次点击没命中规则，没有可记的东西，勾选框整行不显示。
-         */
+        */
         remember: ((DispatchRule, String) -> Unit)? = null,
+        /** 菜单消失（选完 / 点空白 / 返回键）时回调；系统侧点击接管在透明 Activity 里用。 */
+        onDismiss: (() -> Unit)? = null,
     ): ((DispatchRule?, String) -> Unit)? {
         if (activity.isFinishing || activity.isDestroyed) {
             // 宿主页面已经没了：胶囊弹不出来，至少把链接交给浏览器，别吞掉
@@ -3473,6 +3521,7 @@ internal object HookEngine {
                         closeContainer(activity)
                     }
                 }, DISMISS_RESTORE_DELAY_MS)
+                runCatching { onDismiss?.invoke() }
             }
 
             // 真正上屏后按实际尺寸再校正一次边界
