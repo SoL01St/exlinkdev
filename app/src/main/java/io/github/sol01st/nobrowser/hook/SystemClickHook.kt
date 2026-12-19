@@ -67,7 +67,7 @@ internal object SystemClickHook {
     /** token 有效期。 */
     private const val TOKEN_TTL_MS = 60_000L
     /** 日志上限，防刷屏。 */
-    private const val MAX_LOGS = 500
+    private const val MAX_LOGS = 4000
 
     // ---------------------------------------------------------------- 扫码/长按识别放行
     // 系统侧拿不到调用栈（旧 app 内模式靠 looksLikeScan 看栈），改用 Intent extras 判定。
@@ -553,6 +553,15 @@ internal object SystemClickHook {
         }
 
         if (callingPkg.isNullOrBlank()) return false
+
+        // 非主用户（应用双开 / 手机分身，如 XSpace userId=999）：ExLink 只装在主用户，
+        // 拦截后改写的 ClickMenuActivity 跨用户启动会被系统拒绝、原启动又被吞掉 →
+        // 点链接完全没反应。分身里的请求一律放行，交给应用自己打开网页。
+        val launchUserId = (fUserId?.get(obj) as? Int) ?: 0
+        if (launchUserId != 0) {
+            log(module, "skip:other-user caller=$callingPkg user=$launchUserId")
+            return false
+        }
 
         // 2) 配置：只用内存里的，绝不在这里读 provider（实测可能卡 20 秒）
         val now = SystemClock.elapsedRealtime()
