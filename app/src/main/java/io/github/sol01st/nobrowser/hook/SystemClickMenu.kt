@@ -50,6 +50,9 @@ internal object SystemClickMenu {
     fun show(activity: Activity, newToken: String, url: String, callerPkg: String) {
         token = newToken
         currentUrl = url
+        // 上次菜单点过「其他浏览器」的痕迹会跨菜单残留：清掉，否则点「复制」时透明宿主被
+        // 误判成还在等选择器，会多留 3 秒挡住触摸
+        HookEngine.clearSelfPickerRequested()
         // 菜单里点「复制」时，用发起方（微信/QQ…）当复制来源，气泡与黑名单照常生效
         HookEngine.selfCopySource = callerPkg
 

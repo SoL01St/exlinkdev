@@ -1520,6 +1520,18 @@ internal object HookEngine {
     internal fun selfPickerRequestedRecently(): Boolean =
         selfPickerRequestedAt > 0L && SystemClock.uptimeMillis() - selfPickerRequestedAt < 2000L
 
+    /**
+     * 清掉「刚点过其他浏览器」的痕迹。
+     *
+     * 它是进程级的静态时间戳，跨菜单共用：上一次点过「其他」→ 取消后 2 秒内又点了
+     * 一条链接，新菜单点「复制」时 [selfPickerRequestedRecently] 还是 true，
+     * 透明宿主 ClickMenuActivity 就被误判成「选择器还没收尾」而多留 3 秒（透明窗口全屏拦触摸，
+     * 屏幕像卡死）。每次新菜单开始、以及选择器关闭时都要清。
+     */
+    internal fun clearSelfPickerRequested() {
+        selfPickerRequestedAt = 0L
+    }
+
     /** 规则直跳。被白名单直接放行和胶囊点右半边走的是同一条出口。 */
     private fun ruleJump(activity: Activity, url: String, browserUrl: String, rule: DispatchRule) {
         openByRule(activity, url, browserUrl, rule)
@@ -2484,6 +2496,8 @@ internal object HookEngine {
                 // 系统侧菜单的透明宿主（ClickMenuActivity）：选择器就是它最后的内容，
                 // 列表关掉（选了浏览器 / 点空白）之后由这里收掉，不再靠菜单 dismiss 的轮询。
                 if (activity.packageName == Constants.SELF_PACKAGE) {
+                    // 选择器已经收尾，把「刚点过其他浏览器」的标记清掉，免得影响下一次菜单的收尾判断
+                    clearSelfPickerRequested()
                     activity.window?.decorView?.postDelayed({
                         if (!activity.isFinishing && !activity.isDestroyed) {
                             i("finish after picker dismiss")
