@@ -81,6 +81,8 @@ internal object SystemClickHook {
     private val WX_SCAN_SCENES = setOf(34, 37)
     /** 类名里带这些词就认为是扫码类 Activity。 */
     private val SCAN_CLS = Regex("(?i)scan|qrcode|barcode|capture")
+    /** 前台 Activity 类名像扫码页时也放行（对齐旧 app 内模式的 looksLikeScan 类名那半边）。 */
+    private val SCAN_TOP_CLS = Regex("(?i)(scanner|scanui|qrscan|qrcode|barcode|qbar|scanresult|scanactivity|dispatchscan|\\.qr\\.)")
     /** 扫码类 Activity 的新鲜窗口：太长会把「扫完码不久后点的手外链」也误放行。 */
     private const val RECENT_LAUNCH_MS = 2500L
 
@@ -122,7 +124,11 @@ internal object SystemClickHook {
     }
 
     /** 判断这次启动是不是来自扫码 / 长按识别二维码。命中返回原因（写日志用），否则 null。 */
-    private fun scanSource(intent: Intent): String? {
+    private fun scanSource(intent: Intent, topCls: String? = null): String? {
+        // 0) 前台页面本身就是扫码页（对齐旧 app 内模式 looksLikeScan(caller) 的类名判定）
+        if (topCls != null && SCAN_TOP_CLS.containsMatchIn(topCls)) {
+            return "top=${topCls.substringAfterLast('.')}"
+        }
         val b = intent.extras ?: return null
         runCatching {
             // 1) QQ：fromQrcode=true
@@ -174,6 +180,52 @@ internal object SystemClickHook {
     private var fStartFlags: Field? = null
     private var fSupervisor: Field? = null
     private var fServiceContext: Field? = null
+    /** ActivityStartInterceptor.mService：ActivityTaskManagerService，用来查当前前台 Activity。 */
+    private var fService: Field? = null
+
+    // ---------------------------------------------------------------- 前台页面（入口判定用）
+    // 旧 app 内模式靠「发起方 Activity 类名」命中入口规则当门槛；system_server 里拿不到调用栈，
+    // 改从 ActivityTaskManagerService.mRootWindowContainer.getTopResumedActivity() 取当前
+    // resumed 的 ActivityRecord（.mActivityComponent）的类名。
+    // 实现细节：ActivityTaskManagerService.mRootWindowContainer → getTopResumedActivity() →
+    // ActivityRecord.mActivityComponent（ActivityRecord 字段）。
+    @Volatile private var atmsRefsReady = false
+    @Volatile private var fRootWindowContainer: Field? = null
+    @Volatile private var mGetTopResumedActivity: Method? = null
+    @Volatile private var fActivityComponent: Field? = null
+
+    private class TopActivity(val pkg: String, val cls: String)
+
+    private fun ensureAtmsRefs(service: Any) {
+        if (atmsRefsReady) return
+        synchronized(this) {
+            if (atmsRefsReady) return
+            val rwcField = fieldOf(service.javaClass, "mRootWindowContainer") ?: return
+            val rwc = runCatching { rwcField.get(service) }.getOrNull() ?: return
+            val m = findMethodInHierarchy(rwc.javaClass) {
+                it.name == "getTopResumedActivity" && it.parameterCount == 0
+            } ?: return
+            val recCls = runCatching { Class.forName("com.android.server.wm.ActivityRecord") }.getOrNull()
+                ?: return
+            val compField = fieldOf(recCls, "mActivityComponent") ?: return
+            fRootWindowContainer = rwcField
+            mGetTopResumedActivity = m
+            fActivityComponent = compField
+            atmsRefsReady = true
+        }
+    }
+
+    /** 当前前台 resumed 的 Activity（包名 + 完整类名）；取不到返回 null。 */
+    private fun topResumedActivity(service: Any?): TopActivity? {
+        if (service == null) return null
+        return runCatching {
+            ensureAtmsRefs(service)
+            val rwc = fRootWindowContainer?.get(service) ?: return@runCatching null
+            val rec = mGetTopResumedActivity?.invoke(rwc) ?: return@runCatching null
+            val comp = fActivityComponent?.get(rec) as? ComponentName ?: return@runCatching null
+            TopActivity(comp.packageName, comp.className)
+        }.getOrNull()
+    }
 
     @Volatile private var mResolveIntent: Method? = null
     @Volatile private var mResolveActivity: Method? = null
@@ -293,6 +345,7 @@ internal object SystemClickHook {
             fStartFlags = fieldOf(cls, "mStartFlags")
             fSupervisor = fieldOf(cls, "mSupervisor")
             fServiceContext = fieldOf(cls, "mServiceContext")
+            fService = fieldOf(cls, "mService")
 
             method.isAccessible = true
             module.hook(method).intercept(object : XposedInterface.Hooker {
@@ -314,7 +367,8 @@ internal object SystemClickHook {
             module.log(
                 Log.INFO, TAG,
                 "click hook installed: intercept/${method.parameterTypes.size} " +
-                    "fields=${listOf(fIntent, fRInfo, fAInfo, fCallingPackage, fCallingUid, fUserId, fSupervisor).count { it != null }}/7",
+                    "fields=${listOf(fIntent, fRInfo, fAInfo, fCallingPackage, fCallingUid, fUserId, fSupervisor).count { it != null }}/7 " +
+                    "atmsService=${fService != null}",
             )
             // 启动后后台读一次配置（绝不阻塞 wm 线程）
             requestConfigRefresh(module)
@@ -424,6 +478,23 @@ internal object SystemClickHook {
             return false
         }
 
+        // 3.5) 入口（caller）判定：恢复旧 app 内模式的「入口白名单」语义。
+        // 旧模式看的是真正发起 startActivity 的 Activity 类名；system_server 拿不到调用栈，
+        // 改看当前前台 resumed 的 Activity。只有它确实属于发起方包名时才拿来判，
+        // 取不到 / 属于别的包名（悬浮窗、别的进程的弹窗等）就退回「不设入口门槛」，跟之前一样。
+        val top = topResumedActivity(fService?.get(obj))
+        val topOwn = top?.takeIf { it.pkg == callingPkg }
+        if (topOwn != null && app.callerRules().isNotEmpty() &&
+            app.callerRules().none { it.matches(topOwn.cls) }
+        ) {
+            log(
+                module,
+                "skip:no-entry caller=$callingPkg top=${topOwn.cls.substringAfterLast('.')} " +
+                    "target=${target.substringAfterLast('.')}",
+            )
+            return false
+        }
+
         // 4) 取 URL
         val rawUrl = extractUrl(intent, app)
         if (rawUrl == null) {
@@ -466,7 +537,7 @@ internal object SystemClickHook {
         }
 
         // 扫码 / 长按识别二维码来的：放行，页面直接在 app 内打开（与旧 app 内模式一致）
-        val scan = scanSource(intent)
+        val scan = scanSource(intent, topOwn?.cls)
         if (scan != null) {
             log(module, "skip:scan caller=$callingPkg by=$scan url=${openUrl.take(120)}")
             return false
@@ -539,7 +610,12 @@ internal object SystemClickHook {
                 "resolveIntent=${mResolveIntent != null} resolveActivity=${mResolveActivity != null}")
             return false
         }
-        log(module, "intercept caller=$callingPkg target=$target url=${openUrl.take(120)} token=$token")
+        val topTag = when {
+            topOwn != null -> topOwn.cls.substringAfterLast('.')
+            top != null -> "other:${top.pkg.substringAfterLast('.')}"
+            else -> "-"
+        }
+        log(module, "intercept caller=$callingPkg top=$topTag target=$target url=${openUrl.take(120)} token=$token")
         return true
     }
 
