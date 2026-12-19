@@ -4064,6 +4064,13 @@ internal object HookEngine {
         private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val checkPath = Path()
 
+        /** 嵌在经典胶囊中间时用的书签图标：未选中画淡描边轮廓，选中画实心蓝。 */
+        private val bookmarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val bookmarkPath = Path()
+
         private var ringCx = 0f
         private var ringCy = 0f
         private var ringR = 0f
@@ -4075,6 +4082,10 @@ internal object HookEngine {
             setOnClickListener {
                 checked = !checked
                 performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                // 选中时轻微放大一下，给点反馈；取消选中缩回原尺寸
+                animate().cancel()
+                animate().scaleX(if (checked) 1.12f else 1f).scaleY(if (checked) 1.12f else 1f)
+                    .setDuration(90L).start()
                 onToggle?.invoke()
             }
         }
@@ -4096,10 +4107,42 @@ internal object HookEngine {
             checkPath.lineTo(ringCx - r * 0.22f, ringCy + r * 0.82f)
             checkPath.lineTo(ringCx + r * 1.02f, ringCy - r * 0.72f)
             checkPaint.strokeWidth = ringStroke
+
+            // 书签（嵌在胶囊中间时用）：竖长条、底边挖一个 V 形缺口
+            val cx = ringCx
+            val cy = ringCy
+            val bw = side * 0.50f
+            val bh = side * 0.68f
+            val left = cx - bw / 2f
+            val right = cx + bw / 2f
+            val top = cy - bh / 2f
+            val bottom = cy + bh / 2f
+            val notch = bh * 0.28f
+            bookmarkPath.reset()
+            bookmarkPath.moveTo(left, top)
+            bookmarkPath.lineTo(right, top)
+            bookmarkPath.lineTo(right, bottom)
+            bookmarkPath.lineTo(cx, bottom - notch)
+            bookmarkPath.lineTo(left, bottom)
+            bookmarkPath.close()
+            bookmarkPaint.strokeWidth = (side * 0.07f).coerceAtLeast(density * 1.3f)
         }
 
         override fun onDraw(canvas: Canvas) {
-            if (!insideCapsule) super.onDraw(canvas)
+            if (insideCapsule) {
+                // 嵌在胶囊中间：画书签（书签 = 记住/收藏，避免圆环在彩色图标中间像个洞）
+                if (checked) {
+                    bookmarkPaint.style = Paint.Style.FILL
+                    bookmarkPaint.color = accentColor
+                    canvas.drawPath(bookmarkPath, bookmarkPaint)
+                } else {
+                    bookmarkPaint.style = Paint.Style.STROKE
+                    bookmarkPaint.color = if (darkGlass) 0x66FFFFFF else 0x59000000
+                    canvas.drawPath(bookmarkPath, bookmarkPaint)
+                }
+                return
+            }
+            super.onDraw(canvas)
             if (checked) {
                 // 勾上：实心圆（盖住玻璃）+ 白勾，跟系统多选圈选中态一个观感
                 accentPaint.color = accentColor
