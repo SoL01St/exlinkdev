@@ -216,6 +216,7 @@ fun SettingsScreen(
                 GroupCard {
                     BasicComponent(
                         endActions = {
+                            StatusPill(overlayAllowed, badText = Str.t("未授权"))
                             NxbArrow()
                         },
                         onClick = {
@@ -228,22 +229,24 @@ fun SettingsScreen(
                             fontWeight = FontWeight.Medium,
                             color = MiuixTheme.colorScheme.onBackground,
                         )
-                        val stateText = if (overlayAllowed) Str.t("已允许") else Str.t("未授权")
-                        val descText = if (overlayAllowed) {
-                            Str.t("复制后可在其他应用上弹出气泡 • ")
+                        if (overlayAllowed) {
+                            Text(
+                                text = buildAnnotatedString {
+                                    append(Str.t("复制后可在其他应用上弹出气泡 • "))
+                                    withStyle(style = SpanStyle(fontWeight = FontWeight.Bold)) {
+                                        append(Str.t("已允许"))
+                                    }
+                                },
+                                fontSize = MiuixTheme.textStyles.body2.fontSize,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
                         } else {
-                            Str.t("复制链接后右侧不会弹出跳转气泡 • ")
+                            Text(
+                                text = Str.t("复制直达气泡需要授予权限"),
+                                fontSize = MiuixTheme.textStyles.body2.fontSize,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
                         }
-                        Text(
-                            text = buildAnnotatedString {
-                                append(descText)
-                                withStyle(style = SpanStyle(fontWeight = FontWeight.Bold)) {
-                                    append(stateText)
-                                }
-                            },
-                            fontSize = MiuixTheme.textStyles.body2.fontSize,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
                     }
                     GroupDivider()
                     BasicComponent(
