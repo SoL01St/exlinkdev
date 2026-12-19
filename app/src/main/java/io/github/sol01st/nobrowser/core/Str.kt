@@ -960,6 +960,7 @@ object Str {
         put("最终链接：%s", "Final URL: %s")
         put("目标应用未安装，实际会改用浏览器打开", "Target app is not installed, so a browser will be used instead")
         put("打开 %s", "Open %s")
+        put("已复制", "Copied")
         put("已复制链接", "Link copied")
         put("浏览器打开", "Open in browser")
 
