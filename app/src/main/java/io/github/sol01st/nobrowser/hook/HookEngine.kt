@@ -2655,6 +2655,10 @@ internal object HookEngine {
      */
     private fun startExternalDirect(activity: Activity, intent: Intent, options: Bundle? = null): Boolean {
         if (android.os.Build.VERSION.SDK_INT < 29) return false
+        // 跑在 ExLink 自己进程里（system-only 的透明菜单宿主）：普通 app 进程受 hidden API
+        // 限制，ActivityTaskManager.getService 反射必抛 NoSuchMethodException，直连没有意义，
+        // 还会每次在日志里留一条 [W]。直接交回调用方走普通 startActivity。
+        if (activity.packageName == Constants.SELF_PACKAGE) return false
         return runCatching {
             // 宿主进程里非 SDK 接口默认受 hidden API 限制，先尝试解除
             runCatching {

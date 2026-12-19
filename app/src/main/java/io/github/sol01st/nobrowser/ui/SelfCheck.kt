@@ -51,6 +51,9 @@ internal fun readRecentIssues(context: Context, limit: Int): List<String> {
     return runCatching {
         f.readLines().asReversed()
             .filter { it.contains("[W] ") || it.contains("[E] ") }
+            // 已知无害的旧记录：system-only 菜单跑在 ExLink 进程时 ATM 直连必然失败、
+            // 已改成直接跳过（不再产生新行），历史里留着的这几条不再当异常显示。
+            .filterNot { it.contains("ATM start failed, fallback to context") }
             .take(limit)
             .reversed()
     }.getOrDefault(emptyList())
