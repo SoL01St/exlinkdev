@@ -62,8 +62,8 @@
 
 规则仓库：[SoL01St/exlink-rules](https://github.com/SoL01St/exlink-rules)
 
-本项目已上传 Lsposed 仓库，搜索:  
-不用内置浏览器打开  
+本项目已上传 Lsposed 仓库  
+搜索:不用内置浏览器打开  
 (https://github.com/Xposed-Modules-Repo/io.github.sol01st.nobrowser)
 
 ## License
