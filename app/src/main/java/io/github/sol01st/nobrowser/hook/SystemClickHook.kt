@@ -56,6 +56,8 @@ internal object SystemClickHook {
     const val EXTRA_URL = "io.github.sol01st.nobrowser.extra.SYS_CLICK_URL"
     const val EXTRA_CALLER = "io.github.sol01st.nobrowser.extra.SYS_CLICK_CALLER"
     const val EXTRA_TARGET = "io.github.sol01st.nobrowser.extra.SYS_CLICK_TARGET"
+    const val EXTRA_TOUCH_X = "io.github.sol01st.nobrowser.extra.SYS_CLICK_TOUCH_X"
+    const val EXTRA_TOUCH_Y = "io.github.sol01st.nobrowser.extra.SYS_CLICK_TOUCH_Y"
     const val CLICK_MENU_CLASS = "io.github.sol01st.nobrowser.data.ClickMenuActivity"
 
     /** 配置刷新节流：两次刷新请求之间至少隔这么久。 */
@@ -122,6 +124,12 @@ internal object SystemClickHook {
     private val logCount = AtomicLong(0)
     private val hitCount = AtomicLong(0)
 
+    /** 最近一次手指落点（屏幕坐标）。system_server 里没有 app 的触摸钩子，
+     *  从手势监控 MiuiGestureEventDispatcher 的输入事件里记一份，菜单窗口才能「跟随点击」。 */
+    @Volatile private var lastTouchX = -1
+    @Volatile private var lastTouchY = -1
+    @Volatile private var lastTouchAt = 0L
+
     fun install(module: XposedModule, loader: ClassLoader) {
         if (installed) return
         runCatching {
@@ -178,6 +186,41 @@ internal object SystemClickHook {
             // 启动后后台读一次配置（绝不阻塞 wm 线程）
             requestConfigRefresh(module)
         }.onFailure { module.log(Log.WARN, TAG, "install failed: $it") }
+        runCatching { installTouchCapture(module, loader) }
+            .onFailure { module.log(Log.WARN, TAG, "touch capture failed: $it") }
+    }
+
+    /**
+     * 记录最近一次触摸落点。
+     *
+     * 以前 app 内钩子模式是在宿主的 dispatchTouchEvent 里拿 rawX/rawY 给胶囊定位；
+     * 系统侧单点拦截没有宿主钩子，改从 HyperOS 的手势监控 [MiuiGestureEventDispatcher]
+     * （它拿到的是全屏原始触摸）里记一份，拦截时把坐标带进菜单 intent。
+     */
+    private fun installTouchCapture(module: XposedModule, loader: ClassLoader) {
+        val cls = loader.loadClass("com.miui.server.input.gesture.MiuiGestureEventDispatcher")
+        val method = cls.getDeclaredMethod("onInputEvent", android.view.InputEvent::class.java)
+        method.isAccessible = true
+        module.hook(method).intercept(object : XposedInterface.Hooker {
+            override fun intercept(chain: XposedInterface.Chain): Any? {
+                val r = chain.proceed()
+                runCatching {
+                    val ev = chain.args.firstOrNull() as? android.view.MotionEvent
+                    if (ev != null) {
+                        val a = ev.actionMasked
+                        if (a == android.view.MotionEvent.ACTION_DOWN ||
+                            a == android.view.MotionEvent.ACTION_UP
+                        ) {
+                            lastTouchX = ev.rawX.toInt()
+                            lastTouchY = ev.rawY.toInt()
+                            lastTouchAt = SystemClock.uptimeMillis()
+                        }
+                    }
+                }
+                return r
+            }
+        })
+        module.log(Log.INFO, TAG, "touch capture installed: MiuiGestureEventDispatcher")
     }
 
     /** 返回 true = 本次启动被我们接管（ActivityStarter 改用我们写回的字段）。 */
@@ -310,6 +353,16 @@ internal object SystemClickHook {
             putExtra(EXTRA_URL, openUrl)
             putExtra(EXTRA_CALLER, callingPkg)
             putExtra(EXTRA_TARGET, target)
+            // 菜单窗口跟随点击：带上最近一次手指落点（1.5s 内才算数）
+            if (lastTouchX >= 0 && now - lastTouchAt < 1500L) {
+                putExtra(EXTRA_TOUCH_X, lastTouchX)
+                putExtra(EXTRA_TOUCH_Y, lastTouchY)
+            }
+        }
+        if (lastTouchX >= 0 && now - lastTouchAt < 1500L) {
+            log(module, "touch=${lastTouchX},${lastTouchY} age=${now - lastTouchAt}ms")
+        } else {
+            log(module, "touch stale age=${now - lastTouchAt}ms")
         }
         if (!rewriteAndResolve(obj, menuIntent)) {
             tokens.remove(token)

@@ -1502,6 +1502,13 @@ internal object HookEngine {
 
     internal fun activePickerDialog(): Dialog? = activePicker
 
+    /** 系统侧菜单用：把 system_server 记下的手指落点当成「刚发生的触摸」，菜单窗口就能跟着它弹出。 */
+    internal fun setSelfTouch(x: Int, y: Int) {
+        touchX = x
+        touchY = y
+        touchAt = SystemClock.uptimeMillis()
+    }
+
     /**
      * 系统侧菜单（ClickMenuActivity）里刚点过「其他浏览器」的时间。
      *
@@ -2473,6 +2480,17 @@ internal object HookEngine {
             dialog.setOnDismissListener {
                 if (activePicker === dialog) activePicker = null
                 pickerHold.remove(activity)
+                i("picker dismissed self=${activity.packageName == Constants.SELF_PACKAGE}")
+                // 系统侧菜单的透明宿主（ClickMenuActivity）：选择器就是它最后的内容，
+                // 列表关掉（选了浏览器 / 点空白）之后由这里收掉，不再靠菜单 dismiss 的轮询。
+                if (activity.packageName == Constants.SELF_PACKAGE) {
+                    activity.window?.decorView?.postDelayed({
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            i("finish after picker dismiss")
+                            runCatching { activity.finish() }
+                        }
+                    }, 60L)
+                }
                 // 与胶囊一致的收尾：列表被取消（点空白 / 返回键）时，宿主为这次点击开的
                 // 空白容器还是空的，得关掉，否则白白停在「加载中…」的白页上
                 activity.window?.decorView?.postDelayed({
