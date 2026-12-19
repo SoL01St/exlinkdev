@@ -3622,10 +3622,12 @@ internal object HookEngine {
              * 所以再加一条位置规则：手指落在可用区的下半部分就直接往上弹。
              */
             fun followTarget(width: Int, height: Int): Pair<Int, Int>? {
-                if (touchAt <= 0L) return null
-                if (SystemClock.uptimeMillis() - touchAt > TOUCH_FRESH_MS) return null
+                val age = SystemClock.uptimeMillis() - touchAt
+                if (touchAt <= 0L) { i("follow none: no touch"); return null }
+                if (age > TOUCH_FRESH_MS) { i("follow none: stale age=${age}ms"); return null }
                 val fingerX = touchX - bounds.left
                 val fingerY = touchY - bounds.top - (bars?.top ?: 0)
+                i("follow tx=$touchX ty=$touchY age=${age}ms bars=${bars?.top ?: 0}/${bars?.bottom ?: 0} bounds=${bounds.width()}x${bounds.height()}")
                 val gap = dp(FOLLOW_GAP_DP)
                 var vx = fingerX - width / 2
 
@@ -3655,6 +3657,7 @@ internal object HookEngine {
              */
             fun placeCapsule(w: Int, h: Int) {
                 val placed = followTarget(w, h) ?: lastFollowPos
+                i("place w=$w h=$h follow=${placed != null} pos=$placed")
                 if (placed != null) {
                     applyPos(placed.first, placed.second)
                 } else {

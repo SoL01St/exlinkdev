@@ -464,7 +464,9 @@ internal object SystemClickHook {
                         ) {
                             lastTouchX = ev.rawX.toInt()
                             lastTouchY = ev.rawY.toInt()
-                            lastTouchAt = SystemClock.uptimeMillis()
+                            // 必须和 handle() 里的 now 用同一个时钟（elapsedRealtime）：
+                            // 用 uptimeMillis 的话，设备深睡一会儿两者就差出几十秒，触摸永远被判 stale
+                            lastTouchAt = SystemClock.elapsedRealtime()
                         }
                     }
                 }

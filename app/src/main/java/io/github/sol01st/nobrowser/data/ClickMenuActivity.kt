@@ -76,6 +76,7 @@ class ClickMenuActivity : Activity() {
         // 菜单窗口跟随点击：system_server 记录的手指落点（screen 坐标），PUT 给 HookEngine
         val tx = i.getIntExtra(SystemClickHook.EXTRA_TOUCH_X, -1)
         val ty = i.getIntExtra(SystemClickHook.EXTRA_TOUCH_Y, -1)
+        io.github.sol01st.nobrowser.hook.HookEngine.selfLog("sys-click touch extra tx=$tx ty=$ty")
         if (tx >= 0 && ty >= 0) {
             io.github.sol01st.nobrowser.hook.HookEngine.setSelfTouch(tx, ty)
         }
