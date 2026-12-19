@@ -416,67 +416,6 @@ internal object SystemClickHook {
         }.onFailure { module.log(Log.WARN, TAG, "install failed: $it") }
         runCatching { installTouchCapture(module, loader) }
             .onFailure { module.log(Log.WARN, TAG, "touch capture failed: $it") }
-        runCatching { installToastHook(module, loader) }
-            .onFailure { module.log(Log.WARN, TAG, "toast hook failed: $it") }
-    }
-
-    // ---------------------------------------------------------------- 「已复制」Toast 的图标
-    // 系统文本 Toast 的图标是系统按「调用进程的包名」取应用图标：旧 app 内模式 Toast 在微信/QQ
-    // 进程里弹，图标自然对；系统侧菜单跑在 ExLink 进程里，弹出来就变成 ExLink 的图标。
-    // 这里在 system_server 的 NotificationManagerService.getToastRecord 里（包名归属校验
-    // 之后、真正建 ToastRecord 之前）把包名换成最近一次点击的发起方，系统就会按发起方取图标。
-    // 只对「包名 = ExLink 自己 + 文字 = 已复制」生效，别的 Toast 一律不碰。
-
-    @Volatile private var lastCallerPkg: String? = null
-    @Volatile private var lastCallerAt: Long = 0L
-    /** Toast 与点击之间的最大间隔：复制菜单里点完到 Toast 只有几百毫秒，给宽点防犹豫。 */
-    private const val TOAST_CALLER_TTL_MS = 180_000L
-    /** 「已复制」在各语言下的文案（与 Str.kt / StrTw.kt / StrHk.kt 保持一致）。 */
-    private val COPIED_TEXTS = setOf("已复制", "已複製", "Copied")
-
-    private fun rememberCaller(pkg: String) {
-        lastCallerPkg = pkg
-        lastCallerAt = SystemClock.elapsedRealtime()
-    }
-
-    private fun installToastHook(module: XposedModule, loader: ClassLoader) {
-        val cls = runCatching { loader.loadClass("com.android.server.notification.NotificationManagerService") }
-            .getOrNull() ?: return
-        val method = cls.declaredMethods.firstOrNull { m ->
-            m.name == "getToastRecord" && m.parameterTypes.size >= 11 &&
-                m.parameterTypes[0] == Integer.TYPE &&
-                m.parameterTypes[2] == String::class.java &&
-                m.parameterTypes[5] == CharSequence::class.java
-        } ?: run {
-            log(module, "toast hook: getToastRecord not found")
-            return
-        }
-        method.isAccessible = true
-        module.hook(method).intercept(object : XposedInterface.Hooker {
-            override fun intercept(chain: XposedInterface.Chain): Any? {
-                try {
-                    val a = chain.args
-                    val pkg = a.getOrNull(2) as? String
-                    if (pkg == Constants.SELF_PACKAGE) {
-                        val text = a.getOrNull(5)?.toString()
-                        if (text != null && text in COPIED_TEXTS) {
-                            val caller = lastCallerPkg
-                            val age = SystemClock.elapsedRealtime() - lastCallerAt
-                            if (caller != null && age in 0..TOAST_CALLER_TTL_MS) {
-                                val args = a.toTypedArray()
-                                args[2] = caller
-                                log(module, "toast pkg ${Constants.SELF_PACKAGE} -> $caller")
-                                return chain.proceed(args)
-                            }
-                        }
-                    }
-                } catch (t: Throwable) {
-                    log(module, "toast hook threw ${t.javaClass.simpleName}")
-                }
-                return chain.proceed()
-            }
-        })
-        log(module, "toast hook installed: getToastRecord/${method.parameterTypes.size}")
     }
 
     /**
@@ -547,7 +486,6 @@ internal object SystemClickHook {
                 return false
             }
             recordReplayPass(rec)
-            rememberCaller(rec.caller)
             log(module, "replay ok url=${rec.url.take(120)}")
             return true
         }
@@ -721,7 +659,6 @@ internal object SystemClickHook {
         val cut = now - TOKEN_TTL_MS
         if (tokens.size > 16) tokens.values.removeAll { it.at < cut }
         tokens[token] = rec
-        rememberCaller(callingPkg)
 
         val menuIntent = Intent(Intent.ACTION_VIEW, Uri.parse(openUrl)).apply {
             component = ComponentName(Constants.SELF_PACKAGE, CLICK_MENU_CLASS)

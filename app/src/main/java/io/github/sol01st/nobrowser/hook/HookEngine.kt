@@ -1774,20 +1774,6 @@ internal object HookEngine {
         runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
 
     /**
-     * 「已复制」提示。
-     *
-     * 用系统自己的文本 Toast（样式/位置/圆角完全跟系统一致）。图标是系统按调用进程的包名取的：
-     * 系统侧菜单跑在 ExLink 自己的进程里，直接弹会显示 ExLink 图标；所以 system_server 那边
-     * 的 getToastRecord hook 会把这条 Toast 的包名换成最近一次点击的发起方（微信/QQ…），
-     * 让系统按发起方去取图标（见 [SystemClickHook.installToastHook]）。
-     */
-    private fun showCopiedToast(activity: Activity, text: String) {
-        runCatching {
-            android.widget.Toast.makeText(activity.applicationContext, text, android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    /**
      * 系统侧点击接管时「复制」写的剪贴板来源。
      *
      * 菜单跑在 ExLink 自己的进程里，system_server 那个剪贴板 hook 看到 uid 是我们自己
@@ -3309,8 +3295,8 @@ internal object HookEngine {
                         else openExternal(activity, browserUrl)
                     }
                     GestureAction.COPY -> {
+                        // 不再弹「已复制」Toast：复制直达的右侧气泡已经是提示
                         copyToClipboard(activity, browserUrl)
-                        showCopiedToast(activity, Str.t("已复制"))
                     }
                     GestureAction.SHARE -> shareLink(activity, browserUrl)
                 }
