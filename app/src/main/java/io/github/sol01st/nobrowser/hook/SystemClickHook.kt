@@ -65,7 +65,57 @@ internal object SystemClickHook {
     /** token 有效期。 */
     private const val TOKEN_TTL_MS = 60_000L
     /** 日志上限，防刷屏。 */
-    private const val MAX_LOGS = 500
+    private const val MAX_LOGS = 5000
+
+    // ---------------------------------------------------------------- B2 探针（临时）
+    // 目的：把「聊天点链接 / 扫码 / 长按识别图中二维码」三种来源的 Intent extras 值
+    // （尤其 geta8key_scene）以及此前几秒内启动过的扫码类 Activity 打出来对比，
+    // 看有没有可用来区分「扫码」的信号。确认完了就删。
+
+    private class RecentLaunch(val cls: String, val at: Long)
+    private const val RECENT_LAUNCH_MS = 6000L
+    private val SCAN_CLS = Regex("(?i)scan|qrcode|barcode|capture")
+    private val recentLaunches = ArrayList<RecentLaunch>()
+
+    private fun recordLaunch(cls: String) {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(recentLaunches) {
+            recentLaunches.add(RecentLaunch(cls, now))
+            val it = recentLaunches.iterator()
+            while (it.hasNext()) {
+                if (now - it.next().at > RECENT_LAUNCH_MS) it.remove() else break
+            }
+            while (recentLaunches.size > 64) recentLaunches.removeAt(0)
+        }
+    }
+
+    private fun recentScanClasses(): List<String> {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(recentLaunches) {
+            return recentLaunches
+                .filter { now - it.at <= RECENT_LAUNCH_MS && SCAN_CLS.containsMatchIn(it.cls) }
+                .map { it.cls.substringAfterLast('.') }
+                .distinct()
+        }
+    }
+
+    /** 把 extras 的「键=值」打出来：值短的优先（场景号、来源号），长值截断。 */
+    private fun dumpExtras(intent: Intent, maxKeys: Int = 16, eachMax: Int = 70): String {
+        val b = intent.extras ?: return "-"
+        return runCatching {
+            val keys = b.keySet().toList()
+            val priority = keys.filter { k ->
+                val l = k.lowercase()
+                l.contains("scene") || l.contains("geta8key") || l.contains("source") ||
+                    l.contains("from") || l.contains("enter") || l.contains("scene")
+            }
+            val ordered = (priority + keys.filter { k -> k !in priority }).take(maxKeys)
+            ordered.joinToString("; ") { k ->
+                val v = runCatching { b.get(k)?.toString() }.getOrNull() ?: "null"
+                k + "=" + v.replace('\n', ' ').take(eachMax)
+            }
+        }.getOrDefault("?")
+    }
 
     // 候选 URL 的通用 extras key（抓不到规则里配的 extrasKey 时用）
     private val URL_EXTRA_KEYS = listOf(
@@ -281,6 +331,14 @@ internal object SystemClickHook {
         val intent = fIntent?.get(obj) as? Intent ?: return false
         val callingPkg = fCallingPackage?.get(obj) as? String
 
+        // B2 探针：记录每次启动的目标 Activity（供扫码前的 BaseScanUI 之类被发现）
+        runCatching {
+            val launchCls = (fAInfo?.get(obj) as? ActivityInfo)?.name
+                ?: (fRInfo?.get(obj) as? ResolveInfo)?.activityInfo?.name
+                ?: intent.component?.className
+            if (launchCls != null) recordLaunch(launchCls)
+        }
+
         // 1) 回放：ClickMenuActivity 选「应用内打开」发来的请求
         if (intent.action == ACTION_REPLAY) {
             if (callingPkg != Constants.SELF_PACKAGE) {
@@ -368,6 +426,16 @@ internal object SystemClickHook {
             }
             log(module, "relay-bare caller=$callingPkg url=${rawUrl.take(80)} sniffed=${sniffed.take(120)}")
             openUrl = sniffed
+        }
+
+        // B2 探针：打印 extras 值与最近的扫码类 Activity
+        runCatching {
+            log(
+                module,
+                "probe caller=$callingPkg target=${target.substringAfterLast('.')} " +
+                    "scan=${recentScanClasses().joinToString("/")} url=${openUrl.take(90)} " +
+                    "extras=[${dumpExtras(intent)}]",
+            )
         }
 
         // 5) 刚放行过的同一条链接被转发壳换成真正的网页容器：放行，别再弹一次菜单
