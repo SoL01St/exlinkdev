@@ -2710,7 +2710,7 @@ internal object HookEngine {
     private const val TOUCH_FRESH_MS = 2000L
 
     /** 跟随点击时，胶囊与手指之间留的间距。 */
-    private const val FOLLOW_GAP_DP = 12
+    private const val FOLLOW_GAP_DP = 5
 
     /** 胶囊离可用区上下沿至少留这么多，贴着屏幕边弹出看着像卡住了。 */
     private const val FOLLOW_EDGE_MARGIN_DP = 18
