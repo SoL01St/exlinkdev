@@ -49,7 +49,6 @@ class RuleStore(context: Context) {
         "com.tencent.tim",
         "com.baidu.tieba",
         "com.tencent.androidqqmail",
-        "com.netease.mobimail",
     )
 
     /** 内置应用的默认展示顺序；应用页在「已安装 / 未安装」分组内按这个顺序排。 */
@@ -75,7 +74,11 @@ class RuleStore(context: Context) {
         val list = RulesCodec.decode(saved)
         val defaultPkgs = defaultApps().map { it.packageName }.toHashSet()
         // 老版本会把所有内置模板合并进列表，这里只保留默认应用与用户手动添加的
+        val beforePrune = list.size
         list.removeAll { it.packageName !in defaultPkgs && !it.addedByUser }
+        // 内置默认清单里删掉了某个应用（如网易邮箱）：过滤结果要写回磁盘，
+        // 否则 provider / system_server / hook 侧读到的仍是旧配置（还以为它还在接管）
+        val prunedBuiltIn = list.size != beforePrune
         // 内置默认项补全，避免版本升级后缺项
         val known = list.map { it.packageName }.toHashSet()
         val defaults = defaultApps()
@@ -89,6 +92,7 @@ class RuleStore(context: Context) {
             },
         )
         migrateBuiltInRules(list)
+        if (prunedBuiltIn) save(list)
         return list
     }
 
