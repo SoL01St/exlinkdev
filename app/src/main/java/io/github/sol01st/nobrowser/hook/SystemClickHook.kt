@@ -93,6 +93,12 @@ internal object SystemClickHook {
     // 接由 scanbase 打开；聊天里点链接走的是 ImmerseContainerActivityV2，不经过它）。
     // 所以钉钉里遇到这个中转页就是扫码来的，直接放行让钉钉自己打开。
     private const val DINGTALK_PKG = "com.alibaba.android.rimet"
+
+    // 微信常驻主界面：聊天/通讯录/发现/我四个 tab 都在它里面，点链接时常是它当发起方。
+    // 对齐 app 内模式：LauncherUI 当「聊天入口」代理判定（HookEngine.SHELL_CONTENT_PROXY），
+    // 否则入口规则（caller 只登记 ChattingUI 等）会把微信整条跳过。
+    private const val WECHAT_SHELL = "com.tencent.mm.ui.LauncherUI"
+    private const val WECHAT_SHELL_PROXY = "com.tencent.mm.ui.chatting.ChattingUI"
     private fun isDingTalkQrRelay(url: String): Boolean {
         val u = runCatching { Uri.parse(url) }.getOrNull() ?: return false
         val host = u.host?.lowercase() ?: return false
@@ -586,8 +592,14 @@ internal object SystemClickHook {
         // 取不到 / 属于别的包名（悬浮窗、别的进程的弹窗等）就退回「不设入口门槛」，跟之前一样。
         val top = topResumedActivity(fService?.get(obj))
         val topOwn = top?.takeIf { it.pkg == callingPkg }
+        // 微信 LauncherUI 当发起方时按聊天入口代理判定（app 内模式同样的壳兜底）
+        val entryCls = when {
+            topOwn == null -> null
+            topOwn.cls == WECHAT_SHELL -> WECHAT_SHELL_PROXY
+            else -> topOwn.cls
+        }
         if (topOwn != null && app.callerRules().isNotEmpty() &&
-            app.callerRules().none { it.matches(topOwn.cls) }
+            app.callerRules().none { it.matches(entryCls!!) }
         ) {
             log(
                 module,
@@ -595,6 +607,9 @@ internal object SystemClickHook {
                     "target=${target.substringAfterLast('.')}",
             )
             return false
+        }
+        if (topOwn != null && topOwn.cls == WECHAT_SHELL) {
+            log(module, "shell-content caller=$callingPkg top=LauncherUI proxy=ChattingUI")
         }
 
         // 4) 取 URL
@@ -616,10 +631,21 @@ internal object SystemClickHook {
             return false
         }
 
-        // 钉钉扫码 / 长按识别二维码：打开链接统一走轻应用容器中转页，直接放行
+        // 钉钉：扫码 / 长按识别二维码的结果走轻应用容器中转页（qr.dingtalk.com/common_webview.html），
+        // 直接放行让钉钉自己打开。但「应用分享卡片」也走这同一个中转页 —— 只有确实像扫码来源时
+        // 才整条放行，否则继续按空壳中转页去 extras 里嗅真实链接、照常判定弹菜单。
         if (callingPkg == DINGTALK_PKG && isDingTalkQrRelay(openUrl)) {
-            log(module, "skip:dingtalk-qr caller=$callingPkg url=${openUrl.take(90)}")
-            return false
+            val scan = scanSource(intent, topOwn?.cls)
+            if (scan != null) {
+                log(module, "skip:dingtalk-qr caller=$callingPkg by=$scan url=${openUrl.take(90)}")
+                return false
+            }
+            val b = intent.extras
+            val dump = if (b == null) "-" else b.keySet().take(8).joinToString(" | ") { k ->
+                val v = runCatching { b.get(k)?.toString() }.getOrNull() ?: "null"
+                k + "=" + v.take(140)
+            }
+            log(module, "dingtalk-relay not-scan top=${topOwn?.cls?.substringAfterLast('.')} extras=[$dump]")
         }
 
         // 空壳中转页（QQ 邮箱 wx.mail.qq.com/xmspamcheck/xmsafejump、钉钉 qr.dingtalk.com/common_webview.html）：
