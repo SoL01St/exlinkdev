@@ -1327,43 +1327,45 @@ fun DispatchScreen(
                                                             // 列表滚动、换位都会挪槽位，自己记账后就能把行夹在
                                                             // 可视区里，不让它跟手跟出屏幕（被视口裁掉看不见）。
                                                             var slotTop = rowTop[0]
-                                                            val topLimit = viewportHeightPx * 0.10f
-                                                            val bottomLimit = viewportHeightPx * 0.97f - rowH
-                                                            fun clampToViewport() {
-                                                                val maxOff = bottomLimit - slotTop
-                                                                val minOff = topLimit - slotTop
-                                                                if (dragOffset > maxOff) dragOffset = maxOff
-                                                                if (dragOffset < minOff) dragOffset = minOff
-                                                            }
-                                                            // 交换判定抽出来单算：手指按住不动、靠边缘自动滚动时也要重算
-                                                            fun swapIfNeeded() {
-                                                                val from = dragIndex
-                                                                if (from < 0) return
-                                                                val list = (dragOrder ?: return).toMutableList()
+                                                            // 手指按在行上的偏移（相对行顶）。拖动时行顶 = fingerY - grabDy，直接由手指绝对
+                                                            // 定位：每轮都用最新 fingerY 重算（不再靠 dragOffset 累加），事件再快、量再大也跟手。
+                                                            val grabDy = fingerY - slotTop
+                                                            // 可视区上下界：上面是顶栏下沿（不然行会滑到玻璃顶栏底下看不见），
+                                                            // 下面给底栏留位（170dp 的列表底部留白就是它）。
+                                                            val topLimit = with(density) { (barHeight + 8.dp).toPx() }
+                                                            val bottomLimit = viewportHeightPx -
+                                                                with(density) { 170.dp.toPx() } - rowH
+
+                                                            /**
+                                                             * 跟随手指：把拖动行的行顶夹到可视区内（贴边就停住，不出屏幕），
+                                                             * 再把该发生的换位一次性做完（快拖跨好几行也能立刻追上）。
+                                                             */
+                                                            fun followFinger() {
+                                                                val top = (fingerY - grabDy).coerceIn(topLimit, bottomLimit)
                                                                 val h = rowH.toFloat()
-                                                                if (dragOffset > h / 2f && from < list.lastIndex) {
-                                                                    val tmp = list[from]
-                                                                    list[from] = list[from + 1]
-                                                                    list[from + 1] = tmp
-                                                                    dragOrder = list
-                                                                    dragIndex = from + 1
-                                                                    dragOffset -= h
+                                                                val cur = dragOrder ?: return
+                                                                var from = dragIndex
+                                                                if (from < 0 || from > cur.lastIndex) return
+                                                                val arr = cur.toMutableList()
+                                                                var changed = false
+                                                                while (from < arr.lastIndex && top - slotTop > h / 2f) {
+                                                                    val tmp = arr[from]; arr[from] = arr[from + 1]; arr[from + 1] = tmp
+                                                                    from += 1
                                                                     slotTop += h
-                                                                    dragHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                                } else if (dragOffset < -h / 2f && from > 0) {
-                                                                    val tmp = list[from]
-                                                                    list[from] = list[from - 1]
-                                                                    list[from - 1] = tmp
-                                                                    dragOrder = list
-                                                                    dragIndex = from - 1
-                                                                    dragOffset += h
+                                                                    changed = true
+                                                                }
+                                                                while (from > 0 && top - slotTop < -h / 2f) {
+                                                                    val tmp = arr[from]; arr[from] = arr[from - 1]; arr[from - 1] = tmp
+                                                                    from -= 1
                                                                     slotTop -= h
+                                                                    changed = true
+                                                                }
+                                                                if (changed) {
+                                                                    dragOrder = arr
                                                                     dragHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                                 }
-                                                                // 到顶/到底后手指继续拖：行停在首尾槽位，不再跟着手指飘出去（触顶/触底手感）
-                                                                // 换位后 dragOffset 本来就在 ±h/2 内，继续越界时夹回 0 是平滑的、不会跳
-                                                                if (from == 0 && dragOffset < 0f) dragOffset = 0f
-                                                                if (from == list.lastIndex && dragOffset > 0f) dragOffset = 0f
+                                                                dragIndex = from
+                                                                dragOffset = top - slotTop
                                                             }
                                                             while (true) {
                                                                 // 带超时：没有新事件时也走一轮，让边缘自动滚动能连续发生
@@ -1376,10 +1378,8 @@ fun DispatchScreen(
                                                                     // 用屏幕坐标算位移：行怎么跟手移动都不影响这个值
                                                                     val sy = screenY(c.position)
                                                                     fingerY = sy
-                                                                    dragOffset += sy - lastY
                                                                     lastY = sy
-                                                                    swapIfNeeded()
-                                                                    clampToViewport()
+                                                                    followFinger()
                                                                 }
                                                                 // 拖到上下边缘自动滚：速度按「手指离边缘多近」线性放开
                                                                 // （进带 10px/帧，贴到屏幕边 90px/帧）。以前固定 18px/帧
@@ -1436,8 +1436,7 @@ fun DispatchScreen(
                                                                         ) {
                                                                             st.heightOffset = 0f
                                                                         }
-                                                                        swapIfNeeded()
-                                                                        clampToViewport()
+                                                                        followFinger()
                                                                     }
                                                                 }
                                                             }
