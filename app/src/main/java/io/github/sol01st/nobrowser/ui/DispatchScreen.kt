@@ -1,5 +1,6 @@
 package io.github.sol01st.nobrowser.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.shape.CircleShape
@@ -385,51 +386,6 @@ fun DispatchScreen(
     var highlightTick by remember { mutableIntStateOf(0) }
     /** 每一行当前的窗口 y（行自己 onGloballyPositioned 时写入）：定位时据此把行挪到视口上三分之一。 */
     val rowWindowY = remember { mutableMapOf<String, FloatArray>() }
-
-    /**
-     * 定位到某条规则：平滑滚到那一行附近（视口上三分之一）、短暂高亮 2 秒。
-     *
-     * 规则卡片是 LazyColumn 里的**一个** item（里面几十行），所以不能
-     * `scrollToItem(规则下标)`：卡片已组合、目标行也还在组合里时，直接用行的窗口 y
-     * 算一次 `animateScrollBy` 滑过去；目标行没组合（滚太远被回收）才先
-     * `scrollToItem(卡片)` 等一帧重排，再滑。
-     * 搜索着的时候先清空搜索，否则那一行可能被过滤掉。
-     */
-    fun locateRule(index: Int) {
-        val target = rules.getOrNull(index) ?: return
-        val k = ruleKey(target)
-        scope.launch {
-            if (search.isNotBlank()) {
-                search = ""
-                delay(120)
-            }
-            // ① 先把规则卡片滚进组合（数量少时卡片早就组合好了，这一步无感）。
-            // ② 等一帧拿到这一行的真实窗口 y。
-            // ③ 之后只做一次 animateScrollBy：从当前位置一路平滑滑到视口上三分之一。
-            //    （以前是 bringIntoView 跳一下 + 再 animateScrollBy 滑一下，中间各等两帧，
-            //      看起来就是「滚一下停一下再滚」。）
-            var cardIdx = 4
-            if (search.isBlank() && rules.size > 1) cardIdx += 1
-            if (rowWindowY[k]?.getOrNull(0) == null) {
-                runCatching { listState.scrollToItem(cardIdx) }
-                withFrameNanos { }
-                withFrameNanos { }
-            }
-            val y = rowWindowY[k]?.getOrNull(0)
-            if (y != null && y > 0f) {
-                val targetY = viewportHeightPx * 0.30f
-                val delta = y - targetY
-                if (kotlin.math.abs(delta) > 4f) {
-                    runCatching { listState.animateScrollBy(delta) }
-                }
-            }
-            highlightKey = k
-            highlightTick += 1
-            val tick = highlightTick
-            delay(2000)
-            if (highlightTick == tick) highlightKey = null
-        }
-    }
 
     // 进规则页时按当前安装状态校正一次开关。
     // HyperOS 不把 PACKAGE_ADDED/REMOVED 广播派发给第三方 App（静态/动态都收不到），
@@ -826,6 +782,76 @@ fun DispatchScreen(
     }
 
     val scrollBehavior = MiuixScrollBehavior(state = barState)
+
+    /**
+     * 定位用的平滑滚动：把列表滚 [delta] 像素（正数 = 列表向上滚、内容上移），
+     * 并把顶栏的折叠状态一起带上。
+     *
+     * LazyListState 的程序化滚动不走 nestedScroll，顶栏不会折叠：大标题会一直展开着
+     * 压在滚上来的规则上（截图里「链接直达应用」和规则行叠在一起）。拖到边缘自动滚动
+     * 那段同理手动给顶栏记账（contentOffset / heightOffset），这里照同一套做。
+     */
+    suspend fun scrollByWithBar(delta: Float) {
+        if (kotlin.math.abs(delta) < 1f) return
+        val anim = Animatable(0f)
+        var applied = 0f
+        anim.animateTo(delta, tween(320, easing = FastOutSlowInEasing)) {
+            val step = value - applied
+            if (step != 0f) {
+                applied = value
+                val want = step
+                val barConsumed = scrollBehavior.nestedScrollConnection
+                    .onPreScroll(Offset(0f, want), NestedScrollSource.Drag).y
+                val remain = want - barConsumed
+                val scrolled = if (remain != 0f) listState.dispatchRawDelta(remain) else 0f
+                if (scrolled != 0f) {
+                    val st = scrollBehavior.state
+                    st.contentOffset -= scrolled
+                    st.heightOffset =
+                        (st.heightOffset - scrolled).coerceIn(st.heightOffsetLimit, 0f)
+                }
+            }
+        }
+    }
+
+    /**
+     * 定位到某条规则：平滑滚到那一行附近（视口上三分之一）、短暂高亮 2 秒。
+     *
+     * 规则卡片是 LazyColumn 里的**一个** item（里面几十行），所以不能
+     * `scrollToItem(规则下标)`：直接用行的窗口 y 算一次滚动量滑过去；
+     * 行还没量到坐标（首帧）才先 `scrollToItem(卡片)` 等一帧重排，再滑。
+     * 搜索着的时候先清空搜索，否则那一行可能被过滤掉。
+     */
+    fun locateRule(index: Int) {
+        val target = rules.getOrNull(index) ?: return
+        val k = ruleKey(target)
+        scope.launch {
+            if (search.isNotBlank()) {
+                search = ""
+                delay(120)
+            }
+            var y = rowWindowY[k]?.getOrNull(0)
+            if (y == null || y == 0f) {
+                // 还没量到坐标（行不在组合里 / 首帧）：先把规则卡片滚出来
+                var cardIdx = 4
+                if (search.isBlank() && rules.size > 1) cardIdx += 1
+                runCatching { listState.scrollToItem(cardIdx) }
+                withFrameNanos { }
+                withFrameNanos { }
+                y = rowWindowY[k]?.getOrNull(0)
+            }
+            if (y != null && y != 0f) {
+                val targetY = viewportHeightPx * 0.30f
+                scrollByWithBar(y - targetY)
+            }
+            highlightKey = k
+            highlightTick += 1
+            val tick = highlightTick
+            delay(2000)
+            if (highlightTick == tick) highlightKey = null
+        }
+    }
+
 
     /** 选择模式的关闭按钮：放左侧，和二级页的返回箭头同一位置。 */
     val selectClose: (@Composable () -> Unit)? = if (selecting) {
