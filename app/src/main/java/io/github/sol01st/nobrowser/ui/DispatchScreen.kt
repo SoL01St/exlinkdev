@@ -1323,6 +1323,18 @@ fun DispatchScreen(
                                                                     ?: (rowTop[0] + p.y)
                                                             var lastY = screenY(down.position)
                                                             var fingerY = lastY
+                                                            // 拖动行的「槽位」窗口 y（不含 dragOffset 位移）。
+                                                            // 列表滚动、换位都会挪槽位，自己记账后就能把行夹在
+                                                            // 可视区里，不让它跟手跟出屏幕（被视口裁掉看不见）。
+                                                            var slotTop = rowTop[0]
+                                                            val topLimit = viewportHeightPx * 0.10f
+                                                            val bottomLimit = viewportHeightPx * 0.97f - rowH
+                                                            fun clampToViewport() {
+                                                                val maxOff = bottomLimit - slotTop
+                                                                val minOff = topLimit - slotTop
+                                                                if (dragOffset > maxOff) dragOffset = maxOff
+                                                                if (dragOffset < minOff) dragOffset = minOff
+                                                            }
                                                             // 交换判定抽出来单算：手指按住不动、靠边缘自动滚动时也要重算
                                                             fun swapIfNeeded() {
                                                                 val from = dragIndex
@@ -1336,6 +1348,7 @@ fun DispatchScreen(
                                                                     dragOrder = list
                                                                     dragIndex = from + 1
                                                                     dragOffset -= h
+                                                                    slotTop += h
                                                                     dragHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                                 } else if (dragOffset < -h / 2f && from > 0) {
                                                                     val tmp = list[from]
@@ -1344,6 +1357,7 @@ fun DispatchScreen(
                                                                     dragOrder = list
                                                                     dragIndex = from - 1
                                                                     dragOffset += h
+                                                                    slotTop -= h
                                                                     dragHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                                 }
                                                                 // 到顶/到底后手指继续拖：行停在首尾槽位，不再跟着手指飘出去（触顶/触底手感）
@@ -1365,11 +1379,24 @@ fun DispatchScreen(
                                                                     dragOffset += sy - lastY
                                                                     lastY = sy
                                                                     swapIfNeeded()
+                                                                    clampToViewport()
                                                                 }
-                                                                // 拖到上下边缘自动滚，列表 40 多条也不用手动翻
+                                                                // 拖到上下边缘自动滚：速度按「手指离边缘多近」线性放开
+                                                                // （进带 10px/帧，贴到屏幕边 90px/帧）。以前固定 18px/帧
+                                                                // （≈750px/s），手一快滚动跟不上，多出来的位移全堆进
+                                                                // dragOffset，行被拖出视口就看不见了。
                                                                 val scroll = when {
-                                                                    fingerY < viewportHeightPx * 0.18f -> -18f
-                                                                    fingerY > viewportHeightPx * 0.82f -> 18f
+                                                                    fingerY < viewportHeightPx * 0.18f -> {
+                                                                        val t = ((viewportHeightPx * 0.18f - fingerY) /
+                                                                            (viewportHeightPx * 0.18f)).coerceIn(0f, 1f)
+                                                                        -(10f + 80f * t)
+                                                                    }
+                                                                    fingerY > viewportHeightPx * 0.82f -> {
+                                                                        val span = viewportHeightPx * 0.18f
+                                                                        val t = ((fingerY - viewportHeightPx * 0.82f) / span)
+                                                                            .coerceIn(0f, 1f)
+                                                                        10f + 80f * t
+                                                                    }
                                                                     else -> 0f
                                                                 }
                                                                 if (scroll != 0f) {
@@ -1389,6 +1416,7 @@ fun DispatchScreen(
                                                                     if (scrolled != 0f) {
                                                                         // 容器整体上移了 scrolled，行要补回来才不脱手
                                                                         dragOffset += scrolled
+                                                                        slotTop -= scrolled
                                                                         // 顶栏的折叠/背景是由 contentOffset 驱动的（GlassTopAppBar 的 ramp），
                                                                         // dispatchRawDelta 绕过了嵌套滚动，不手动记账的话顶栏就一直是展开态，
                                                                         // 标题会压在滚上来的规则上。向下滚 contentOffset 记成负值。
@@ -1409,6 +1437,7 @@ fun DispatchScreen(
                                                                             st.heightOffset = 0f
                                                                         }
                                                                         swapIfNeeded()
+                                                                        clampToViewport()
                                                                     }
                                                                 }
                                                             }
