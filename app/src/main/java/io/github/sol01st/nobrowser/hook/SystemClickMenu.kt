@@ -191,6 +191,21 @@ internal object SystemClickMenu {
             activity.finish()
             return
         }
+        // 「未命中规则时直接跳转」：没有命中任何分发规则时不再弹菜单，直接交系统浏览器。
+        if (dest == null && app.directWhenNoMatch) {
+            log("no-match direct pkg=$callerPkg url=${browserUrl.take(120)}")
+            // 微信/QQ 的客户端专用页（网页授权等）：后台探到就原样放回应用内，避免浏览器白屏
+            if (EmbedPage.isProbeHost(callerPkg)) {
+                val ctx = activity.applicationContext
+                EmbedPage.probeAsync(callerPkg, browserUrl) {
+                    log("client-only auto release (no-match direct) pkg=$callerPkg url=${browserUrl.take(120)}")
+                    replayFromContext(ctx)
+                }
+            }
+            HookEngine.selfOpenExternal(activity, browserUrl)
+            activity.finish()
+            return
+        }
         val handle = showMenu(activity, callerPkg, url, browserUrl, dest)
         if (handle == null) {
             log("show menu failed pkg=$callerPkg url=${url.take(120)}")
@@ -297,6 +312,21 @@ internal object SystemClickMenu {
         if (!hit.redistribute || !HookEngine.selfRulesEnabled()) return hit
         val other = UrlUtil.matchDispatch(expanded, HookEngine.selfDispatchRules(), DispatchRule.FROM_CLICK)
         return if (other != null && other !== hit) other else hit
+    }
+
+    /** 透明宿主已经退出后（后台探测回调）用 applicationContext 重放原始启动。 */
+    private fun replayFromContext(ctx: Context) {
+        val t = token
+        token = null
+        currentUrl = null
+        if (t.isNullOrBlank()) return
+        runCatching {
+            val i = Intent(SystemClickHook.ACTION_REPLAY)
+                .setClass(ctx, io.github.sol01st.nobrowser.data.ClickMenuActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                .putExtra(SystemClickHook.EXTRA_TOKEN, t)
+            ctx.startActivity(i)
+        }.onFailure { log("replay ctx start failed $it") }
     }
 
     /**

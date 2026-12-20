@@ -43,6 +43,7 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
 
     var enabled by remember(app.packageName) { mutableStateOf(app.enabled) }
     var askEachTime by remember(app.packageName) { mutableStateOf(app.askEachTime) }
+    var directWhenNoMatch by remember(app.packageName) { mutableStateOf(app.directWhenNoMatch) }
     var rules by remember(app.packageName) { mutableStateOf(app.rules.toList()) }
     var white by remember(app.packageName) { mutableStateOf(app.whiteUrls.toList()) }
     var editingRule by remember { mutableStateOf<LinkRule?>(null) }
@@ -67,12 +68,14 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
         enabledNew: Boolean = enabled,
         whiteDisabledNew: Set<String> = whiteDisabled,
         askNew: Boolean = askEachTime,
+        directNew: Boolean = directWhenNoMatch,
     ) {
         rules = rulesNew
         white = whiteNew
         enabled = enabledNew
         whiteDisabled = whiteDisabledNew
         askEachTime = askNew
+        directWhenNoMatch = directNew
         onSave(
             app.copy(
                 enabled = enabledNew,
@@ -80,6 +83,7 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                 whiteUrls = whiteNew.toMutableList(),
                 disabledWhiteUrls = whiteDisabledNew.toMutableSet(),
                 askEachTime = askNew,
+                directWhenNoMatch = directNew,
             ),
         )
     }
@@ -144,6 +148,23 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                             )
                         },
                     )
+                    // 「先询问」关掉时未命中本来就直接交浏览器，这个开关只在询问模式下才有意义
+                    if (askEachTime) {
+                        GroupDivider()
+                        BasicComponent(
+                            title = Str.t("未命中规则时直接跳转"),
+                            summary = Str.t("开启：直接交给浏览器打开；关闭：照常弹出菜单"),
+                            endActions = {
+                                Switch(
+                                    checked = directWhenNoMatch,
+                                    onCheckedChange = {
+                                        tap()
+                                        commit(directNew = it)
+                                    },
+                                )
+                            },
+                        )
+                    }
                 }
             }
 

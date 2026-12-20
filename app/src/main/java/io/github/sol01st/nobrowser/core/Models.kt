@@ -70,6 +70,8 @@ data class TargetApp(
     var frequent: Boolean = false,
     /** 点击该应用里的链接时先弹胶囊询问；关掉后命中分发规则就直接跳转。 */
     var askEachTime: Boolean = true,
+    /** 未命中任何「链接去向」规则时直接交给浏览器打开（不弹菜单）。默认关。 */
+    var directWhenNoMatch: Boolean = false,
 ) {
     /** 入口白名单（scope=caller）。 */
     fun callerRules(): List<LinkRule> = rules.filter { it.enabled && it.isCaller() }
@@ -85,6 +87,7 @@ data class TargetApp(
         put("addedByUser", addedByUser)
         put("frequent", frequent)
         put("askEachTime", askEachTime)
+        put("directWhenNoMatch", directWhenNoMatch)
         put("rules", JSONArray().apply { rules.forEach { put(it.toJson()) } })
         put("whiteUrl", JSONArray().apply { whiteUrls.forEach { put(it) } })
         put("whiteUrlDisabled", JSONArray().apply { disabledWhiteUrls.forEach { put(it) } })
@@ -127,6 +130,7 @@ data class TargetApp(
                 addedByUser = o.optBoolean("addedByUser", false),
                 frequent = o.optBoolean("frequent", false),
                 askEachTime = o.optBoolean("askEachTime", true),
+                directWhenNoMatch = o.optBoolean("directWhenNoMatch", false),
             )
         }
     }

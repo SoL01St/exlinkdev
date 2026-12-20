@@ -1307,7 +1307,9 @@ internal object HookEngine {
         }
         // 关闭「每次询问」时原来不探测：微信/QQ 的客户端专用页直接丢给浏览器。这里补最小路径，
         // 先按原出口走，探到客户端专用再把用户拉回应用内。
-        if (!app.askEachTime && EmbedPage.isProbeHost(activity.packageName)) {
+        // 未命中规则 + 开了「未命中时直接跳转」也走浏览器出口，同样需要这层探测兜底。
+        val directNoMatch = destination == null && app.directWhenNoMatch
+        if ((!app.askEachTime || directNoMatch) && EmbedPage.isProbeHost(activity.packageName)) {
             val back: () -> Unit = openInside ?: {
                 runCatching {
                     activity.startActivity(Intent(origin).putExtra(Constants.EXTRA_GUARD, true))
@@ -1374,6 +1376,12 @@ internal object HookEngine {
             )
         }
         return when {
+            directNoMatch -> {
+                i("no-match direct pkg=${activity.packageName} url=${browserUrl.take(120)}")
+                openExternal(activity, browserUrl)
+                null
+            }
+
             app.askEachTime -> {
                 val handle = showChooser(
                     activity, origin, url, browserUrl, destination, openInside,
