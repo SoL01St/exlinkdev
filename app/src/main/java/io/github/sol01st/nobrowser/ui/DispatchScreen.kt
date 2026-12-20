@@ -23,7 +23,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
@@ -377,6 +380,56 @@ fun DispatchScreen(
     }
 
     val scope = rememberCoroutineScope()
+
+    /** 定位高亮：当前高亮行的 key，以及递增的计时令牌（连点同一行也能重新计时）。 */
+    var highlightKey by remember { mutableStateOf<String?>(null) }
+    var highlightTick by remember { mutableIntStateOf(0) }
+    /** 每一行的「滚动到可见」请求器，按规则 key 索引，规则检查点一条时用。 */
+    val bringRequesters = remember { mutableMapOf<String, BringIntoViewRequester>() }
+    /** 每一行当前的窗口 y（行自己 onGloballyPositioned 时写入），定位后据此把行挪到视口上三分之一。 */
+    val rowWindowY = remember { mutableMapOf<String, FloatArray>() }
+
+    /**
+     * 定位到某条规则：滚到规则卡片、把那一行滚进可视区、短暂高亮 2 秒。
+     *
+     * 规则卡片是 LazyColumn 里的**一个** item（里面几十行），所以不能
+     * `scrollToItem(规则下标)`；先滚到这个 item 让它进组合，再用行自己的
+     * BringIntoViewRequester 把它带进视口，位置不用自己按行高算。
+     * 搜索着的时候先清空搜索，否则那一行可能被过滤掉。
+     */
+    fun locateRule(index: Int) {
+        val target = rules.getOrNull(index) ?: return
+        val k = ruleKey(target)
+        scope.launch {
+            if (search.isNotBlank()) {
+                search = ""
+                delay(120)
+            }
+            // 卡片前面的 item：规则总开关、规则检查（常驻）、规则小标题、搜索框，有提示行再加一行
+            var cardIdx = 4
+            if (search.isBlank() && rules.size > 1) cardIdx += 1
+            runCatching { listState.scrollToItem(cardIdx) }
+            withFrameNanos { }
+            withFrameNanos { }
+            // bringIntoView 会「只滚到刚好看得见」（贴着视口底边），再把它挪到视口上三分之一
+            runCatching { bringRequesters[k]?.bringIntoView() }
+            withFrameNanos { }
+            withFrameNanos { }
+            val y = rowWindowY[k]?.getOrNull(0)
+            if (y != null && y > 0f) {
+                val targetY = viewportHeightPx * 0.30f
+                val delta = y - targetY
+                if (kotlin.math.abs(delta) > 4f) {
+                    runCatching { listState.animateScrollBy(delta) }
+                }
+            }
+            highlightKey = k
+            highlightTick += 1
+            val tick = highlightTick
+            delay(2000)
+            if (highlightTick == tick) highlightKey = null
+        }
+    }
 
     // 进规则页时按当前安装状态校正一次开关。
     // HyperOS 不把 PACKAGE_ADDED/REMOVED 广播派发给第三方 App（静态/动态都收不到），
@@ -921,21 +974,64 @@ fun DispatchScreen(
                 item(key = "audit") {
                     if (auditIssues.isNotEmpty()) {
                         GroupCard {
-                            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 AppText(
-                                    Str.t("规则检查") + " · " +
-                                        Str.t("%d 条规则可能不会生效", auditIssues.size),
+                                    Str.t("规则检查"),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = WarnColorStrong,
                                 )
-                                auditIssues.forEach { issue ->
+                                Spacer(Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(WarnColorStrong.copy(alpha = 0.12f))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
                                     AppText(
-                                        auditIssueText(issue, rules),
-                                        fontSize = 12.sp,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                        modifier = Modifier.padding(top = 4.dp),
+                                        auditIssues.size.toString(),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = WarnColorStrong,
                                     )
+                                }
+                            }
+                            auditIssues.forEach { issue ->
+                                GroupDivider()
+                                val rule = rules.getOrNull(issue.index)
+                                val k = rule?.let { ruleKey(it) }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            // 点一条 → 滚动到对应规则并短暂高亮
+                                            if (issue.index in rules.indices) locateRule(issue.index)
+                                        }
+                                        .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        AppText(
+                                            "#${issue.index + 1} " +
+                                                (rule?.let { DispatchAudit.labelOf(it) } ?: ""),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                        )
+                                        AppText(
+                                            auditReason(issue, rules),
+                                            fontSize = 12.sp,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(top = 2.dp),
+                                        )
+                                    }
+                                    NxbArrow()
                                 }
                             }
                         }
@@ -1076,8 +1172,13 @@ fun DispatchScreen(
                                         // 不能直接用 position 的差值——行跟着手指做 graphicsLayer 位移后，
                                         // 本地坐标会同步反向变化，差值被抵消，表现就是「来回抖动」。
                                         val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+                                        // 规则检查「定位」用：把这一行滚进视口
+                                        val bring = remember(k) { BringIntoViewRequester() }
+                                        bringRequesters[k] = bring
+                                        rowWindowY[k] = rowTop
                                         Box(
                                             modifier = Modifier
+                                                .bringIntoViewRequester(bring)
                                                 .zIndex(if (dragging) 1f else 0f)
                                                 // 浏览态补一个按压回缩；选择模式本来就是长按 + 拖动，
                                                 // 再叠缩放会和拖动手势抢注意力
@@ -1121,6 +1222,7 @@ fun DispatchScreen(
                                                 selected = k in selected,
                                                 pinned = rule.pinned,
                                                 fresh = RuleMerge.dispatchKey(rule) in importMarks,
+                                                highlighted = highlightKey == k,
                                                 onToggle = { enabled ->
                                                     // 不能用组合期快照（shown/index）：手势块与行是复用的，
                                                     // 顺序一变旧索引就指向别的规则了。按 key 现查。
@@ -2281,6 +2383,8 @@ private fun CompactRuleRow(
     pinned: Boolean = false,
     /** 刚导入进来的新条目：名称后挂一个「新增」小标，30 分钟后自动消失。 */
     fresh: Boolean = false,
+    /** 规则检查「定位」后的短暂高亮。 */
+    highlighted: Boolean = false,
 ) {
     // 总开关一关整列压暗：补间一下，几十行不会同时「闪」成灰色
     val rowAlpha by animateFloatAsState(
@@ -2303,12 +2407,23 @@ private fun CompactRuleRow(
         animationSpec = Motion.color(),
         label = "ruleSelectedBg",
     )
+    // 规则检查定位后的高亮底：淡入、2 秒后淡出
+    val highlightBg by animateColorAsState(
+        targetValue = if (highlighted) {
+            MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = Motion.color(),
+        label = "ruleHighlightBg",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             // 选择模式下不压暗：否则勾选圈和图标一起变得看不清
             .alpha(rowAlpha)
             .background(selectedBg)
+            .background(highlightBg)
             .combinedClickable(
                 // 总开关关闭时也允许选择：暂停期间照样能清理不要的规则
                 onClick = { if (!dimmed || selecting) onClick() },
@@ -2712,18 +2827,14 @@ private fun hideBubble(context: android.content.Context) {
     }
 }
 
-/** 规则检查里一条问题的可读说明：`#序号 规则名 · 原因`。 */
-private fun auditIssueText(issue: DispatchAudit.Issue, rules: List<DispatchRule>): String {
-    val rule = rules.getOrNull(issue.index) ?: return ""
-    val head = "#${issue.index + 1} ${DispatchAudit.labelOf(rule)}"
-    return when (issue) {
-        is DispatchAudit.Issue.Duplicate ->
-            "$head · " + Str.t("与 #%d 重复，这条不会生效", issue.earlier + 1)
+/** 规则检查里一条问题的简短原因（行内第二行用，不带规则名）。 */
+private fun auditReason(issue: DispatchAudit.Issue, rules: List<DispatchRule>): String =
+    when (issue) {
+        is DispatchAudit.Issue.Duplicate -> Str.t("与 #%d 重复", issue.earlier + 1)
         is DispatchAudit.Issue.Shadowed -> {
             val by = rules.getOrNull(issue.earlier)?.let { DispatchAudit.labelOf(it) }.orEmpty()
-            "$head · " + Str.t("被 #%d（%s）先命中，这条永远轮不到", issue.earlier + 1, by)
+            Str.t("被 #%d %s 覆盖", issue.earlier + 1, by)
         }
-        is DispatchAudit.Issue.EmptyMatch -> "$head · " + Str.t("「匹配内容」为空，永远不会命中")
-        is DispatchAudit.Issue.EmptyTarget -> "$head · " + Str.t("没有填目标应用，命中后只会退回浏览器")
+        is DispatchAudit.Issue.EmptyMatch -> Str.t("无匹配内容")
+        is DispatchAudit.Issue.EmptyTarget -> Str.t("无目标应用")
     }
-}

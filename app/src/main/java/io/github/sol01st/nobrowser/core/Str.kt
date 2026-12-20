@@ -1040,11 +1040,11 @@ put("外部目标 · 不核对", "External target · not checked")
         put("%s · 直接打开 %s", "%s · opens %s directly")
 
         put("规则检查", "Rule check")
-        put("%d 条规则可能不会生效", "%d rules may never take effect")
-        put("与 #%d 重复，这条不会生效", "Duplicate of #%d — this one never wins")
-        put("被 #%d（%s）先命中，这条永远轮不到", "Matched earlier by #%d (%s) — never reached")
-        put("「匹配内容」为空，永远不会命中", "\"Match\" is empty — can never match")
-        put("没有填目标应用，命中后只会退回浏览器", "No target app — matched links fall back to the browser")
+        put("点按定位到该规则", "Tap to locate this rule")
+        put("与 #%d 重复", "Duplicate of #%d")
+        put("被 #%d %s 覆盖", "Covered by #%d %s")
+        put("无匹配内容", "No match content")
+        put("无目标应用", "No target app")
     }
 
     /** 取当前语言下的文案；英文表没有就回退中文原文。 */
