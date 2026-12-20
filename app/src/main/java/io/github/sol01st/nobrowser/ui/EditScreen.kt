@@ -123,7 +123,6 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                 GroupCard {
                     BasicComponent(
                         title = Str.t("接管此应用"),
-                        summary = Str.t("开启后需重启该应用才生效"),
                         endActions = {
                             Switch(
                                 checked = enabled,

@@ -676,7 +676,6 @@ object Str {
         put("高级选项", "Advanced options")
         put("总开关", "General")
         put("接管此应用", "Intercept this app")
-        put("开启后需重启该应用才生效", "Restart the app for this change to take effect")
         put("点击链接时先询问", "Ask before opening links")
         put("拦截规则（%d）", "Interception rules (%d)")
         put("还没有规则。点下面的「添加规则」，填入该应用的网页 Activity 即可。", "No rules yet. Tap Add rule below and enter this app's web activity.")
