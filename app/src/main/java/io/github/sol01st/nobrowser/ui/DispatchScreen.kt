@@ -807,10 +807,17 @@ fun DispatchScreen(
                 if (scrolled != 0f) {
                     val st = scrollBehavior.state
                     st.contentOffset -= scrolled
-                    st.heightOffset =
-                        (st.heightOffset - scrolled).coerceIn(st.heightOffsetLimit, 0f)
+                    // 同拖拽自动滚动：往回滚不展开大标题（否则大标题压在还没回顶的列表上）
+                    if (scrolled > 0f) {
+                        st.heightOffset =
+                            (st.heightOffset - scrolled).coerceIn(st.heightOffsetLimit, 0f)
+                    }
                 }
             }
+        }
+        // 真的滚回顶了，把顶栏恢复成展开态（大标题回来）
+        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 4) {
+            scrollBehavior.state.heightOffset = 0f
         }
     }
 
@@ -1387,11 +1394,20 @@ fun DispatchScreen(
                                                                         // 标题会压在滚上来的规则上。向下滚 contentOffset 记成负值。
                                                                         val st = scrollBehavior.state
                                                                         st.contentOffset -= scrolled
-                                                                        // 折叠位置也要跟着走：大标题的位移/淡出看的是 heightOffset，
-                                                                        // 只记 contentOffset 的话标题会原地不动、内容直接压上去。
-                                                                        st.heightOffset =
-                                                                            (st.heightOffset - scrolled)
-                                                                                .coerceIn(st.heightOffsetLimit, 0f)
+                                                                        // 折叠位置只跟着「向前滚」走：往回滚（往上拖到标题区）不展开大标题。
+                                                                        // 实际正常滚动往回滚时顶栏也不会展开（Miuix 只在到顶后再下拉才展开），
+                                                                        // 这里若展开，大标题会压在还没回顶的列表上（就是那个错乱）。
+                                                                        if (scrolled > 0f) {
+                                                                            st.heightOffset =
+                                                                                (st.heightOffset - scrolled)
+                                                                                    .coerceIn(st.heightOffsetLimit, 0f)
+                                                                        }
+                                                                        // 真的拖回顶了，顶栏恢复展开态（大标题回来）
+                                                                        if (listState.firstVisibleItemIndex == 0 &&
+                                                                            listState.firstVisibleItemScrollOffset < 4
+                                                                        ) {
+                                                                            st.heightOffset = 0f
+                                                                        }
                                                                         swapIfNeeded()
                                                                     }
                                                                 }
