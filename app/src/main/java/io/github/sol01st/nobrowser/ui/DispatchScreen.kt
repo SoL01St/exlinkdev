@@ -1200,7 +1200,8 @@ fun DispatchScreen(
                                         val dragging = dragKey == k
                                         // 这一行在窗口里的 y：拖动时换算成屏幕坐标，判断手指有没有到边缘。
                                         // 用数组而不是 state，避免每帧重组。
-                                        val rowTop = remember { floatArrayOf(0f) }
+                                        // [0]=窗口 y、[1]=行高：拖动定位 / 规则检查定位都读实测值，不靠推算
+                                        val rowTop = remember { floatArrayOf(0f, 0f) }
                                         // 行自己的坐标对象：拖动时把指针的本地坐标换算成屏幕坐标。
                                         // 不能直接用 position 的差值——行跟着手指做 graphicsLayer 位移后，
                                         // 本地坐标会同步反向变化，差值被抵消，表现就是「来回抖动」。
@@ -1239,6 +1240,7 @@ fun DispatchScreen(
                                                 .onGloballyPositioned { co ->
                                                     coords[0] = co
                                                     rowTop[0] = co.localToWindow(Offset.Zero).y
+                                                    rowTop[1] = co.size.height.toFloat()
                                                     if (i == 0 && co.size.height > 0) rowHeightPx = co.size.height
                                                 },
                                         ) {
@@ -1326,46 +1328,62 @@ fun DispatchScreen(
                                                             // 拖动行的「槽位」窗口 y（不含 dragOffset 位移）。
                                                             // 列表滚动、换位都会挪槽位，自己记账后就能把行夹在
                                                             // 可视区里，不让它跟手跟出屏幕（被视口裁掉看不见）。
-                                                            var slotTop = rowTop[0]
-                                                            // 手指按在行上的偏移（相对行顶）。拖动时行顶 = fingerY - grabDy，直接由手指绝对
-                                                            // 定位：每轮都用最新 fingerY 重算（不再靠 dragOffset 累加），事件再快、量再大也跟手。
-                                                            val grabDy = fingerY - slotTop
-                                                            // 可视区上下界：上面是顶栏下沿（不然行会滑到玻璃顶栏底下看不见），
-                                                            // 下面给底栏留位（170dp 的列表底部留白就是它）。
+                                                            val grabDy = fingerY - rowTop[0]
+                                                            // 可视区上下界：上面是顶栏下沿（不然行会滑到玻璃顶栏下面看不见），
+                                                            // 下面给底栏留位（底部的列表留白就是它）。
                                                             val topLimit = with(density) { (barHeight + 8.dp).toPx() }
-                                                            val bottomLimit = viewportHeightPx -
-                                                                with(density) { 170.dp.toPx() } - rowH
+                                                            val bottomPad = with(density) { 170.dp.toPx() }
 
                                                             /**
-                                                             * 跟随手指：把拖动行的行顶夹到可视区内（贴边就停住，不出屏幕），
-                                                             * 再把该发生的换位一次性做完（快拖跨好几行也能立刻追上）。
+                                                             * 跟随手指（按行实测坐标算，不做任何累加/推算）：
+                                                             * - 目标行顶 = 手指 y - 抓取偏移，夹在可视区内；
+                                                             * - 换位：拿目标位置和**其它行实测槽位中心**比，一次算好该插到第几位
+                                                             *   （行高不一样、分隔线、快滑跨好几行都不怕）；
+                                                             * - 自己被画的位移 = 目标行顶 - 自己槽位的实测 y
+                                                             *   （下一行实测 y - 自己的高；没有下一行就用上一行底）。
                                                              */
                                                             fun followFinger() {
-                                                                val top = (fingerY - grabDy).coerceIn(topLimit, bottomLimit)
-                                                                val h = rowH.toFloat()
                                                                 val cur = dragOrder ?: return
-                                                                var from = dragIndex
-                                                                if (from < 0 || from > cur.lastIndex) return
-                                                                val arr = cur.toMutableList()
-                                                                var changed = false
-                                                                while (from < arr.lastIndex && top - slotTop > h / 2f) {
-                                                                    val tmp = arr[from]; arr[from] = arr[from + 1]; arr[from + 1] = tmp
-                                                                    from += 1
-                                                                    slotTop += h
-                                                                    changed = true
+                                                                val myH = (coords[0]?.size?.height?.toFloat() ?: 0f)
+                                                                    .takeIf { it > 0f } ?: rowH.toFloat()
+                                                                val bottomTop = viewportHeightPx - bottomPad - myH
+                                                                val top = (fingerY - grabDy)
+                                                                    .coerceIn(topLimit, bottomTop.coerceAtLeast(topLimit))
+                                                                val others = cur.filter { ruleKey(it) != k }
+                                                                fun infoOf(r: DispatchRule): FloatArray? =
+                                                                    rowWindowY[ruleKey(r)]?.takeIf { it[0] != 0f }
+                                                                val myCenter = top + myH / 2f
+                                                                var insertAt = others.size
+                                                                for (idx in others.indices) {
+                                                                    val info = infoOf(others[idx]) ?: continue
+                                                                    val hh = info.getOrNull(1)?.takeIf { it > 0f }
+                                                                        ?: rowH.toFloat()
+                                                                    if (myCenter < info[0] + hh / 2f) {
+                                                                        insertAt = idx
+                                                                        break
+                                                                    }
                                                                 }
-                                                                while (from > 0 && top - slotTop < -h / 2f) {
-                                                                    val tmp = arr[from]; arr[from] = arr[from - 1]; arr[from - 1] = tmp
-                                                                    from -= 1
-                                                                    slotTop -= h
-                                                                    changed = true
+                                                                val from = cur.indexOfFirst { ruleKey(it) == k }
+                                                                if (from < 0) return
+                                                                if (insertAt != from) {
+                                                                    val next = others.toMutableList()
+                                                                    next.add(insertAt, cur[from])
+                                                                    dragOrder = next
+                                                                    dragIndex = insertAt
+                                                                    dragHaptics.performHapticFeedback(
+                                                                        HapticFeedbackType.TextHandleMove,
+                                                                    )
                                                                 }
-                                                                if (changed) {
-                                                                    dragOrder = arr
-                                                                    dragHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                val nextInfo = others.getOrNull(insertAt)?.let { infoOf(it) }
+                                                                val prevInfo = others.getOrNull(insertAt - 1)?.let { infoOf(it) }
+                                                                val slotY = when {
+                                                                    nextInfo != null -> nextInfo[0] - myH
+                                                                    prevInfo != null -> prevInfo[0] +
+                                                                        (prevInfo.getOrNull(1)?.takeIf { it > 0f }
+                                                                            ?: rowH.toFloat())
+                                                                    else -> top
                                                                 }
-                                                                dragIndex = from
-                                                                dragOffset = top - slotTop
+                                                                dragOffset = top - slotY
                                                             }
                                                             while (true) {
                                                                 // 带超时：没有新事件时也走一轮，让边缘自动滚动能连续发生
@@ -1414,9 +1432,8 @@ fun DispatchScreen(
                                                                         0f
                                                                     }
                                                                     if (scrolled != 0f) {
-                                                                        // 容器整体上移了 scrolled，行要补回来才不脱手
-                                                                        dragOffset += scrolled
-                                                                        slotTop -= scrolled
+                                                                        // 列表滚了，行的实测 y 会跟着变：不用手动补 dragOffset，
+                                                                        // 下面 followFinger() 用新坐标重算即可。
                                                                         // 顶栏的折叠/背景是由 contentOffset 驱动的（GlassTopAppBar 的 ramp），
                                                                         // dispatchRawDelta 绕过了嵌套滚动，不手动记账的话顶栏就一直是展开态，
                                                                         // 标题会压在滚上来的规则上。向下滚 contentOffset 记成负值。

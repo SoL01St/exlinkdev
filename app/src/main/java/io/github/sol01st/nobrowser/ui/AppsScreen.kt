@@ -160,11 +160,13 @@ fun AppsScreen(
             known + rest
         }
     }
-    val sortedNow = rememberUpdatedState(sorted)
 
     val shown = dragOrder?.let { order ->
         order.mapNotNull { pkg -> sorted.firstOrNull { it.packageName == pkg } }
     } ?: sorted
+    // 拖动开始时要用「当前显示的」顺序当快照：上一轮拖完只改了 dragOrder（还没点完成、
+    // 没落盘），若这里还从 sorted 取，第二轮会把第一轮的结果整个盖掉（排好又弹回原位）。
+    val shownNow = rememberUpdatedState(shown)
 
     fun saveOrder(order: List<String>) {
         customOrder = order
@@ -180,7 +182,8 @@ fun AppsScreen(
      * 要点（和规则页拖动同一套经验）：
      * - 位移只走 graphicsLayer，不改布局，指针相对坐标才不会被自己带偏；
      * - 位移量用「屏幕坐标的差值」，不能用本地坐标差值（行跟着手走会互相抵消，表现为抖）；
-     * - pointerInput 的 key 不含顺序，拖动中读 [sortedNow] 拿最新顺序，否则松手写回旧快照。
+     * - pointerInput 的 key 不含顺序，拖动中读最新的显示顺序（shownNow）当快照，
+     *   否则松手写回旧快照、或者第二轮把第一轮的临时顺序盖掉。
      */
     fun dragModifier(pkg: String, coords: Array<LayoutCoordinates?>): Modifier = Modifier.pointerInput(pkg, shown.size) {
         awaitEachGesture {
@@ -202,7 +205,7 @@ fun AppsScreen(
             }
             if (aborted) return@awaitEachGesture
 
-            val snapshot = sortedNow.value.map { it.packageName }
+            val snapshot = shownNow.value.map { it.packageName }
             dragOrder = snapshot
             dragKey = pkg
             dragOffset = 0f
@@ -222,22 +225,29 @@ fun AppsScreen(
                     lastY = sy
 
                     val list = dragOrder?.toMutableList() ?: break
-                    val from = list.indexOf(pkg)
+                    var from = list.indexOf(pkg)
                     val h = if (rowHeightPx > 0) rowHeightPx.toFloat() else 200f
                     if (from >= 0) {
-                        if (dragOffset > h / 2f && from < list.lastIndex) {
+                        var swapped = false
+                        // 手快时一帧能跨好几行：循环一次把该换的都换完
+                        while (dragOffset > h / 2f && from < list.lastIndex) {
                             val tmp = list[from]
                             list[from] = list[from + 1]
                             list[from + 1] = tmp
-                            dragOrder = list
+                            from += 1
                             dragOffset -= h
-                            dragHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        } else if (dragOffset < -h / 2f && from > 0) {
+                            swapped = true
+                        }
+                        while (dragOffset < -h / 2f && from > 0) {
                             val tmp = list[from]
                             list[from] = list[from - 1]
                             list[from - 1] = tmp
-                            dragOrder = list
+                            from -= 1
                             dragOffset += h
+                            swapped = true
+                        }
+                        if (swapped) {
+                            dragOrder = list
                             dragHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                     }
