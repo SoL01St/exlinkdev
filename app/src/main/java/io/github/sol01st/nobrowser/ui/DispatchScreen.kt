@@ -912,10 +912,14 @@ fun DispatchScreen(
                     }
                 }
 
-                // 规则检查：只在真有问题时出现，说明哪条规则配了却永远不会生效。
+                // 规则检查：只在真有问题时显示，说明哪条规则配了却永远不会生效。
                 // 只读分析、不自动改动（覆盖关系有时是有意的），改法交给用户自己。
-                if (auditIssues.isNotEmpty()) {
-                    item(key = "audit") {
+                //
+                // item 本身必须一直在（key = "audit"）：点了被检查出来的那条规则的开关后，
+                // 它不再算问题、卡片消失，若连 item 一起删掉 LazyColumn 就少一项，滚动位置按
+                // index 复原时整页会往上弹一截（实测关掉「京东 落地页→商详」就把列表带跑了）。
+                item(key = "audit") {
+                    if (auditIssues.isNotEmpty()) {
                         GroupCard {
                             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                                 AppText(
