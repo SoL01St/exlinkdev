@@ -145,6 +145,12 @@ fun ClickAllowScreen(store: RuleStore, onBack: () -> Unit) {
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
+                        Spacer(Modifier.height(2.dp))
+                        AppText(
+                            Str.t("只有命中「链接去向」规则的链接，弹出菜单里才会出现「记住」选项。"),
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
                     }
                 }
 
