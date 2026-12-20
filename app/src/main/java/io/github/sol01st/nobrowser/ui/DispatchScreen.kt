@@ -104,6 +104,7 @@ import io.github.sol01st.nobrowser.data.fetchOfficial
 import io.github.sol01st.nobrowser.data.RuleInstaller
 import io.github.sol01st.nobrowser.data.InstalledApps
 import io.github.sol01st.nobrowser.data.RuleStore
+import io.github.sol01st.nobrowser.data.DispatchAudit
 import io.github.sol01st.nobrowser.data.DispatchSort
 import io.github.sol01st.nobrowser.data.UiPrefs
 import io.github.sol01st.nobrowser.data.ScopeManager
@@ -290,6 +291,8 @@ fun DispatchScreen(
     installed: List<InstalledApps.Item> = emptyList(),
 ) {
     var rules by remember { mutableStateOf(store.loadDispatch()) }
+    /** 规则检查：配了但永远不会生效的条目（重复 / 被前面更宽的规则挡住 / 匹配或目标为空）。 */
+    val auditIssues = remember(rules) { DispatchAudit.check(rules) }
     var editing by remember { mutableStateOf<Int?>(null) }
     var cloudOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -906,6 +909,32 @@ fun DispatchScreen(
                                 )
                             },
                         )
+                    }
+                }
+
+                // 规则检查：只在真有问题时出现，说明哪条规则配了却永远不会生效。
+                // 只读分析、不自动改动（覆盖关系有时是有意的），改法交给用户自己。
+                if (auditIssues.isNotEmpty()) {
+                    item(key = "audit") {
+                        GroupCard {
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                AppText(
+                                    Str.t("规则检查") + " · " +
+                                        Str.t("%d 条规则可能不会生效", auditIssues.size),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = WarnColorStrong,
+                                )
+                                auditIssues.forEach { issue ->
+                                    AppText(
+                                        auditIssueText(issue, rules),
+                                        fontSize = 12.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -2676,5 +2705,21 @@ private fun hideBubble(context: android.content.Context) {
             null,
             null,
         )
+    }
+}
+
+/** 规则检查里一条问题的可读说明：`#序号 规则名 · 原因`。 */
+private fun auditIssueText(issue: DispatchAudit.Issue, rules: List<DispatchRule>): String {
+    val rule = rules.getOrNull(issue.index) ?: return ""
+    val head = "#${issue.index + 1} ${DispatchAudit.labelOf(rule)}"
+    return when (issue) {
+        is DispatchAudit.Issue.Duplicate ->
+            "$head · " + Str.t("与 #%d 重复，这条不会生效", issue.earlier + 1)
+        is DispatchAudit.Issue.Shadowed -> {
+            val by = rules.getOrNull(issue.earlier)?.let { DispatchAudit.labelOf(it) }.orEmpty()
+            "$head · " + Str.t("被 #%d（%s）先命中，这条永远轮不到", issue.earlier + 1, by)
+        }
+        is DispatchAudit.Issue.EmptyMatch -> "$head · " + Str.t("「匹配内容」为空，永远不会命中")
+        is DispatchAudit.Issue.EmptyTarget -> "$head · " + Str.t("没有填目标应用，命中后只会退回浏览器")
     }
 }
