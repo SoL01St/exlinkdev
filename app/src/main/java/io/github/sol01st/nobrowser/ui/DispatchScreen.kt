@@ -25,8 +25,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
@@ -60,6 +58,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -384,17 +383,16 @@ fun DispatchScreen(
     /** 定位高亮：当前高亮行的 key，以及递增的计时令牌（连点同一行也能重新计时）。 */
     var highlightKey by remember { mutableStateOf<String?>(null) }
     var highlightTick by remember { mutableIntStateOf(0) }
-    /** 每一行的「滚动到可见」请求器，按规则 key 索引，规则检查点一条时用。 */
-    val bringRequesters = remember { mutableMapOf<String, BringIntoViewRequester>() }
-    /** 每一行当前的窗口 y（行自己 onGloballyPositioned 时写入），定位后据此把行挪到视口上三分之一。 */
+    /** 每一行当前的窗口 y（行自己 onGloballyPositioned 时写入）：定位时据此把行挪到视口上三分之一。 */
     val rowWindowY = remember { mutableMapOf<String, FloatArray>() }
 
     /**
-     * 定位到某条规则：滚到规则卡片、把那一行滚进可视区、短暂高亮 2 秒。
+     * 定位到某条规则：平滑滚到那一行附近（视口上三分之一）、短暂高亮 2 秒。
      *
      * 规则卡片是 LazyColumn 里的**一个** item（里面几十行），所以不能
-     * `scrollToItem(规则下标)`；先滚到这个 item 让它进组合，再用行自己的
-     * BringIntoViewRequester 把它带进视口，位置不用自己按行高算。
+     * `scrollToItem(规则下标)`：卡片已组合、目标行也还在组合里时，直接用行的窗口 y
+     * 算一次 `animateScrollBy` 滑过去；目标行没组合（滚太远被回收）才先
+     * `scrollToItem(卡片)` 等一帧重排，再滑。
      * 搜索着的时候先清空搜索，否则那一行可能被过滤掉。
      */
     fun locateRule(index: Int) {
@@ -405,16 +403,18 @@ fun DispatchScreen(
                 search = ""
                 delay(120)
             }
-            // 卡片前面的 item：规则总开关、规则检查（常驻）、规则小标题、搜索框，有提示行再加一行
+            // ① 先把规则卡片滚进组合（数量少时卡片早就组合好了，这一步无感）。
+            // ② 等一帧拿到这一行的真实窗口 y。
+            // ③ 之后只做一次 animateScrollBy：从当前位置一路平滑滑到视口上三分之一。
+            //    （以前是 bringIntoView 跳一下 + 再 animateScrollBy 滑一下，中间各等两帧，
+            //      看起来就是「滚一下停一下再滚」。）
             var cardIdx = 4
             if (search.isBlank() && rules.size > 1) cardIdx += 1
-            runCatching { listState.scrollToItem(cardIdx) }
-            withFrameNanos { }
-            withFrameNanos { }
-            // bringIntoView 会「只滚到刚好看得见」（贴着视口底边），再把它挪到视口上三分之一
-            runCatching { bringRequesters[k]?.bringIntoView() }
-            withFrameNanos { }
-            withFrameNanos { }
+            if (rowWindowY[k]?.getOrNull(0) == null) {
+                runCatching { listState.scrollToItem(cardIdx) }
+                withFrameNanos { }
+                withFrameNanos { }
+            }
             val y = rowWindowY[k]?.getOrNull(0)
             if (y != null && y > 0f) {
                 val targetY = viewportHeightPx * 0.30f
@@ -1172,13 +1172,14 @@ fun DispatchScreen(
                                         // 不能直接用 position 的差值——行跟着手指做 graphicsLayer 位移后，
                                         // 本地坐标会同步反向变化，差值被抵消，表现就是「来回抖动」。
                                         val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
-                                        // 规则检查「定位」用：把这一行滚进视口
-                                        val bring = remember(k) { BringIntoViewRequester() }
-                                        bringRequesters[k] = bring
+                                        // 规则检查「定位」用：记下这一行的窗口 y，定位后据此把行挪到视口上三分之一。
+                                        // 行离屏被回收时要把登记清掉，否则会拿旧坐标当「它还在可见区」。
                                         rowWindowY[k] = rowTop
+                                        DisposableEffect(k) {
+                                            onDispose { if (rowWindowY[k] === rowTop) rowWindowY.remove(k) }
+                                        }
                                         Box(
                                             modifier = Modifier
-                                                .bringIntoViewRequester(bring)
                                                 .zIndex(if (dragging) 1f else 0f)
                                                 // 浏览态补一个按压回缩；选择模式本来就是长按 + 拖动，
                                                 // 再叠缩放会和拖动手势抢注意力
