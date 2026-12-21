@@ -158,7 +158,7 @@ fun NoticeScreen(onBack: () -> Unit) {
             item {
                 GroupCard {
                     GlassDropdownPreference(
-                        title = Str.t("通知样式"),
+                        title = Str.t("复制直达通知样式"),
                         items = noticeOptions.map { it.second },
                         selectedIndex = noticeOptions.indexOfFirst { it.first == noticeStyle }
                             .coerceAtLeast(0),
