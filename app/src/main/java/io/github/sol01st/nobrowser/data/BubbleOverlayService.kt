@@ -690,7 +690,11 @@ class BubbleOverlayService : Service() {
                     }
                     if (swiping) {
                         params?.let { lp ->
-                            lp.x = (baseX - dx.toInt()).coerceAtLeast(-view.width)
+                            // 气泡贴右（gravity=END），右滑把 x 推向更负。原来这里
+                            // coerceAtLeast(-view.width) 只允许滑出一个气泡宽，再扣掉入场
+                            // 伸出屏幕的 enterSlide，右滑可用位移不足阈值，永远差一点弹回。
+                            // 放宽限制，允许滑出屏幕，左右滑对称。
+                            lp.x = baseX - dx.toInt()
                             winRoot()?.let { runCatching { windowManager.updateViewLayout(it, lp) } }
                         }
                         // 越滑越淡，滑到阈值附近基本透明
@@ -727,7 +731,16 @@ class BubbleOverlayService : Service() {
                         swiping -> {
                             swiping = false
                             val moved = (params?.x ?: baseX) - baseX
-                            if (kotlin.math.abs(moved) > dismissPx) {
+                            // 出屏判定：气泡贴右，右滑把它推出右边界、左滑推出左边界，
+                            // 越过边界一小截（气泡宽 1/4）就算滑走，不必滑满固定像素。
+                            // 保留位移阈值兜底，左滑/快速甩动行为不变。
+                            val loc = IntArray(2)
+                            view.getLocationOnScreen(loc)
+                            val screenW = resources.displayMetrics.widthPixels
+                            val outRight = (loc[0] + view.width - screenW).coerceAtLeast(0)
+                            val outLeft = (-loc[0]).coerceAtLeast(0)
+                            val out = maxOf(outRight, outLeft)
+                            if (out > view.width * 0.25f || kotlin.math.abs(moved) > dismissPx) {
                                 flyOut(moved.toFloat())
                             } else {
                                 // 没滑够就平滑弹回原位；直接跳回看着像卡了一下
