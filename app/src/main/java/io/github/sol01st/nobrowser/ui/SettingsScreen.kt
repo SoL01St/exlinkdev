@@ -246,7 +246,7 @@ fun SettingsScreen(
                     GroupDivider()
                     BasicComponent(
                         title = Str.t("通知"),
-                        summary = Str.t("复制直达通知样式"),
+                        summary = Str.t("复制直达通知与气泡设置"),
                         endActions = { NxbArrow() },
                         onClick = onOpenNotice,
                     )

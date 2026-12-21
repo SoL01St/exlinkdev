@@ -338,7 +338,7 @@ class BubbleOverlayService : Service() {
             runCatching { refreshImeFromReflect() }
             scheduleImeWatch()
             hideRunnable = Runnable { removeBubble(animated = true) }.also {
-                handler.postDelayed(it, SHOW_MILLIS)
+                handler.postDelayed(it, UiPrefs.bubbleShowSeconds(this@BubbleOverlayService) * 1000L)
             }
             // 复制一次就能在「日志」里看到完整判定：命中哪条规则、识别出什么链接、
             // 302 展开后是什么、最终要启动什么。用户报「不跳转」时让他把这几行发过来即可。
@@ -1205,7 +1205,6 @@ class BubbleOverlayService : Service() {
         private const val TAG = "ExLinkBubble"
         private const val CHANNEL_ID = "bubble_overlay"
         private const val NOTIFICATION_ID = 1001
-        private const val SHOW_MILLIS = 5000L
         /** 入场：从贴边侧滑回来 + 淡入，位移距离与时长。 */
         private const val ENTER_SLIDE_DP = 170
 

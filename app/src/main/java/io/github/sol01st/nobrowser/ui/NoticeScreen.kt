@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -23,11 +24,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlin.math.roundToInt
 import io.github.sol01st.nobrowser.data.NoticePrefs
 import io.github.sol01st.nobrowser.core.Str
+import io.github.sol01st.nobrowser.data.UiPrefs
 import io.github.sol01st.nobrowser.data.notice.IslandSupport
 import io.github.sol01st.nobrowser.data.notice.LiveNotice
 import io.github.sol01st.nobrowser.data.notice.NoticePresenter
@@ -35,16 +39,19 @@ import io.github.sol01st.nobrowser.data.notice.NoticeStyle
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val HYPERCEILER_PKG = "com.sevtinge.hyperceiler"
 
 /**
- * 通知设置二级页：样式（无 / 标准 / 实时 / 超级岛）、自动清除、超级岛白名单说明、
- * 外发光效果、常驻通知入口、发送测试通知。
+ * 通知与气泡设置二级页：状态栏通知（样式 \/ 自动清除 \/ 超级岛白名单 \/ 外发光 \/ 常驻通知 \/ 发送测试）
+ * 与气泡设置（复制气泡消失时间）。
  *
  * 这一组原来放在设置页一级列表里，条目太多会把设置页拉得很长，单独拆成二级页。
  */
@@ -62,6 +69,8 @@ fun NoticeScreen(onBack: () -> Unit) {
     var islandGlow by remember { mutableStateOf(NoticePrefs.islandGlow(context)) }
     // 三个通知样式共用一个自动清除时长
     var autoClearSec by remember { mutableStateOf(NoticePrefs.autoClearSeconds(context)) }
+    // 复制气泡自动消失时间（秒），拖动滑块时实时更新，松手时落盘
+    var bubbleSec by remember { mutableStateOf(UiPrefs.bubbleShowSeconds(context)) }
     val autoClearOptions = remember {
         listOf(3 to Str.t("3 秒"), 5 to Str.t("5 秒"), 10 to Str.t("10 秒"), 30 to Str.t("30 秒"), 0 to Str.t("不自动清除"))
     }
@@ -145,7 +154,7 @@ fun NoticeScreen(onBack: () -> Unit) {
             ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            item { SmallTitle(Str.t("通知")) }
+            item { SmallTitle(Str.t("状态栏通知")) }
             item {
                 GroupCard {
                     GlassDropdownPreference(
@@ -213,22 +222,7 @@ fun NoticeScreen(onBack: () -> Unit) {
                             },
                         )
                     }
-                    GroupDivider()
-                    BasicComponent(
-                        title = Str.t("常驻通知"),
-                        summary = Str.t("复制气泡依赖前台服务，系统要求保留一条通知。点此行可关闭，关闭后气泡照常工作"),
-                        endActions = { NxbArrow() },
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                        .putExtra(Settings.EXTRA_CHANNEL_ID, "bubble_overlay")
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }.onFailure { toast(Str.t("无法打开通知设置，请手动关闭")) }
-                        },
-                    )
+
                     GroupDivider()
                     BasicComponent(
                         title = Str.t("发送测试通知"),
@@ -248,10 +242,56 @@ fun NoticeScreen(onBack: () -> Unit) {
                             }
                         },
                     )
+                    GroupDivider()
+                    BasicComponent(
+                        title = Str.t("常驻通知"),
+                        summary = Str.t("复制气泡依赖前台服务，系统要求保留一条通知。点此行可关闭，关闭后气泡照常工作"),
+                        endActions = { NxbArrow() },
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                        .putExtra(Settings.EXTRA_CHANNEL_ID, "bubble_overlay")
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }.onFailure { toast(Str.t("无法打开通知设置，请手动关闭")) }
+                        },
+                    )
                 }
             }
 
             item { Spacer(Modifier.height(8.dp)) }
+
+            // ===== 气泡设置 =====
+            item { SmallTitle(Str.t("气泡设置")) }
+            item {
+                GroupCard {
+                    Text(
+                        text = Str.t("复制气泡消失时间"),
+                        fontSize = MiuixTheme.textStyles.headline1.fontSize,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                    Text(
+                        text = Str.t("%d 秒", bubbleSec),
+                        fontSize = MiuixTheme.textStyles.body2.fontSize,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    Slider(
+                        value = bubbleSec.toFloat(),
+                        onValueChange = { bubbleSec = it.roundToInt() },
+                        valueRange = 2f..10f,
+                        steps = 7,
+                        onValueChangeFinished = {
+                            UiPrefs.setBubbleShowSeconds(context, bubbleSec)
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+            }
         }
     }
 }

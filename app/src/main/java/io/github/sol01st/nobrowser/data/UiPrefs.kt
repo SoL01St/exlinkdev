@@ -92,6 +92,22 @@ object UiPrefs {
             .commit()
     }
 
+    private const val KEY_BUBBLE_SHOW_SECONDS = "bubble_show_seconds"
+    /**
+     * 复制气泡自动消失时间（秒）。范围 2~10，默认 5。
+     * 气泡服务跑在主进程，直接读这个文件即可生效，改完不用重启服务。
+     */
+    fun bubbleShowSeconds(context: Context): Int =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getInt(KEY_BUBBLE_SHOW_SECONDS, 5).coerceIn(2, 10)
+
+    fun setBubbleShowSeconds(context: Context, seconds: Int) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_BUBBLE_SHOW_SECONDS, seconds.coerceIn(2, 10))
+            .commit()
+    }
+
     private const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
 
     /**
