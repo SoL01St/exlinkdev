@@ -114,6 +114,12 @@ object FreeformNormalizer {
 
         val display = invoke(task, "getDisplayContent") ?: return trace(module, "$stage no display")
         val screen = invoke(display, "getBounds") as? Rect ?: return trace(module, "$stage no screen")
+        // 横屏（显示区宽 > 高）跳过居中校正：SmallWindow 的几何是照竖屏定的——宽度取 1.05
+        // 倍屏宽、故意让右侧溢出以拿到更宽的 dp 布局。横屏套同一组比例会把 task 宽度撑到
+        // 远超显示区短边（2772×1280 的横屏算出 2910 宽），geomBufferSize 与 geomLayerBounds
+        // 宽度脱节，SurfaceFlinger 只能靠 letterbox 补偿，于是出现上下黑边 + 内容压扁（issue #16）。
+        // 横屏的 sw 本来就够宽，不需要溢出那 5%，退回系统默认几何即可（5.1.3 及以前的行为）。
+        if (screen.width() > screen.height()) return
         val target = SmallWindow.rectFor(screen.width(), screen.height())
             ?: return trace(module, "$stage no target ${screen.width()}x${screen.height()}")
 
