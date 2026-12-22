@@ -1,9 +1,12 @@
 package io.github.sol01st.nobrowser.hook
 
+import android.graphics.Point
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import java.util.Collections
+import java.util.WeakHashMap
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import io.github.sol01st.nobrowser.core.SmallWindow
@@ -59,6 +62,19 @@ object FreeformNormalizer {
     private var lastLogAt = 0L
     private var lastLogTask = -1
 
+    /** getRealSize 不可用只提示一次，避免刷掉其它 trace。 */
+    @Volatile private var warnedRealSize = false
+
+    /**
+     * 已经校正过的 task（弱引用：task 销毁后自动清理，不怕 taskId 复用）。
+     *
+     * 一个 task 只归位一次：小窗内跳二级页面（微信聊天框→相册、美团主页→餐厅页）时
+     * 窗口 layer 已按旧 bounds 建好，此时再 resize 只改 task bounds、显示层不跟着重排，
+     * 内容按新宽布局却显示在旧 layer 里 → 右侧头像/右下角按钮被裁（issue #17）。
+     * launchBounds 在首次建窗口前生效，没有这个问题，所以首次归位保留、后续跳过。
+     */
+    private val corrected = Collections.synchronizedMap(WeakHashMap<Any, Boolean>())
+
     private val handler by lazy { Handler(Looper.getMainLooper()) }
 
     fun install(module: XposedModule, loader: ClassLoader) {
@@ -112,23 +128,52 @@ object FreeformNormalizer {
         val mode = invoke(task, "getWindowingMode") as? Int ?: return trace(module, "$stage no mode")
         if (mode != WINDOWING_MODE_FREEFORM) return
 
-        val display = invoke(task, "getDisplayContent") ?: return trace(module, "$stage no display")
-        val screen = invoke(display, "getBounds") as? Rect ?: return trace(module, "$stage no screen")
+        val dc = invoke(task, "getDisplayContent") ?: return trace(module, "$stage no display")
+        // 尺寸源必须和发起端 SmallWindow.rect() 一致：那边用 Display.getRealSize()，
+        // 不是 DisplayContent.getBounds()。HyperOS 上两者会差 1px（1200 vs 1201），
+        // 方向判断若与之打架，横屏跳过就会失效（#16 卷土重来）。
+        // 优先 DisplayContent.getDisplay() / mDisplay → getRealSize；拿不到才退回 getBounds。
+        val display = invoke(dc, "getDisplay") ?: instanceField(dc, "mDisplay")
+        val size = Point()
+        val realOk = display != null && runCatching {
+            @Suppress("UNCHECKED_CAST")
+            invoke(display, "getRealSize", size)
+            size.x > 0 && size.y > 0
+        }.getOrDefault(false)
+        val width: Int
+        val height: Int
+        if (realOk) {
+            width = size.x
+            height = size.y
+        } else {
+            val bounds = invoke(dc, "getBounds") as? Rect
+                ?: return trace(module, "$stage no size")
+            width = bounds.width()
+            height = bounds.height()
+            if (!warnedRealSize) {
+                warnedRealSize = true
+                trace(module, "$stage getRealSize unavailable, fallback getBounds ${width}x${height}")
+            }
+        }
         // 横屏（显示区宽 > 高）跳过居中校正：SmallWindow 的几何是照竖屏定的——宽度取 1.05
         // 倍屏宽、故意让右侧溢出以拿到更宽的 dp 布局。横屏套同一组比例会把 task 宽度撑到
         // 远超显示区短边（2772×1280 的横屏算出 2910 宽），geomBufferSize 与 geomLayerBounds
         // 宽度脱节，SurfaceFlinger 只能靠 letterbox 补偿，于是出现上下黑边 + 内容压扁（issue #16）。
         // 横屏的 sw 本来就够宽，不需要溢出那 5%，退回系统默认几何即可（5.1.3 及以前的行为）。
-        if (screen.width() > screen.height()) return
-        val target = SmallWindow.rectFor(screen.width(), screen.height())
-            ?: return trace(module, "$stage no target ${screen.width()}x${screen.height()}")
+        if (width > height) return
+        val target = SmallWindow.rectFor(width, height)
+            ?: return trace(module, "$stage no target ${width}x${height}")
 
         val atm = instanceField(task, "mAtmService") ?: return trace(module, "$stage no mAtmService")
         val lock = instanceField(atm, "mGlobalLock") ?: return trace(module, "$stage no lock")
 
         synchronized(lock) {
+            if (corrected.containsKey(task)) return@synchronized
             val now = invoke(task, "getBounds") as? Rect ?: return@synchronized
-            if (closeEnough(now, target)) return@synchronized
+            if (closeEnough(now, target)) {
+                corrected[task] = true
+                return@synchronized
+            }
             // getBounds() 返回的是任务内部持有的 Rect 实例，resize 之后内容会被就地改写，
             // 不先拷一份的话日志里永远显示 before == target，等于没有诊断价值。
             val before = Rect(now)
@@ -136,6 +181,7 @@ object FreeformNormalizer {
             // 再读一次实际生效的 bounds：如果和 target 不一致，说明系统按自己的约束
             // （最小/最大尺寸、边距）clamp 过，这才是「底部显示不全」的真正来源。
             val after = (invoke(task, "getBounds") as? Rect)?.let { Rect(it) }
+            if (ok == true) corrected[task] = true
             log(module, task, before, target, after, ok, stage)
         }
     }
