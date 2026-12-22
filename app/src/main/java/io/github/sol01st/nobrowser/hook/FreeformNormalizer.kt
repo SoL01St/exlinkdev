@@ -52,6 +52,25 @@ object FreeformNormalizer {
     /** 第二次兜底：覆盖页面加载较慢、稍后才切成小窗的情况。 */
     private const val SECOND_CHECK_MS = 1200L
 
+    /**
+     * 允许「新开小窗后清掉同包旧小窗」的包名。
+     *
+     * 逐个确认会叠窗的 App 才加，别放开成全部——放开会让所有 App 的小窗都变单例，
+     * 而 App 自己开的独立 activity task 也会被误删。
+     *
+     * - com.tencent.qqmusic：QQ 音乐（注意不是 com.luna.music，那是汽水音乐，
+     *   2026-12-22 曾把这两个搞混，导致清理一次都没触发）。
+     * - com.baidu.netdisk：百度网盘。
+     * - com.sankuai.meituan.takeoutnew：美团外卖（外链先起一个 transfer task，
+     *   再起 takeoutnew 主 task，一次点击就叠两个；两个 task 的 realActivity
+     *   包名都是这个，靠 from == pkg 那条跳过包内自己起的，不会误删）。
+     */
+    private val CLEAN_STACKED_PKGS = setOf(
+        "com.tencent.qqmusic",
+        "com.baidu.netdisk",
+        "com.sankuai.meituan.takeoutnew",
+    )
+
     @Volatile private var installed = false
 
     /** 诊断日志条数上限：只记录前若干次，避免刷爆日志。 */
@@ -109,6 +128,21 @@ object FreeformNormalizer {
         val task = invoke(record, "getTask")
         if (task == null) return trace(module, "no task for ${record.javaClass.simpleName}")
 
+        // 清理同包旧小窗：立即一次 + 300/1200ms 各补扫一次。
+        //
+        // 实测（2026-12-22 18:39:42）旧窗启动瞬间可能被系统临时切成全屏做过渡
+        // （mFreeformTaskIdsInZOrder=[]、5315 windowingMode=1），此刻一次扫描会把它
+        // 当成「不是 freeform」放过；约 30ms 后它才变回 freeform（43.024 的日志）。
+        // 只扫一次就漏，所以照 resize 那三档的节奏补扫。
+        val realPkg = (instanceField(task, "realActivity") as? android.content.ComponentName)?.packageName
+        val fromPkg = instanceField(record, "launchedFromPackage") as? String
+        if (realPkg != null && realPkg in CLEAN_STACKED_PKGS && fromPkg != realPkg) {
+            runCatching { cleanupStacked(module, realPkg, fromPkg, task, "now") }
+                .onFailure { trace(module, "cleanup threw ${it.javaClass.simpleName} ${it.message}") }
+            scheduleCleanup(module, realPkg, fromPkg, task, "c1", FIRST_CHECK_MS)
+            scheduleCleanup(module, realPkg, fromPkg, task, "c2", SECOND_CHECK_MS)
+        }
+
         // 三档校正：
         // - now：排到主线程队列尾部，这一轮启动流程收尾后立刻做，避免任务先在错误位置显示；
         // - t1/t2：兜底，覆盖「启动瞬间任务还不是 freeform、稍后才切成小窗」的情况
@@ -117,6 +151,98 @@ object FreeformNormalizer {
         schedule(module, task, "now", 0L)
         schedule(module, task, "t1", FIRST_CHECK_MS)
         schedule(module, task, "t2", SECOND_CHECK_MS)
+    }
+
+    /**
+     * 清掉同包其它 freeform 任务，避免小窗叠窗（QQ 音乐连点叠多个）。
+     *
+     * freeform 下系统不自动合并旧窗（全屏下才会 replacingTask），每次带 launchBounds
+     * 的启动都新建 task，旧的还浮着。这里在新 task 建好、确认也是小窗后，把同包旧的
+     * freeform task 逐个 removeTask(taskId) —— 走 ActivityTaskManagerService 内部接口，
+     * 就在 system_server 进程里调用，不需要 root，也不走 su。
+     *
+     * 只在「本次启动不是包内自己发起」时做（launchedFromPackage != pkg），避免 QQ 音乐
+     * 自己开的二级任务被当成叠窗清掉；并且只清 taskId 比自己小的（历史上更早的窗），
+     * 否则会把本次点击里 App 自己新起的 task 一起删掉 → 白屏/启动画面一闪就没。
+     */
+    private fun cleanupStacked(
+        module: XposedModule,
+        pkg: String,
+        from: String?,
+        task: Any,
+        stage: String,
+    ) {
+        if (from == pkg) return
+        val mode = invoke(task, "getWindowingMode") as? Int
+        if (mode != WINDOWING_MODE_FREEFORM) return
+        val myId = invoke(task, "getTaskId") as? Int ?: return
+        val atm = instanceField(task, "mAtmService") ?: return
+        val rwc = instanceField(atm, "mRootWindowContainer") ?: return
+        val lock = instanceField(atm, "mGlobalLock") ?: return
+        val victims = ArrayList<Int>()
+        var ownSeen = false
+        synchronized(lock) {
+            runCatching {
+                val consumer = java.util.function.Consumer<Any> { t ->
+                    runCatching {
+                        val id = invoke(t, "getTaskId") as? Int
+                        if (id == myId) ownSeen = true
+                        val m = invoke(t, "getWindowingMode") as? Int
+                        val r = instanceField(t, "realActivity") as? android.content.ComponentName
+                        // 只清「比自己更早」的 task：taskId 由系统单调递增分配，
+                        // 本次点击里 App 自己新起的 task（QQ 音乐 5388、网盘 5396）
+                        // id 必然 > mine，删了就白屏/闪退画面（2026-12-22 19:26 实测）。
+                        if (id != null && id < myId && m == WINDOWING_MODE_FREEFORM &&
+                            r?.packageName == pkg
+                        ) {
+                            victims.add(id)
+                        }
+                    }
+                }
+                // forAllTasks 有 Consumer / Predicate 两个单参重载，必须按参数类型挑
+                var cls: Class<*>? = rwc.javaClass
+                var fm: java.lang.reflect.Method? = null
+                while (cls != null && cls != Any::class.java && fm == null) {
+                    fm = cls.declaredMethods.firstOrNull {
+                        it.name == "forAllTasks" && it.parameterCount == 1 &&
+                            it.parameterTypes[0].name == "java.util.function.Consumer"
+                    }
+                    cls = cls.superclass
+                }
+                fm?.isAccessible = true
+                fm?.invoke(rwc, consumer)
+            }.onFailure { trace(module, "cleanup scan failed ${it.javaClass.simpleName}") }
+            // 自己这个 task 都不在了（窗口已关）就别再删别人的
+            if (!ownSeen) {
+                module.log(Log.INFO, TAG, "cleanup skip($stage) own task gone pkg=$pkg mine=$myId")
+                return@synchronized
+            }
+            module.log(
+                Log.INFO, TAG,
+                "cleanup check($stage) pkg=$pkg mine=$myId from=$from victims=${victims.size}",
+            )
+            for (id in victims) {
+                val ok = runCatching { invoke(atm, "removeTask", id) }.getOrNull()
+                module.log(Log.INFO, TAG, "cleanup stacked($stage) pkg=$pkg mine=$myId victim=$id ok=$ok")
+            }
+        }
+    }
+
+    /** 排一次延时补扫（旧窗在启动瞬间可能是「全屏过渡态」，一次扫不到）。 */
+    private fun scheduleCleanup(
+        module: XposedModule,
+        pkg: String,
+        from: String?,
+        task: Any,
+        stage: String,
+        delayMs: Long,
+    ) {
+        runCatching {
+            handler.postDelayed({
+                runCatching { cleanupStacked(module, pkg, from, task, stage) }
+                    .onFailure { trace(module, "cleanup $stage threw ${it.javaClass.simpleName}") }
+            }, delayMs)
+        }.onFailure { trace(module, "scheduleCleanup $stage failed ${it.javaClass.simpleName}") }
     }
 
     /** 实际执行 resize；调用方不必持锁，这里自己拿。 */
