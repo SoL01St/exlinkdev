@@ -27,18 +27,17 @@ import io.github.sol01st.nobrowser.core.SmallWindow
  *    `ActivityOptions.setLaunchTaskId(旧 taskId)`，让这次 intent 落进旧 task 而不是新建。
  *    （之前那套「新建后 removeTask 旧窗」已删除：删旧窗会把新窗的装饰/层一起带坏。）
  *
- * 2. **几何看护：把系统避让改掉的 bounds 拉回 SmallWindow 那套系统几何。**
- *    实测：app 侧 options 给的 Rect(18,142)-(1174,1992)，但系统在启动参数阶段又做了一次
- *    「避让已有小窗」，新 task 出生时 bounds 变成 Rect(252,274)-(1408,2124)（视觉偏中）。
- *    之前靠 `record.getTask()` 事后校正，但美团等启动里 getTask() 恒为 null（重试 160ms
- *    也不行）→ 「有时居中有时左上」。现在换成不依赖 getTask 的看护：启动时把目标矩形记进
- *    pending，`Task.setBounds` 的 after 里看到同包 freeform task 被摆成别的矩形就立刻
- *    resize 回目标矩形（4 秒窗口内有效，一次性）。
+ * 2. **出生几何：在 TaskLaunchParamsModifier.onCalculate 的 after 里写 out 参数 LaunchParams。**
+ *    实测：app 侧 options 给的 Rect(18,142)-(1174,1992)，系统在参数计算阶段会跑一次
+ *    「避让已有小窗」（getAvoidFreeformBounds）把它 offset 成 Rect(252,274) 甚至左右漂移；
+ *    之前用 record.getTask() 校正（美团恒 null）或 Task.setBounds 看护（和系统互相拉扯）都
+ *    不理想。onCalculate 是启动参数流水线最后一步，这里写 mBounds / mWindowingMode /
+ *    mBoundsSet，之后没人再 offset —— memoryFreeform BirthHook 同款，真机已验证生效。
  *
  * 安全约束：
  * - 全流程 runCatching，任何异常只记日志，绝不向 system_server 抛；
  * - 只处理带 EXTRA_FREEFORM 且 launchWindowingMode==5 的请求；
- * - resize 在 Task.mAtmService.mGlobalLock 内（调用方已持锁），与系统内部同一把锁。
+ * - onCalculate 里只改 out 参数的字段（调用方已持 WM 全局锁）。
  */
 object FreeformNormalizer {
 
@@ -47,14 +46,8 @@ object FreeformNormalizer {
     /** WindowConfiguration.WINDOWING_MODE_FREEFORM */
     private const val WINDOWING_MODE_FREEFORM = 5
 
-    /** Task.RESIZE_MODE_USER：模拟用户手动调整，触发正常 relayout。 */
-    private const val RESIZE_MODE_USER = 0x20
-
-    /** 启动后多久内仍把「系统摆到别处的 bounds」纠回目标矩形。 */
+    /** 一次小窗启动从 executeRequest 到 onCalculate 的最长认领窗口。 */
     private const val GUARD_MS = 4000L
-
-    /** 四个边都小于这个像素差就认为位置已经对了。 */
-    private const val TOLERANCE_PX = 12
 
     @Volatile private var installed = false
 
@@ -72,9 +65,9 @@ object FreeformNormalizer {
             .onFailure {
                 module.log(Log.WARN, TAG, "executeRequest hook failed ${it.javaClass.simpleName} ${it.message}")
             }
-        runCatching { hookTaskSetBounds(module, loader) }
+        runCatching { hookTaskLaunchParams(module, loader) }
             .onFailure {
-                module.log(Log.WARN, TAG, "Task.setBounds hook failed ${it.javaClass.simpleName} ${it.message}")
+                module.log(Log.WARN, TAG, "onCalculate hook failed ${it.javaClass.simpleName} ${it.message}")
             }
         installed = true
     }
@@ -109,7 +102,11 @@ object FreeformNormalizer {
         // 只认领小窗 kind 的启动（别人全屏启动即使带上同名 extra 也不碰）。
         val safe = instanceField(request, "activityOptions")
         val opts = safe?.let { invoke(it, "getOriginalOptions") as? ActivityOptions }
-        if (opts == null) return trace(module, "adopt skip: no options pkg=$pkg")
+        if (opts == null) {
+            val caller = instanceField(request, "callingPackage") as? String
+            val flags = instanceField(request, "callingUid") as? Int
+            return trace(module, "adopt skip: no options pkg=$pkg caller=$caller uid=$flags")
+        }
         val mode = invoke(opts, "getLaunchWindowingMode") as? Int
         if (mode != WINDOWING_MODE_FREEFORM) return trace(module, "adopt skip: mode=$mode pkg=$pkg")
 
@@ -172,60 +169,82 @@ object FreeformNormalizer {
         return best
     }
 
-    // ---------------------------------------------------------------- 挂点 2：几何看护
+    // ---------------------------------------------------------------- 挂点 2：出生几何（onCalculate）
 
-    private fun hookTaskSetBounds(module: XposedModule, loader: ClassLoader) {
-        val cls = loader.loadClass("com.android.server.wm.Task")
+    /**
+     * 照 memoryFreeform 的 BirthHook：在启动参数计算的最后一步（TaskLaunchParamsModifier.onCalculate）
+     * 改写 out 参数 LaunchParams 的 mBounds / mWindowingMode / mBoundsSet。
+     *
+     * 为什么不在 app 侧 options 里给 bounds 就完事：实测系统在参数计算阶段还会跑一次
+     * 「避让已有小窗」（getAvoidFreeformBounds），把 Rect(18,142-1174,1992) 改成
+     * Rect(252,274-1408,2124)，且已有小窗在哪个方位就往哪边 offset → 用户看到「左中右都有」。
+     * onCalculate 是启动参数流水线的最后一步，这里写进去的 bounds 就是最终落地值，
+     * 之后不再有人 offset；也顺带不再需要 Task.setBounds 事后看护（它和系统互相拉扯）。
+     */
+    private fun hookTaskLaunchParams(module: XposedModule, loader: ClassLoader) {
+        val cls = loader.loadClass("com.android.server.wm.TaskLaunchParamsModifier")
         val method = cls.declaredMethods.firstOrNull {
-            it.name == "setBounds" && it.parameterCount == 1 && it.parameterTypes[0] == Rect::class.java
-        } ?: return module.log(Log.WARN, TAG, "Task.setBounds(Rect) not found")
+            it.name == "onCalculate" && it.parameterCount >= 8
+        } ?: return module.log(Log.WARN, TAG, "TaskLaunchParamsModifier.onCalculate not found")
         method.isAccessible = true
         module.hook(method).intercept(object : XposedInterface.Hooker {
             override fun intercept(chain: XposedInterface.Chain): Any? {
                 val result = chain.proceed()
-                runCatching { onTaskSetBounds(module, chain.thisObject) }
-                    .onFailure { trace(module, "setBounds hook threw ${it.javaClass.simpleName}") }
+                runCatching { onTaskLaunchParams(module, chain.args.toTypedArray()) }
+                    .onFailure { trace(module, "onCalculate hook threw ${it.javaClass.simpleName} ${it.message}") }
                 return result
             }
         })
-        module.log(Log.INFO, TAG, "installed: Task.setBounds hooked")
+        module.log(Log.INFO, TAG, "installed: TaskLaunchParamsModifier.onCalculate hooked params=${method.parameterCount}")
     }
 
-    private fun onTaskSetBounds(module: XposedModule, task: Any?) {
-        if (task == null || pending.isEmpty()) return
-        val pkg = (instanceField(task, "realActivity") as? ComponentName)?.packageName ?: return
+    private fun onTaskLaunchParams(module: XposedModule, args: Array<Any?>) {
+        if (pending.isEmpty()) return
+        // 最后一个 LaunchParams 参数是 out（结果）；memoryFreeform 同款取法。
+        val out = args.lastOrNull { it != null && it.javaClass.name.endsWith("LaunchParams") } ?: return
+        val pkg = pkgOfArgs(args) ?: return
         val guard = pending[pkg] ?: return
-        val now = SystemClock.uptimeMillis()
-        if (now > guard.until) {
+        if (SystemClock.uptimeMillis() > guard.until) {
             pending.remove(pkg)
             return
         }
-        val mode = invoke(task, "getWindowingMode") as? Int ?: return
-        if (mode != WINDOWING_MODE_FREEFORM) return
-        val cur = invoke(task, "getBounds") as? Rect ?: return
-        if (closeEnough(cur, guard.rect)) {
-            pending.remove(pkg)
-            return
-        }
-        val before = Rect(cur)
-        val target = Rect(guard.rect)
-        // 先摘掉，避免下面这次 resize 再进 hook 递归。
+        val bounds = instanceField(out, "mBounds") as? Rect ?: return
+        val before = Rect(bounds)
+        bounds.set(guard.rect)
+        setIntField(out, "mWindowingMode", WINDOWING_MODE_FREEFORM)
+        setBooleanField(out, "mBoundsSet", true)
         pending.remove(pkg)
-        val ok = invoke(task, "resize", target, RESIZE_MODE_USER, true) as? Boolean
-        val after = (invoke(task, "getBounds") as? Rect)?.let { Rect(it) }
-        module.log(
-            Log.INFO, TAG,
-            "guard setBounds pkg=$pkg before=$before target=$target after=$after ok=$ok",
-        )
+        module.log(Log.INFO, TAG, "birth params pkg=$pkg before=$before target=${guard.rect}")
+    }
+
+    /** 从 onCalculate 的参数里取包名：Task / ActivityRecord / Intent 哪个有取哪个。 */
+    private fun pkgOfArgs(args: Array<Any?>): String? {
+        for (a in args) {
+            val n = a?.javaClass?.name ?: continue
+            if (n == "com.android.server.wm.Task" || n.endsWith("ActivityRecord")) {
+                (instanceField(a, "realActivity") as? ComponentName)?.packageName
+                    ?.takeIf { it.isNotBlank() }?.let { return it }
+                (instanceField(a, "packageName") as? String)
+                    ?.takeIf { it.isNotBlank() }?.let { return it }
+                (instanceField(a, "mActivityComponent") as? ComponentName)?.packageName
+                    ?.takeIf { it.isNotBlank() }?.let { return it }
+                (instanceField(a, "intent") as? Intent)?.let { i ->
+                    (i.component?.packageName ?: i.`package`)
+                        ?.takeIf { it.isNotBlank() }?.let { return it }
+                }
+            }
+        }
+        for (a in args) {
+            if (a != null && a.javaClass.name == "android.content.Intent") {
+                val i = a as Intent
+                (i.component?.packageName ?: i.`package`)
+                    ?.takeIf { it.isNotBlank() }?.let { return it }
+            }
+        }
+        return null
     }
 
     // ---------------------------------------------------------------- 反射小工具
-
-    private fun closeEnough(a: Rect, b: Rect): Boolean =
-        kotlin.math.abs(a.left - b.left) <= TOLERANCE_PX &&
-            kotlin.math.abs(a.top - b.top) <= TOLERANCE_PX &&
-            kotlin.math.abs(a.right - b.right) <= TOLERANCE_PX &&
-            kotlin.math.abs(a.bottom - b.bottom) <= TOLERANCE_PX
 
     private fun instanceField(target: Any, name: String): Any? = runCatching {
         var cls: Class<*>? = target.javaClass
@@ -239,6 +258,34 @@ object FreeformNormalizer {
         }
         null
     }.getOrNull()
+
+    private fun setIntField(target: Any, name: String, value: Int): Boolean = runCatching {
+        var cls: Class<*>? = target.javaClass
+        while (cls != null) {
+            val f = cls.declaredFields.firstOrNull { it.name == name }
+            if (f != null) {
+                f.isAccessible = true
+                f.setInt(target, value)
+                return@runCatching true
+            }
+            cls = cls.superclass
+        }
+        false
+    }.getOrDefault(false)
+
+    private fun setBooleanField(target: Any, name: String, value: Boolean): Boolean = runCatching {
+        var cls: Class<*>? = target.javaClass
+        while (cls != null) {
+            val f = cls.declaredFields.firstOrNull { it.name == name }
+            if (f != null) {
+                f.isAccessible = true
+                f.setBoolean(target, value)
+                return@runCatching true
+            }
+            cls = cls.superclass
+        }
+        false
+    }.getOrDefault(false)
 
     /**
      * 反射调用。必须用 declaredMethods 逐级向上找：ActivityRecord.getTask() 和
