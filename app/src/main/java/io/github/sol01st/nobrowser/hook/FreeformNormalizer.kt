@@ -273,20 +273,28 @@ object FreeformNormalizer {
         val height = if (needSwap) bw else bh
         if (needSwap) trace(module, "$stage swapped ${bw}x$bh -> ${width}x$height rot=$rotation")
 
-        // 横屏（显示区宽 > 高）跳过校正，交给系统默认几何。
+        // 校正目标：和 app 侧 SmallWindow 的启动 options 同源 —— 让系统自己算
+        // （MiuiMultiWindowUtils.getCustomFreeformRect）。两处若各算各的，启动时系统
+        // 摆好的几何会被这里的 resize 又掰回手算值（横屏就是 2510x852 的扁条）。
         //
-        // 实测（2026-12-22）系统横屏给出的是 Rect(1084,223)-(1427,1075) = 1156x1734，
-        // 视觉 644x966，微信、京东、小黑盒、美团在这个几何下都正常。
-        // 而我们自己按比例算只能得到 1156x852（视觉 809x596 偏窄）或更小，
-        // 用户反馈「在中间这么一点」。系统默认值更合适，别动它。
+        // 系统几何拿不到时退回手算 SmallWindow.rectFor；横屏下拿不到就保持现状
+        // （实测 2026-12-22 系统横屏给的是 Rect(1084,223)-(1427,1075) = 1156x1734，
+        // 微信、京东、小黑盒、美团都正常，别拿手算的扁条去 resize）。
         //
         // 竖屏仍要校正：系统对「未手动调过小窗」的应用会给 564x1156 这种窄条，
         // App 会拿到 sw188dp 而整页重排放大，那是这个类存在的原始理由。
-        if (width > height) return
-        val target = SmallWindow.rectFor(width, height)
-            ?: return trace(module, "$stage no target ${width}x${height}")
-
         val atm = instanceField(task, "mAtmService") ?: return trace(module, "$stage no mAtmService")
+        val pkg = (instanceField(task, "realActivity") as? android.content.ComponentName)?.packageName
+        val sysCtx = instanceField(atm, "mContext") as? android.content.Context
+        val sysTarget = if (pkg != null && sysCtx != null) {
+            runCatching { SmallWindow.systemRect(sysCtx, pkg) }.getOrNull()
+        } else null
+        val target = sysTarget ?: run {
+            if (width > height) return
+            SmallWindow.rectFor(width, height)
+        } ?: return trace(module, "$stage no target ${width}x$height")
+        val geomSrc = if (sysTarget != null) "sys" else "manual"
+
         val lock = instanceField(atm, "mGlobalLock") ?: return trace(module, "$stage no lock")
 
         synchronized(lock) {
@@ -304,7 +312,7 @@ object FreeformNormalizer {
             // （最小/最大尺寸、边距）clamp 过，这才是「底部显示不全」的真正来源。
             val after = (invoke(task, "getBounds") as? Rect)?.let { Rect(it) }
             if (ok == true) corrected[task] = true
-            log(module, task, before, target, after, ok, stage, rotation, "${bw}x${bh}")
+            log(module, task, before, target, after, ok, "$stage/$geomSrc", rotation, "${bw}x${bh}")
         }
     }
 

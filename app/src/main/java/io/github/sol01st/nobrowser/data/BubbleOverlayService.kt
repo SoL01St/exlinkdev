@@ -968,8 +968,10 @@ class BubbleOverlayService : Service() {
             }
         }
         val store = RuleStore(this)
-        // 小窗几何（设置页「使用小窗打开」关掉时为 null）：目标应用、跳板、浏览器兜底共用一份
-        val small = SmallWindow.bundle(this, store.loadSmallWindowMode().forCopy)
+        // 小窗几何（设置页「使用小窗打开」关掉时为 null）：目标应用、跳板、浏览器兜底共用一份。
+        // 包名给系统算几何（MiuiMultiWindowUtils 按目标 App 定方向/尺寸/缩放）；没规则时取浏览器。
+        val smallPkg = rule?.target ?: runCatching { resolveBrowserPkg(openUrl) }.getOrNull()
+        val small = SmallWindow.bundle(this, store.loadSmallWindowMode().forCopy, smallPkg)
         val actionName = rule?.action ?: "browser"
         // 每个出口都留一条直达记录，日志页的「复制」那一栏才有内容
         fun record(result: String, via: String? = null, targetPkg: String? = rule?.target) {
