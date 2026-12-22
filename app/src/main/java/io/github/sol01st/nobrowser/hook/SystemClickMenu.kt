@@ -36,6 +36,19 @@ internal object SystemClickMenu {
     @Volatile private var token: String? = null
     @Volatile private var currentUrl: String? = null
 
+    /**
+     * 短链展开还在路上。
+     *
+     * 系统侧菜单点「规则目标」时 HookEngine 先置 pendingRuleClick、菜单随即 dismiss；
+     * 以前 onDismiss 立刻把透明的 ClickMenuActivity finish 掉，等 0.5~1 秒展开回来再
+     * startActivity 时进程已经没有可见窗口，系统直接
+     * `Abort background activity starts from <uid>`（logcat result code=102 START_ABORTED），
+     * startActivity 又不抛异常，表现就是「第一次点没反应、再点一次才跳」。
+     * 所以展开期间 dismiss 先记下来，等展开完成、补执行发出之后才 finish。
+     */
+    @Volatile private var expandInFlight = false
+    private var finishDeferred = false
+
     private fun log(msg: String) {
         HookLog.write("sys-click $msg")
     }
@@ -50,6 +63,9 @@ internal object SystemClickMenu {
     fun show(activity: Activity, newToken: String, url: String, callerPkg: String) {
         token = newToken
         currentUrl = url
+        // 新菜单开始：上一轮可能残留的 defer 状态清掉
+        expandInFlight = false
+        finishDeferred = false
         // 上次菜单点过「其他浏览器」的痕迹会跨菜单残留：清掉，否则点「复制」时透明宿主被
         // 误判成还在等选择器，会多留 3 秒挡住触摸
         HookEngine.clearSelfPickerRequested()
@@ -146,7 +162,7 @@ internal object SystemClickMenu {
             if (app.askEachTime && hit.extract.isNotBlank()) {
                 val initialUrl = UrlUtil.expandDispatch(openUrl, hit).ifBlank { openUrl }
                 val refresh = showMenu(activity, callerPkg, initialUrl, openUrl, hit)
-                expandInBackground(activity, openUrl, hit) { rule, resolved, expanded ->
+                expandInBackground(activity, openUrl, hit, refresh) { rule, resolved, expanded ->
                     if (refresh != null) {
                         refresh(rule, resolved)
                     } else {
@@ -259,6 +275,12 @@ internal object SystemClickMenu {
      */
     private fun finishAfterMenu(activity: Activity) {
         if (activity.isFinishing || activity.isDestroyed) return
+        if (expandInFlight) {
+            // 展开回来之后还要靠 activity 还活着的身份去 startActivity（否则被 BAL 拦）
+            finishDeferred = true
+            log("menu dismissed, expand in flight -> defer finish")
+            return
+        }
         if (!HookEngine.selfPickerRequestedRecently()) {
             log("finish after menu (no picker)")
             runCatching { activity.finish() }
@@ -281,8 +303,21 @@ internal object SystemClickMenu {
         activity: Activity,
         openUrl: String,
         hit: DispatchRule,
+        /**
+         * 菜单已经弹出来时传 showMenu 返回的刷新句柄。
+         *
+         * 它的作用是让「宿主 Activity 已销毁」这种情况仍能补执行：用户点「规则目标」
+         * → 菜单 dismiss → onDismiss 里的 finishAfterMenu 立刻 finish 掉这个透明
+         * Activity；等网络展开完成（实测晚 583ms）时 activity.isFinishing 已为 true。
+         * 早先这里直接 return，refreshCapsule 永远收不到通知，用户看到的就是
+         * 「第一次点没反应、再点一次才跳」（第二次命中 302-cache、同步跳转）。
+         * 有句柄说明菜单确实弹过、refreshCapsule 能用 applicationContext 补跳，
+         * 所以这条路径不受 Activity 存活影响。
+         */
+        refresh: ((DispatchRule?, String) -> Unit)? = null,
         onDone: (rule: DispatchRule, resolved: String, expanded: String) -> Unit,
     ) {
+        expandInFlight = true
         Thread {
             val expandedRaw = runCatching { UrlUtil.followRedirects(openUrl) }.getOrDefault(openUrl)
             val failed = expandedRaw == openUrl
@@ -302,8 +337,23 @@ internal object SystemClickMenu {
                 log("302 ${openUrl.take(80)} -> ${expandedRaw.take(80)} rule=${rule.name}")
             }
             main.post {
-                if (activity.isFinishing || activity.isDestroyed) return@post
-                onDone(rule, resolved, expanded)
+                try {
+                    if (activity.isFinishing || activity.isDestroyed) {
+                        // 宿主没了，但菜单弹过：让 refreshCapsule 用 app ctx 补执行
+                        if (refresh != null) onDone(rule, resolved, expanded)
+                        return@post
+                    }
+                    onDone(rule, resolved, expanded)
+                } finally {
+                    expandInFlight = false
+                    if (finishDeferred) {
+                        finishDeferred = false
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            log("deferred finish after expand")
+                            finishAfterMenu(activity)
+                        }
+                    }
+                }
             }
         }.start()
     }

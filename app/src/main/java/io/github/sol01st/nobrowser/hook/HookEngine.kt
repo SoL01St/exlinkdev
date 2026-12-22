@@ -1496,12 +1496,17 @@ internal object HookEngine {
 
     internal fun selfClickAllowFor(pkg: String, rule: DispatchRule): ClickAllowEntry? = clickAllowFor(pkg, rule)
 
-    internal fun selfOpenByRule(activity: Activity, url: String, browserUrl: String, rule: DispatchRule) {
-        openByRule(activity, url, browserUrl, rule)
+    /**
+     * 系统侧点击接管的出口。参数用 [Context] 而不是 Activity：短链后台展开完成时
+     * 透明宿主 ClickMenuActivity 往往已经被 finish（用户点了「规则目标」→ 菜单
+     * dismiss → finishAfterMenu），补执行只能靠 applicationContext。
+     */
+    internal fun selfOpenByRule(context: Context, url: String, browserUrl: String, rule: DispatchRule) {
+        openByRule(context, url, browserUrl, rule)
     }
 
-    internal fun selfOpenExternal(activity: Activity, browserUrl: String) {
-        openExternal(activity, browserUrl)
+    internal fun selfOpenExternal(context: Context, browserUrl: String) {
+        openExternal(context, browserUrl)
     }
 
     internal fun selfLog(msg: String) = i(msg)
@@ -3534,7 +3539,6 @@ internal object HookEngine {
                     val detached: Context = activity.applicationContext ?: activity
                     if (rule != null) openByRule(detached, newUrl, browserUrl, rule)
                     else openExternal(detached, browserUrl)
-                    i("pending rule click replayed (detached) rule=${rule?.name}")
                 }
                 runCatching {
                     val pkg = rule?.target?.takeIf { it.isNotBlank() }
