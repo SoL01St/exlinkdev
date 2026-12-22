@@ -22,8 +22,8 @@ class HookEntry : XposedModule() {
     /**
      * 系统框架作用域勾上时才会走到这里：
      * 1. hook 剪贴板写入，复制后立刻就能弹气泡，不依赖任何宿主应用，也不依赖系统的复制直达开关；
-     * 2. hook ActivityStarter，把落在 freeform 任务里的启动校正回统一的小窗几何
-     *    （launchBounds 管不住「复用已有任务」和「应用内部二次启动」两类情况）。
+     * 2. hook ActivityStarter.executeRequest + Task.setBounds：小窗启动时同包已有小窗就复用
+     *    （adopt，不新建），新建的把系统避让改掉的 bounds 看护回 SmallWindow 的系统几何。
      */
     override fun onSystemServerStarting(param: XposedModuleInterface.SystemServerStartingParam) {
         runCatching {

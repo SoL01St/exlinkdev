@@ -843,6 +843,14 @@ object RulesCodec {
 
 object Constants {
     const val EXTRA_GUARD = "nxb_self_forward"
+
+    /**
+     * 「这次启动是小窗打开」的标记：ExLink 在交给系统前把 intent 带上它。
+     * system_server 侧 FreeformNormalizer 靠它认领这次启动：同包已有小窗就复用
+     * （setLaunchTaskId，不再新建 → 治叠窗/拖动条无效），新建的则做 4 秒几何看护
+     * （系统避让把 bounds 摆到别处时拉回 SmallWindow 那套系统几何）。
+     */
+    const val EXTRA_FREEFORM = "exlink_freeform"
     const val KEY_EX_DAT = "ExDat"
     const val KEY_EX_AUTO = "ExAuto"
     const val PREFS_NAME = "nxb_config"

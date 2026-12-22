@@ -1063,6 +1063,8 @@ class BubbleOverlayService : Service() {
             }
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // 给 system_server 侧认领：同包已有小窗就复用（adopt），新建的做几何看护。
+        if (small != null) intent.putExtra(Constants.EXTRA_FREEFORM, true)
 
         // 不碰 root：悬浮窗权限本身就是后台启动的合法豁免项，system_server 侧还有放行 hook；
         // 而 am start 带不了小窗几何（launchBounds），小窗会退回系统默认的窄尺寸、内容被放大。
@@ -1169,6 +1171,7 @@ class BubbleOverlayService : Service() {
     private fun openBrowser(url: String, small: android.os.Bundle? = null) {
         val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (small != null) intent.putExtra(Constants.EXTRA_FREEFORM, true)
         // 小窗：root 的 am start 带不了 launchBounds，会退回系统默认的窄小窗（内容放大）；
         // 走 PendingIntent（气泡可见时放行）才能把几何一起带过去。
         if (small != null) {

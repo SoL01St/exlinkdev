@@ -1755,6 +1755,8 @@ internal object HookEngine {
             }
 
             val small = SmallWindow.bundle(context, smallWindowMode.forClick, pkg)
+            // 给 system_server 侧认领：同包已有小窗就复用（adopt），新建的做几何看护。
+            if (small != null) intent.putExtra(Constants.EXTRA_FREEFORM, true)
             i("dispatch action=${rule.action} pkg=$pkg url=$url small=${small != null}")
             // 先走 ATM 直调：QQ 把 Instrumentation 换成了自己的实现（execStartActivity 里做
             // 「即将离开QQ」确认），只有绕开它才不会弹框。
@@ -2043,6 +2045,7 @@ internal object HookEngine {
             // Application context 不够：QQ 换过 Instrumentation，execStartActivity 里还会弹
             // 「即将离开QQ 打开其他应用」的确认框。这里直接走 Binder 调 ActivityTaskManager。
             val small = SmallWindow.bundle(context, smallWindowMode.forClick, pkg)
+            if (small != null) view.putExtra(Constants.EXTRA_FREEFORM, true)
             if (!startExternalDirect(context, view, small)) {
                 val ctx: Context = context.applicationContext ?: context
                 if (small != null) ctx.startActivity(view, small) else ctx.startActivity(view)
