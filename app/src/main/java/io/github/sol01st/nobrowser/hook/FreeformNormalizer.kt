@@ -1,6 +1,5 @@
 package io.github.sol01st.nobrowser.hook
 
-import android.graphics.Point
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
@@ -61,9 +60,6 @@ object FreeformNormalizer {
     /** resize 日志节流：同一任务 2 秒内只打一次。 */
     private var lastLogAt = 0L
     private var lastLogTask = -1
-
-    /** getRealSize 不可用只提示一次，避免刷掉其它 trace。 */
-    @Volatile private var warnedRealSize = false
 
     /**
      * 已经校正过的 task（弱引用：task 销毁后自动清理，不怕 taskId 复用）。
@@ -129,37 +125,37 @@ object FreeformNormalizer {
         if (mode != WINDOWING_MODE_FREEFORM) return
 
         val dc = invoke(task, "getDisplayContent") ?: return trace(module, "$stage no display")
-        // 尺寸源必须和发起端 SmallWindow.rect() 一致：那边用 Display.getRealSize()，
-        // 不是 DisplayContent.getBounds()。HyperOS 上两者会差 1px（1200 vs 1201），
-        // 方向判断若与之打架，横屏跳过就会失效（#16 卷土重来）。
-        // 优先 DisplayContent.getDisplay() / mDisplay → getRealSize；拿不到才退回 getBounds。
-        val display = invoke(dc, "getDisplay") ?: instanceField(dc, "mDisplay")
-        val size = Point()
-        val realOk = display != null && runCatching {
-            @Suppress("UNCHECKED_CAST")
-            invoke(display, "getRealSize", size)
-            size.x > 0 && size.y > 0
-        }.getOrDefault(false)
-        val width: Int
-        val height: Int
-        if (realOk) {
-            width = size.x
-            height = size.y
-        } else {
-            val bounds = invoke(dc, "getBounds") as? Rect
-                ?: return trace(module, "$stage no size")
-            width = bounds.width()
-            height = bounds.height()
-            if (!warnedRealSize) {
-                warnedRealSize = true
-                trace(module, "$stage getRealSize unavailable, fallback getBounds ${width}x${height}")
-            }
-        }
-        // 横屏（显示区宽 > 高）跳过居中校正：SmallWindow 的几何是照竖屏定的——宽度取 1.05
-        // 倍屏宽、故意让右侧溢出以拿到更宽的 dp 布局。横屏套同一组比例会把 task 宽度撑到
-        // 远超显示区短边（2772×1280 的横屏算出 2910 宽），geomBufferSize 与 geomLayerBounds
-        // 宽度脱节，SurfaceFlinger 只能靠 letterbox 补偿，于是出现上下黑边 + 内容压扁（issue #16）。
-        // 横屏的 sw 本来就够宽，不需要溢出那 5%，退回系统默认几何即可（5.1.3 及以前的行为）。
+        // 尺寸源：DisplayContent.getBounds()。本机实测它**已经是旋转感知的**——
+        // 横屏返回 2510x1156、竖屏 1156x2510，宽高已按 rotation 交换好，直接可用。
+        //
+        // 曾经误判它不感知旋转，加了「rotation 90/270 就交换」的逻辑，结果把本来
+        // 正确的 2510x1156 又换成 1156x2510，反而算出竖屏几何 Rect(173,273)-(1329,2122)
+        // （1156x1849）塞进横屏 —— 宽只占 46%、字号异常放大、下半屏空白。
+        // 2026-12-22 13:46 日志铁证：rot=1 nat=2510x1156。
+        //
+        // 但也不能完全信任（有些 ROM 会给 natural size），所以只在「宽高方向与
+        // rotation 矛盾」时才交换。本机 rotated 与 bw>bh 一致，不会触发。
+        val bounds = invoke(dc, "getBounds") as? Rect
+            ?: return trace(module, "$stage no size")
+        val rotation = rotationOf(dc)
+        val bw = bounds.width()
+        val bh = bounds.height()
+        if (bw <= 0 || bh <= 0) return trace(module, "$stage bad size ${bw}x$bh")
+        val rotated = rotation == 1 || rotation == 3
+        val needSwap = rotated != (bw > bh)
+        val width = if (needSwap) bh else bw
+        val height = if (needSwap) bw else bh
+        if (needSwap) trace(module, "$stage swapped ${bw}x$bh -> ${width}x$height rot=$rotation")
+
+        // 横屏（显示区宽 > 高）跳过校正，交给系统默认几何。
+        //
+        // 实测（2026-12-22）系统横屏给出的是 Rect(1084,223)-(1427,1075) = 1156x1734，
+        // 视觉 644x966，微信、京东、小黑盒、美团在这个几何下都正常。
+        // 而我们自己按比例算只能得到 1156x852（视觉 809x596 偏窄）或更小，
+        // 用户反馈「在中间这么一点」。系统默认值更合适，别动它。
+        //
+        // 竖屏仍要校正：系统对「未手动调过小窗」的应用会给 564x1156 这种窄条，
+        // App 会拿到 sw188dp 而整页重排放大，那是这个类存在的原始理由。
         if (width > height) return
         val target = SmallWindow.rectFor(width, height)
             ?: return trace(module, "$stage no target ${width}x${height}")
@@ -182,7 +178,7 @@ object FreeformNormalizer {
             // （最小/最大尺寸、边距）clamp 过，这才是「底部显示不全」的真正来源。
             val after = (invoke(task, "getBounds") as? Rect)?.let { Rect(it) }
             if (ok == true) corrected[task] = true
-            log(module, task, before, target, after, ok, stage)
+            log(module, task, before, target, after, ok, stage, rotation, "${bw}x${bh}")
         }
     }
 
@@ -203,6 +199,25 @@ object FreeformNormalizer {
             kotlin.math.abs(a.right - b.right) <= TOLERANCE_PX &&
             kotlin.math.abs(a.bottom - b.bottom) <= TOLERANCE_PX
 
+    /**
+     * 读当前显示旋转（0/90/180/270 对应 0/1/2/3）。
+     *
+     * 优先 DisplayContent.getDisplayInfo().rotation（DisplayInfo.rotation 是 public 字段），
+     * 拿不到再退 DisplayRotation.mCurrentRotation。都失败按 0（竖屏）处理——
+     * 这台设备自然方向就是竖屏，猜错也只是保持现状，不会比现在更糟。
+     */
+    private fun rotationOf(dc: Any): Int {
+        runCatching {
+            val info = invoke(dc, "getDisplayInfo") ?: instanceField(dc, "mDisplayInfo")
+            (info?.let { instanceField(it, "rotation") } as? Int)?.let { return it }
+        }
+        runCatching {
+            val dr = invoke(dc, "getDisplayRotation")
+            (dr?.let { instanceField(it, "mCurrentRotation") } as? Int)?.let { return it }
+        }
+        return 0
+    }
+
     private fun log(
         module: XposedModule,
         task: Any,
@@ -211,6 +226,8 @@ object FreeformNormalizer {
         after: Rect?,
         ok: Boolean?,
         stage: String,
+        rotation: Int,
+        natural: String,
     ) {
         val taskId = (invoke(task, "getTaskId") as? Int) ?: -1
         val at = System.currentTimeMillis()
@@ -224,9 +241,11 @@ object FreeformNormalizer {
             val top = invoke(task, "getTopVisibleActivity")
             top?.let { invoke(it, "packageName") as? String }
         }
+        // rot/nat 一起打：这样「横屏却算出竖屏几何」能一眼看出来，不用再靠推断
         module.log(
             Log.INFO, TAG,
-            "$stage resize task=$taskId pkg=$name before=$before target=$target after=$after ok=$ok",
+            "$stage resize task=$taskId pkg=$name rot=$rotation nat=$natural " +
+                "before=$before target=$target after=$after ok=$ok",
         )
     }
 

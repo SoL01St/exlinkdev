@@ -1657,8 +1657,11 @@ internal object HookEngine {
             i("302 $openUrl -> $expanded rule=${rule.name} switched=${rule !== hit}")
             activity.runOnUiThread {
                 when {
-                    activity.isFinishing || activity.isDestroyed -> openExternalDetached(activity, expanded)
+                    // 宿主 Activity 已销毁时仍然优先走 refresh：补点「规则目标」靠的是
+                    // refreshCapsule 里的 detached 路径，它能开目标 App；而 openExternalDetached
+                    // 只会开浏览器，用户点了「规则目标」却看到浏览器，等于吞掉这次点击。
                     refresh != null -> refresh(rule, resolved)
+                    activity.isFinishing || activity.isDestroyed -> openExternalDetached(activity, expanded)
                     else -> onUnrefreshed(rule, resolved, expanded)
                 }
             }
@@ -1686,7 +1689,7 @@ internal object HookEngine {
      * 而不是点了没反应。
      */
     private fun openByRule(
-        activity: Activity,
+        context: Context,
         url: String,
         /** 原始网页地址：所有「退回浏览器」的兜底都用它，url 可能已经是浏览器打不开的 scheme。 */
         browserUrl: String,
@@ -1695,9 +1698,9 @@ internal object HookEngine {
         try {
         val pkg = rule.target
         runCatching {
-            if (pkg.isBlank() || !isPackageInstalled(activity, pkg)) {
+            if (pkg.isBlank() || !isPackageInstalled(context, pkg)) {
                 i("target missing: $pkg -> browser")
-                openExternal(activity, browserUrl)
+                openExternal(context, browserUrl)
                 return
             }
 
@@ -1722,8 +1725,8 @@ internal object HookEngine {
                 }
 
                 DispatchRule.OPEN_COPY -> {
-                    copyToClipboard(activity, url)
-                    activity.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+                    copyToClipboard(context, url)
+                    context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         putExtra(Constants.EXTRA_GUARD, true)
                     }
@@ -1742,39 +1745,42 @@ internal object HookEngine {
 
             if (intent == null) {
                 i("no launch intent for $pkg -> browser")
-                openExternal(activity, browserUrl)
+                openExternal(context, browserUrl)
                 return
             }
 
-            val small = SmallWindow.bundle(activity, smallWindowMode.forClick)
+            val small = SmallWindow.bundle(context, smallWindowMode.forClick)
             i("dispatch action=${rule.action} pkg=$pkg url=$url small=${small != null}")
             // 先走 ATM 直调：QQ 把 Instrumentation 换成了自己的实现（execStartActivity 里做
             // 「即将离开QQ」确认），只有绕开它才不会弹框。
-            var started = startExternalDirect(activity, intent, small)
+            var started = startExternalDirect(context, intent, small)
             if (!started && small != null) {
                 // ATM 不认时退回 Application context：小窗尺寸仍然对，但 QQ 会拦一道确认框
                 started = runCatching {
-                    activity.applicationContext.startActivity(intent, small)
+                    // 必须走 applicationContext：Activity.startActivity 仍会被 QQ 的
+                    // Instrumentation 拦出「即将离开 QQ」确认框，app ctx 才绕得开。
+                    val ctx: Context = context.applicationContext ?: context
+                    ctx.startActivity(intent, small)
                     true
                 }.onFailure { XLog.w("small window via app ctx failed", it) }.getOrDefault(false)
                 i("small window via app ctx: $started")
             }
             if (!started) {
                 // 直连失败时先走宿主自己的 startActivity（可能被 QQ 的确认框拦一下，但至少能起来）
-                started = runCatching { activity.startActivity(intent); true }.getOrDefault(false)
+                started = runCatching { context.startActivity(intent); true }.getOrDefault(false)
             }
             if (!started) {
                 i("dispatch blocked by host -> browser")
-                openExternal(activity, browserUrl)
+                openExternal(context, browserUrl)
             }
         }.onFailure {
             // ActivityNotFoundException / SecurityException 都走这里，退回浏览器保证有反应
             i("dispatch failed: ${it.javaClass.simpleName} -> browser")
-            runCatching { openExternal(activity, browserUrl) }
+            runCatching { openExternal(context, browserUrl) }
         }
         } finally {
             // 目标应用/浏览器已经起来，临时网页容器收掉（WebView 通道拦截时才有值）
-            closeContainer(activity)
+            if (context is Activity) closeContainer(context)
         }
     }
 
@@ -2016,7 +2022,12 @@ internal object HookEngine {
         return if (sb.isEmpty()) "-" else sb.toString()
     }
 
-    private fun openExternal(activity: Activity, url: String, pkg: String? = null) {
+    /**
+     * 用浏览器打开；[context] 可以是 Activity，也可以是已销毁 Activity 的
+     * applicationContext —— 短链后台展开完成时宿主 Activity 常常已经 finish，
+     * 补执行必须能在没有 Activity 的情况下工作（见 refreshCapsule 里的补执行分支）。
+     */
+    private fun openExternal(context: Context, url: String, pkg: String? = null) {
         runCatching {
             val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -2026,14 +2037,14 @@ internal object HookEngine {
             }
             // Application context 不够：QQ 换过 Instrumentation，execStartActivity 里还会弹
             // 「即将离开QQ 打开其他应用」的确认框。这里直接走 Binder 调 ActivityTaskManager。
-            val small = SmallWindow.bundle(activity, smallWindowMode.forClick)
-            if (!startExternalDirect(activity, view, small)) {
-                val ctx: Context = activity.applicationContext ?: activity
+            val small = SmallWindow.bundle(context, smallWindowMode.forClick)
+            if (!startExternalDirect(context, view, small)) {
+                val ctx: Context = context.applicationContext ?: context
                 if (small != null) ctx.startActivity(view, small) else ctx.startActivity(view)
             }
         }.onFailure { XLog.w("open external failed", it) }
         // 浏览器已经起来，宿主为这条链接临时开的空白网页容器可以收掉了
-        closeContainer(activity)
+        if (context is Activity) closeContainer(context)
     }
 
     /** 一条「可选浏览器」。[browser] = 声明了 CATEGORY_APP_BROWSER，排前面，不当普通链接处理。 */
@@ -2665,12 +2676,12 @@ internal object HookEngine {
      * 所以 Activity / Application context 的 startActivity 都会被它拦一道；只有绕过
      * 应用层的 Instrumentation、直接走系统服务才能不弹框。
      */
-    private fun startExternalDirect(activity: Activity, intent: Intent, options: Bundle? = null): Boolean {
+    private fun startExternalDirect(context: Context, intent: Intent, options: Bundle? = null): Boolean {
         if (android.os.Build.VERSION.SDK_INT < 29) return false
         // 跑在 ExLink 自己进程里（system-only 的透明菜单宿主）：普通 app 进程受 hidden API
         // 限制，ActivityTaskManager.getService 反射必抛 NoSuchMethodException，直连没有意义，
         // 还会每次在日志里留一条 [W]。直接交回调用方走普通 startActivity。
-        if (activity.packageName == Constants.SELF_PACKAGE) return false
+        if (context.packageName == Constants.SELF_PACKAGE) return false
         return runCatching {
             // 宿主进程里非 SDK 接口默认受 hidden API 限制，先尝试解除
             runCatching {
@@ -2695,7 +2706,7 @@ internal object HookEngine {
                     t.name == "android.app.IApplicationThread" -> appThread
                     t == Intent::class.java -> intent
                     t == String::class.java -> when (index) {
-                        callingPkgIdx -> activity.packageName
+                        callingPkgIdx -> context.packageName
                         // intent 后面紧邻的那个 String 是 resolvedType。
                         // ACTION_VIEW 有 data，留空也能解析；但 ACTION_SEND 只有 type、
                         // 没有 data，resolvedType 再留空系统就找不到目标，表现是「点了没反应」。
@@ -3513,8 +3524,17 @@ internal object HookEngine {
                 // 注意此时胶囊可能正在 fadeOut（点击时调用的），不影响 startActivity。
                 if (pendingRuleClick) {
                     pendingRuleClick = false
-                    if (rule != null) openByRule(activity, newUrl, browserUrl, rule)
-                    else openExternal(activity, browserUrl)
+                    // 补执行必须能在宿主 Activity 已销毁的情况下工作：用户点「规则目标」时
+                    // 胶囊会 dismiss，而 onDismiss 里 finishAfterMenu 立刻把透明的
+                    // ClickMenuActivity finish 掉；等网络展开完成（几百毫秒后）Activity
+                    // 早就没了，直接抛 ActivityNotFoundException 或（更糟）被系统静默丢弃，
+                    // 表现就是「第一次点没反应、再点一次才跳」。
+                    // 所以这里统一用 applicationContext：它不随 Activity 销毁，且
+                    // openByRule 内部已全部改成接受 Context + FLAG_ACTIVITY_NEW_TASK。
+                    val detached: Context = activity.applicationContext ?: activity
+                    if (rule != null) openByRule(detached, newUrl, browserUrl, rule)
+                    else openExternal(detached, browserUrl)
+                    i("pending rule click replayed (detached) rule=${rule?.name}")
                 }
                 runCatching {
                     val pkg = rule?.target?.takeIf { it.isNotBlank() }

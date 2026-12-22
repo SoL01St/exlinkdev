@@ -19,9 +19,11 @@ import io.github.sol01st.nobrowser.hook.XLog
  * - 系统自己给微信 / Via 的小窗就是 Rect(285,617)-(1441,2467)：宽 100%、高 73.7%，
  *   缩放 0.7 后视觉 809 × 1295 —— 和微信小窗截图按像素量出来的 809 × 1297 对得上。
  *
- * 现在在那组实测数据上再放大一档（宽 1.05、高 0.78，视觉 73.5% × 54.6%），
- * 用户嫌 73.7% 那版偏小。宽度允许大于 1.0 屏宽（右侧溢出），只是布局 dp 变宽；
- * 千万别降到 1.0 以下，那会让 App 拿到半屏的 sw、界面整页重排放大。
+ * 现在宽高都与系统默认小窗一致（宽 1.0 屏宽、高 0.737 屏高），横竖屏共用一组。
+ * 曾经放大到 1.05 / 0.78 想让视觉更大，但复用已有小窗时 resize 只改 task bounds、
+ * 显示层不重排，比系统默认多出的部分会被裁（issue #17：微信聊天框→相册右侧头像、
+ * 右下角按钮、底部输入栏显示不全）。别降到 1.0 以下，那会让 App 拿到半屏的 sw、
+ * 界面整页重排放大。
  */
 object SmallWindow {
 
@@ -32,33 +34,30 @@ object SmallWindow {
     private const val WINDOWING_MODE_FREEFORM = 5
 
     /**
-     * 尺寸比屏幕略大一点，视觉窗口从 70% 屏宽提到 73.5%：
-     * 视觉尺寸 = bounds × mFreeformScale(0.7)，所以想更大只能加 bounds。
+     * 宽高都取系统默认小窗几何（系统给微信/Via 的默认 bounds 是
+     * Rect(174,273)-(1330,2123)：宽 1156 = 整屏宽、高 1850 ≈ 0.737 屏高）。
      *
-     * 宽度允许 > 1.0 —— bounds 右侧溢出屏幕时 App 拿到的是更宽的 dp 布局
-     * （内容排得下更多，元素本身视觉大小不变），不会再出现「按半屏重排放大」；
-     * 那件事只发生在 bounds 宽 < 整屏宽的时候。别降到 1.0 以下。
+     * 曾用 1.05 / 0.78（视觉更大一档），但比系统默认多出来的部分在「复用已有小窗」时
+     * 会被裁：显示层已按旧 bounds 建好，resize 只改 task bounds、不重排显示层。
+     * 宽多 5% → 右侧内容被裁；高多 0.043 → 底栏被裁（issue #17）。
+     *
+     * 视觉尺寸 = bounds × mFreeformScale(0.7)，别降到 1.0 以下——那会让 App 拿到
+     * 半屏的 sw、界面整页重排放大。横竖屏共用同一组宽高比，只有垂直位置不同。
      */
-    private const val PORTRAIT_WIDTH = 1.05f
-    private const val PORTRAIT_HEIGHT = 0.78f
+    private const val WIDTH = 1.0f
+    private const val HEIGHT = 0.737f
 
     /**
-     * 水平居中。视觉位置 = bounds 左上角（不缩放），视觉宽 = 屏宽 × 0.7 × 宽比，
-     * 所以居中的 left = 屏宽 × (1 - 0.7 × [PORTRAIT_WIDTH]) / 2。
+     * 水平位置。视觉位置 = bounds 左上角（不缩放），视觉宽 = 屏宽 × 0.7 × 宽比，
+     * 所以居中的 left = 屏宽 × (1 - 0.7 × [WIDTH]) / 2；宽比 1.0 时为 15%。
      */
-    private const val PORTRAIT_X = 0.1325f
+    private const val X = 0.15f
 
-    /** 靠上：视觉顶 ≈ 11% 屏高，状态栏下方留一点余量。 */
-    private const val PORTRAIT_Y = 0.11f
+    /** 竖屏靠上：系统默认 top 273 / 屏高 2510 ≈ 0.109，状态栏下方留一点余量。 */
+    private const val PORTRAIT_Y = 0.109f
 
-    private const val LANDSCAPE_WIDTH = 1.05f
-    private const val LANDSCAPE_HEIGHT = 0.78f
-
-    /** 横屏同样水平居中：left = 屏宽 × (1 - 0.7 × 宽比) / 2 = 13.25%。 */
-    private const val LANDSCAPE_X = 0.1325f
-
-    /** 横屏高度本来就紧，垂直方向居中：top = 屏高 × (1 - 0.78 × 0.7) / 2 ≈ 0.227。 */
-    private const val LANDSCAPE_Y = 0.227f
+    /** 横屏对齐系统默认：系统横屏给的小窗 top = 95 / 屏高 1156 ≈ 0.082。 */
+    private const val LANDSCAPE_Y = 0.082f
 
     @Volatile
     private var bypassed = false
@@ -112,6 +111,19 @@ object SmallWindow {
         if (display != null) {
             @Suppress("DEPRECATION")
             display.getRealSize(size)
+            // getRealSize() 本机实测**已经带旋转**（横屏 2510x1156、竖屏 1156x2510），
+            // 直接可用。曾经加了「rotation 90/270 就交换」，反而把对的换错，
+            // 导致横屏小窗按竖屏几何打开（字巨大 + 下半屏空白）。
+            // 只在「宽高方向与 rotation 矛盾」时才交换，给不感知旋转的 ROM 兜底。
+            val rotated = display.rotation == android.view.Surface.ROTATION_90 ||
+                display.rotation == android.view.Surface.ROTATION_270
+            val needSwap = rotated != (size.x > size.y)
+            if (needSwap) {
+                val swap = size.x
+                size.x = size.y
+                size.y = swap
+            }
+            XLog.i("small window: rot=${display.rotation} real=${size.x}x${size.y} swapped=$needSwap")
         } else {
             size.x = context.resources.displayMetrics.widthPixels
             size.y = context.resources.displayMetrics.heightPixels
@@ -124,18 +136,16 @@ object SmallWindow {
      *
      * system_server 侧的 FreeformNormalizer 也调这个函数，保证「我们传给系统的 bounds」
      * 和「事后校正用的 bounds」永远是同一组数字，改比例不需要改两处。
+     *
+     * 宽高比横竖屏共用（都等于系统默认小窗），只有垂直位置不同：竖屏靠上、横屏也靠上。
      */
     fun rectFor(width: Int, height: Int): Rect? {
         if (width <= 0 || height <= 0) return null
-        val portrait = height >= width
-        val widthRatio = if (portrait) PORTRAIT_WIDTH else LANDSCAPE_WIDTH
-        val heightRatio = if (portrait) PORTRAIT_HEIGHT else LANDSCAPE_HEIGHT
-        val xRatio = if (portrait) PORTRAIT_X else LANDSCAPE_X
-        val yRatio = if (portrait) PORTRAIT_Y else LANDSCAPE_Y
-        val left = (width * xRatio).toInt()
+        val yRatio = if (height >= width) PORTRAIT_Y else LANDSCAPE_Y
+        val left = (width * X).toInt()
         val top = (height * yRatio).toInt()
-        val pw = (width * widthRatio).toInt().coerceAtLeast(100)
-        val ph = (height * heightRatio).toInt().coerceAtLeast(100)
+        val pw = (width * WIDTH).toInt().coerceAtLeast(100)
+        val ph = (height * HEIGHT).toInt().coerceAtLeast(100)
         return Rect(left, top, left + pw, top + ph)
     }
 }
