@@ -49,7 +49,8 @@
 ## 安装
 
 1. 从 [Releases](https://github.com/SoL01St/exlinkdev/releases) 下载 APK 安装
-2. 在 LSPosed 中启用本模块，勾选「系统框架」作用域，勾选后重启手机生效
+2. 在 LSPosed 中启用本模块，勾选「系统框架」（```system```)作用域，勾选后重启手机生效
+3. 小米超级岛通知需勾选「系统界面」（```com.android.systemui```）  
 
 ## 致谢
 
