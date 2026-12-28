@@ -84,8 +84,8 @@ fun GestureScreen(onBack: () -> Unit) {
         store.saveGestures(next)
         scope.launch {
             val json = store.exportJson(store.load())
-            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
-            if (!ok) HintState.show(Str.t("未下发：LSPosed 未连接，本机无 root"))
+            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(json) }
+            if (!ok) HintState.show(Str.t("未下发：LSPosed 未连接"))
         }
     }
 

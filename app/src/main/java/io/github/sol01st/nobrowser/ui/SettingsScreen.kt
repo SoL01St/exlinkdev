@@ -118,8 +118,8 @@ fun SettingsScreen(
         store.saveSmallWindowMode(mode)
         coroutineScope.launch {
             val json = store.exportJson(store.load())
-            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
-            if (!ok) HintState.show(Str.t("未下发：LSPosed 未连接，本机无 root"))
+            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(json) }
+            if (!ok) HintState.show(Str.t("未下发：LSPosed 未连接"))
         }
     }
 
@@ -179,7 +179,7 @@ fun SettingsScreen(
                             store.syncConfig()
                             coroutineScope.launch {
                                 val json = store.exportJson(store.load())
-                                withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
+                                withContext(Dispatchers.IO) { ScopeManager.publishConfig(json) }
                             }
                         },
                     )

@@ -115,7 +115,7 @@ object Str {
         put("诊断", "Diagnostics")
         put("运行日志", "Runtime log")
         put("规则自检 · 拦截 / 放行日志", "Rule self-check · intercept / allow log")
-        put("未下发：LSPosed 未连接，本机无 root", "Not pushed: LSPosed not connected, no root")
+        put("未下发：LSPosed 未连接", "Not pushed: LSPosed not connected")
 
         // ===== 小窗模式（SmallWindowMode.title） =====
         put("保持全屏", "Keep full screen")
@@ -179,10 +179,10 @@ object Str {
         put("模块未激活", "Module inactive")
         put("没连上 LSPosed 框架：请在 LSPosed 里启用本模块，然后重新打开本应用",
             "Not connected to LSPosed: enable this module in LSPosed, then reopen the app")
-        put("LSPosed 已启用本模块，作用域内应用重启后生效",
-            "Module enabled in LSPosed. Scoped apps take effect after restart")
-        put("框架已连接，但还没有目标进程注入：确认作用域已勾选并重启目标应用",
-            "Framework connected but no target process injected: check scope and restart the app")
+        put("系统框架已注入，点击接管与复制直达生效中",
+            "System framework injected. Tap interception and copy direct are active")
+        put("框架已连接，但系统框架尚未注入：请在 LSPosed 勾选「系统框架」后重启手机",
+            "Framework connected but system framework not injected: check System Framework in LSPosed and reboot")
         put("接管应用内点击", "Intercept in-app taps")
         put("规则总开关", "Enable rules")
         put("关闭后规则全部暂停", "Turn off to pause all rules")
@@ -490,7 +490,6 @@ object Str {
         put("点击与复制相互独立", "Taps and copies are independent")
         put("常见问题", "FAQ")
         put("点击无响应", "Tap does nothing")
-        put("确认应用已重启且勾选 LSPosed 作用域；扫码、分享页主动放行", "Restart the app and check its LSPosed scope. Scanning and sharing pages are intentionally allowed.")
         put("复制不弹气泡", "No copy bubble")
         put("检查「显示在其他应用上层」授权，或应用是否命中复制黑名单", "Check overlay permission or whether the app is on the copy blocklist")
         put("框架服务未连接", "Framework service disconnected")
@@ -573,13 +572,8 @@ object Str {
         put("气泡设置", "Bubble settings")
         put("复制气泡消失时间", "Bubble dismiss delay")
         put("%d 秒", "%d s")
-        put("需要移除焦点通知白名单", "Remove focus-notification allowlist")
-        put("系统只放行自家应用，需在 HyperCeiler 开启「移除焦点通知白名单」。", "The system allows only its own apps. Enable “Remove focus-notification allowlist” in HyperCeiler.")
-        put("已检测到 HyperCeiler", "HyperCeiler detected")
-        put("未检测到 HyperCeiler，需先安装", "HyperCeiler not detected; install it first")
         put("外发光效果", "Outer glow")
         put("岛边缘带一圈光晕", "Add a glow around the island edge")
-        put("默认不发光", "No glow by default")
         put("常驻通知", "Persistent notification")
         put("复制气泡依赖前台服务，系统要求保留一条通知。点此行可关闭，关闭后气泡照常工作", "Copy bubbles use a foreground service, which requires a notification. Disable it here; bubbles will keep working.")
         put("无法打开通知设置，请手动关闭", "Could not open notification settings; disable it manually")
@@ -660,7 +654,7 @@ object Str {
         put("目标应用", "Target app")
         put("粘贴一段文本，单条多条都行", "Paste one or more rules as text")
         put("规则名称", "Rule name")
-        put("规则未下发：LSPosed 未连接，本机无 root", "Rules not published: LSPosed disconnected and root unavailable")
+        put("规则未下发：LSPosed 未连接", "Rules not published: LSPosed not connected")
         put("规则管理", "Rule management")
         put("解析出的地址命中其他规则时，改用该规则", "Use another rule if the resolved URL matches it")
         put("解析后二次匹配", "Rematch after resolving")
@@ -950,12 +944,6 @@ put("外部目标 · 不核对", "External target · not checked")
         put("收起", "Collapse")
         put("展开", "Expand")
         // ===== 补充：作用域提示 / 恢复分组 / 规则页零散文案 =====
-        put("已加入作用域，重启应用后生效", "Added to scope; restart the app to apply")
-        put("读取作用域失败：LSPosed 未连接或未启用模块", "Could not read scope: LSPosed is not connected or the module is disabled")
-        put("已写入作用域", "Scope updated")
-        put("写入作用域失败", "Could not write scope")
-        put("已同步作用域：%d 个应用", "Scope synced: %d apps")
-        put("作用域同步失败：LSPosed 未启用模块", "Scope sync failed: the module is not enabled in LSPosed")
         put("内置应用不可删除，可关闭接管开关", "Built-in apps cannot be removed; turn off interception instead")
         put("当前选择", "Current selection")
         put("（未选目标应用）", "(No target app selected)")

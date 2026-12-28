@@ -86,7 +86,7 @@ fun AboutAppScreen(onBack: () -> Unit) {
                 GroupCard {
                     BasicComponent(
                         title = Str.t("点击无响应"),
-                        summary = Str.t("确认应用已重启且勾选 LSPosed 作用域；扫码、分享页主动放行"),
+                        summary = Str.t("确认 LSPosed 已勾选「系统框架」并重启手机；扫码、分享页主动放行"),
                     )
                     GroupDivider()
                     BasicComponent(

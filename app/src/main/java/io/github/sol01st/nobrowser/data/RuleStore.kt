@@ -340,7 +340,7 @@ class RuleStore(context: Context) {
         // 框架 service 还没连上，这时直接 publish 会静默回落成 root 文件通道
         // （远程配置里仍是旧的，注入侧读远程优先，等于没发）。所以连不上就等。
         if (ScopeManager.available()) {
-            runCatching { ScopeManager.publishConfig(app, exportJson(load())) }
+            runCatching { ScopeManager.publishConfig(exportJson(load())) }
         } else {
             publishWhenConnected()
         }
@@ -354,7 +354,7 @@ class RuleStore(context: Context) {
             try {
                 repeat(20) {
                     if (ScopeManager.available()) {
-                        runCatching { ScopeManager.publishConfig(app, exportJson(load())) }
+                        runCatching { ScopeManager.publishConfig(exportJson(load())) }
                         return@Thread
                     }
                     Thread.sleep(300)
@@ -488,7 +488,7 @@ class RuleStore(context: Context) {
         if (!changed) return false
         writeAutoDisabled(auto)
         saveDispatch(rules)
-        runCatching { ScopeManager.publishConfig(app, exportJson(load())) }
+        runCatching { ScopeManager.publishConfig(exportJson(load())) }
         return true
     }
 

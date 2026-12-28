@@ -15,7 +15,13 @@ class HookEntry : XposedModule() {
 
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
         runCatching {
-            HookEngine.onPackageLoaded(this, param.packageName, param.defaultClassLoader)
+            when (param.packageName) {
+                "com.android.systemui" ->
+                    FocusWhitelistHook.installSystemUi(this, param.defaultClassLoader)
+                "com.xiaomi.xmsf" ->
+                    FocusWhitelistHook.installXmsf(this, param.defaultClassLoader)
+                else -> HookEngine.onPackageLoaded(this, param.packageName, param.defaultClassLoader)
+            }
         }.onFailure { log(Log.WARN, TAG, "onPackageLoaded failed", it) }
     }
 

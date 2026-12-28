@@ -75,7 +75,6 @@ import io.github.libxposed.api.XposedModule
 internal object HookEngine {
 
     private const val TAG = "ExLinkNoBrowser"
-    private const val CONFIG_PATH = "/data/local/tmp/nxb_config.json"
     private val PROCEED = Any()
 
     /** 当前显示中的胶囊。客户端专用页探测命中后靠它把胶囊关掉再放行。 */
@@ -261,28 +260,19 @@ internal object HookEngine {
     }
 
     /**
-     * 配置源，按可靠性排序：
-     *  1. 框架远程配置 —— 模块 App 通过 XposedService 写入，宿主读的是同一份，零 root，改完即生效；
-     *  2. /data/local/tmp/nxb_config.json —— 老通道，只有 root 用户才写得进去，作为兼容保留；
-     *  3. 内置默认规则。
+     * 配置源：框架远程配置 —— 模块 App 通过 XposedService 写入，宿主读的是同一份，
+     * 零 root，改完即生效；读不到时退回内置默认规则。
      */
-    private fun readRawConfig(module: XposedModule): String? {
-        val remote = runCatching {
-            val prefs = remotePrefs ?: module.getRemotePreferences(Constants.PREFS_NAME)
-                .also { remotePrefs = it }
-            // 框架给的这份配置是「进程内的快照」：主进程写完，本进程不重新读文件就永远
-            // 看旧值（改完规则要 force-stop 宿主就是这么来的）。先尽量让底层重新读一次
-            // （LSPosed 的实现里是 reload()）；拿不到这个方法就维持原来「启动时读一次」
-            // 的行为，不会因此变差。
-            reloadPrefs(prefs)
-            prefs.getString(Constants.PREFS_KEY_RULES, null)
-        }.getOrNull()
-        if (!remote.isNullOrBlank()) return remote
-        return runCatching {
-            val file = java.io.File(CONFIG_PATH)
-            if (file.exists() && file.canRead()) file.readText() else null
-        }.getOrNull()?.takeIf { it.isNotBlank() }
-    }
+    private fun readRawConfig(module: XposedModule): String? = runCatching {
+        val prefs = remotePrefs ?: module.getRemotePreferences(Constants.PREFS_NAME)
+            .also { remotePrefs = it }
+        // 框架给的这份配置是「进程内的快照」：主进程写完，本进程不重新读文件就永远
+        // 看旧值（改完规则要 force-stop 宿主就是这么来的）。先尽量让底层重新读一次
+        // （LSPosed 的实现里是 reload()）；拿不到这个方法就维持原来「启动时读一次」
+        // 的行为，不会因此变差。
+        reloadPrefs(prefs)
+        prefs.getString(Constants.PREFS_KEY_RULES, null)
+    }.getOrNull()?.takeIf { it.isNotBlank() }
 
     /** 探到过一次 reload() 就缓存 Method，避免每次拦截都做反射查找。 */
     @Volatile private var reloadMethod: java.lang.reflect.Method? = null

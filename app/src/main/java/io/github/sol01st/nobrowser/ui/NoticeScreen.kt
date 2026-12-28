@@ -47,8 +47,6 @@ import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private const val HYPERCEILER_PKG = "com.sevtinge.hyperceiler"
-
 /**
  * 通知与气泡设置二级页：状态栏通知（样式 \/ 自动清除 \/ 超级岛白名单 \/ 外发光 \/ 常驻通知 \/ 发送测试）
  * 与气泡设置（复制气泡消失时间）。
@@ -84,14 +82,6 @@ fun NoticeScreen(onBack: () -> Unit) {
             if (LiveNotice.supported()) add(NoticeStyle.LIVE to Str.t("实时通知"))
             if (islandAvailable) add(NoticeStyle.MI_ISLAND to Str.t("小米超级岛"))
         }
-    }
-    // 大卡片能不能显示，取决于系统界面里的焦点通知白名单有没有被放开。
-    // 我们自己的 hook 走不通（类在 MIUSystemUIPlugin.apk 的独立 ClassLoader 里），
-    // 只能靠 HyperCeiler 这类工具。这里仅检测装没装——它的开关值在私有 prefs 里读不到。
-    val hyperCeilerInstalled = remember {
-        runCatching {
-            context.packageManager.getApplicationInfo(HYPERCEILER_PKG, 0)
-        }.isSuccess
     }
 
     fun hasNoticePermission(): Boolean = ContextCompat.checkSelfPermission(
@@ -197,20 +187,8 @@ fun NoticeScreen(onBack: () -> Unit) {
                     if (noticeStyle == NoticeStyle.MI_ISLAND) {
                         GroupDivider()
                         BasicComponent(
-                            title = Str.t("需要移除焦点通知白名单"),
-                            summary = Str.t("系统只放行自家应用，需在 HyperCeiler 开启「移除焦点通知白名单」。") +
-                                (
-                                    if (hyperCeilerInstalled) {
-                                        Str.t("已检测到 HyperCeiler")
-                                    } else {
-                                        Str.t("未检测到 HyperCeiler，需先安装")
-                                    }
-                                    ),
-                        )
-                        GroupDivider()
-                        BasicComponent(
                             title = Str.t("外发光效果"),
-                            summary = if (islandGlow) Str.t("岛边缘带一圈光晕") else Str.t("默认不发光"),
+                            summary = Str.t("岛边缘带一圈光晕"),
                             endActions = {
                                 Switch(
                                     checked = islandGlow,

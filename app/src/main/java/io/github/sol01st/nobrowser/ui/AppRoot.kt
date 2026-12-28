@@ -329,6 +329,11 @@ fun AppRoot() {
         moduleEnabled = if (!info.connected) null else info.runningTargets > 0
         frameworkLine = frameworkLineOf(info)
         installedLoaded = true
+        // 旧版本为了接管系统那颗气泡，会自动把「澎湃 AI 引擎」勾进作用域；
+        // 现在气泡完全独立，首次初始化时顺手把它摘掉（幂等，只改本模块的 scope）。
+        if (info.connected && Constants.COPY_DIRECT_HOST in info.scope) {
+            withContext(Dispatchers.IO) { ScopeManager.removeScope(Constants.COPY_DIRECT_HOST) }
+        }
         // 闹钟在重启后会丢，每次进应用补挂一次（周期与开关在 AutoBackup 里读）；
         // 顺手看看有没有「已经到点但没跑成」的那一轮，补做一次。
         withContext(Dispatchers.IO) {
@@ -338,7 +343,7 @@ fun AppRoot() {
         // 内置规则刚升级过：重发配置文件，注入侧（微信等）才会读到新的规则与白名单
         if (store.consumeMigration()) {
             val json = store.exportJson(store.load())
-            withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
+            withContext(Dispatchers.IO) { ScopeManager.publishConfig(json) }
         }
     }
 
@@ -350,8 +355,11 @@ fun AppRoot() {
                     val info = withContext(Dispatchers.IO) { ModuleState.query() }
                     moduleEnabled = if (!info.connected) null else info.runningTargets > 0
                     frameworkLine = frameworkLineOf(info)
+                    if (info.connected && Constants.COPY_DIRECT_HOST in info.scope) {
+                        withContext(Dispatchers.IO) { ScopeManager.removeScope(Constants.COPY_DIRECT_HOST) }
+                    }
                     val json = store.exportJson(apps)
-                    withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
+                    withContext(Dispatchers.IO) { ScopeManager.publishConfig(json) }
                 }
             } else {
                 moduleEnabled = null
@@ -370,126 +378,22 @@ fun AppRoot() {
         store.save(list)
         scope.launch {
             val json = store.exportJson(list)
-            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
+            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(json) }
             if (!ok) {
-                HintState.show(Str.t("规则未下发：LSPosed 未连接，本机无 root"))
+                HintState.show(Str.t("规则未下发：LSPosed 未连接"))
             }
         }
     }
 
-    /**
-     * 恢复配置之后统一收尾：写回状态、把作用域同步成新配置、通知 Xposed 侧。
-     *
-     * 作用域只同步「本模块管理的那批已安装应用」：syncAll 是「多退少补」，
-     * 直接把目标列表丢进去会把用户手动勾的系统框架 / 系统界面作用域删掉，
-     * 复制直达的 A 通道（system_server 侧）随之静默失效。
-     */
+    /** 恢复配置之后统一收尾：写回状态并下发配置（persist 里会通知 Xposed 侧）。 */
     fun applyRestored(restored: List<TargetApp>) {
         persist(restored)
-        scope.launch {
-            val installedPkgs = installed.map { it.pkg }.toHashSet()
-            withContext(Dispatchers.IO) {
-                val current = ScopeManager.readScope()
-                val wanted = restored
-                    .filter { it.enabled && it.packageName in installedPkgs }
-                    .map { it.packageName }
-                if (current == null) {
-                    ScopeManager.syncAll(wanted)
-                } else {
-                    val managed = current.filter { it in installedPkgs }.toSet()
-                    ScopeManager.syncAll((current - managed) + wanted)
-                }
-            }
-        }
     }
 
-    fun markFirstTime(pkg: String) {
-        val prefs = context.getSharedPreferences("nxb_notified", android.content.Context.MODE_PRIVATE)
-        val notified = prefs.getStringSet("pkg", emptySet())?.toMutableSet() ?: mutableSetOf()
-        if (pkg !in notified) {
-            notified.add(pkg)
-            prefs.edit().putStringSet("pkg", notified).apply()
-            HintState.show(Str.t("已加入作用域，重启应用后生效"))
-        }
-    }
-
-    // refreshing 只驱动应用页的下拉刷新动画；root 同步的状态单独用一个不驱动 UI 的标志，
-    // 这样未授权 root 时（su 会卡在授权上）也不会把界面顶在刷新态。
+    // refreshing 只驱动应用页的下拉刷新动画。
     var refreshing by remember { mutableStateOf(false) }
-    var syncingScope by remember { mutableStateOf(false) }
 
-    fun syncFromScope(silent: Boolean = false) {
-        if (syncingScope) return
-        scope.launch {
-            syncingScope = true
-            try {
-                val remote = withContext(Dispatchers.IO) { ScopeManager.readScope() }
-                val installedPkgs = installed.map { it.pkg }.toHashSet()
-                when {
-                    remote == null -> if (!silent) {
-                        HintState.show(Str.t("读取作用域失败：LSPosed 未连接或未启用模块"))
-                    }
-                    remote.isEmpty() -> {
-                        val pkgs = apps.filter { it.enabled && it.packageName in installedPkgs }
-                            .map { it.packageName }
-                        val ok = withContext(Dispatchers.IO) {
-                            ScopeManager.syncAll(pkgs) &&
-                                ScopeManager.publishConfig(context, store.exportJson(apps))
-                        }
-                        if (!silent) {
-                            HintState.show(
-                                if (ok) Str.t("已写入作用域") else Str.t("写入作用域失败"),
-                            )
-                        }
-                    }
-                    else -> {
-                        // 只勾了系统框架（system-only 实验）：scope 里没有任何本模块管理的应用，
-                        // 这时不能把各应用的 enabled 同步成 false——否则 system_server 侧读配置
-                        // 全是「未启用」，点击接管直接失效。保留 enabled 原样，由 system 侧 hook 兜底。
-                        val managedInScope = remote.filter { it in installedPkgs }
-                        if (managedInScope.isEmpty()) {
-                            if (!silent) HintState.show(Str.t("已同步作用域：%d 个应用", remote.size))
-                        } else {
-                            val updated = apps.map { app ->
-                                if (app.packageName in installedPkgs) {
-                                    app.copy(enabled = app.packageName in remote)
-                                } else {
-                                    app
-                                }
-                            }
-                            persist(updated)
-                            if (!silent) HintState.show(Str.t("已同步作用域：%d 个应用", remote.size))
-                        }
-                    }
-                }
-                val info = withContext(Dispatchers.IO) { ModuleState.query() }
-                moduleEnabled = if (!info.connected) null else info.runningTargets > 0
-                frameworkLine = frameworkLineOf(info)
-            } catch (e: Exception) {
-                android.util.Log.w("ExLinkNoBrowser", "syncFromScope failed", e)
-            } finally {
-                // 无论成功、失败还是异常都要复位，不然刷新功能会永久失效
-                syncingScope = false
-            }
-        }
-    }
-
-    LaunchedEffect(installed) {
-        if (installed.isEmpty()) return@LaunchedEffect
-        // 旧版本为了接管系统那颗气泡，会自动把「澎湃 AI 引擎」勾进作用域；
-        // 现在气泡完全独立，这里顺手把它摘掉（幂等，只改本模块的 scope）。
-        withContext(Dispatchers.IO) {
-            if (ScopeManager.readScope()?.contains(Constants.COPY_DIRECT_HOST) == true) {
-                ScopeManager.setScope(Constants.COPY_DIRECT_HOST, false)
-            }
-        }
-        syncFromScope(silent = true)
-    }
-
-    /**
-     * 重扫已安装应用。刚装/卸载过应用时用（应用页下拉、「添加应用」页）。
-     * root 同步单独在后台跑，可能很慢甚至卡在授权上，不参与 UI 状态。
-     */
+    /** 重扫已安装应用。刚装/卸载过应用时用（应用页下拉、「添加应用」页）。 */
     fun reloadApps() {
         scope.launch {
             refreshing = true
@@ -505,46 +409,19 @@ fun AppRoot() {
             } finally {
                 refreshing = false
             }
-            syncFromScope(silent = true)
         }
     }
 
-    fun syncScope(pkg: String, enabled: Boolean, silent: Boolean = false) {
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                // 只勾系统框架（system-only）模式：scope 里只有 system、没有任何本模块管理的应用，
-                // 这时不该再往 scope 里写 app——写进去会让 syncFromScope 把其它应用的 enabled
-                // 覆写成「是否在 scope 里」，system_server 侧读到全是未启用，点击接管直接失效。
-                val cur = ScopeManager.readScope()
-                val installedPkgs = installed.map { it.pkg }.toHashSet()
-                if (cur != null && Constants.SYSTEM_FRAMEWORK in cur && cur.none { it in installedPkgs }) {
-                    true
-                } else {
-                    ScopeManager.setScope(pkg, enabled)
-                }
-            }
-            // 成功不提示：开关与应用页行的状态本身就是反馈，只在下发失败时说话
-            if (silent || ok) return@launch
-            HintState.show(Str.t("作用域同步失败：LSPosed 未启用模块"))
-        }
-    }
-
+    /** 应用接管只看本地配置：5.1.4 起点击接管走 system_server，不需要把应用勾进作用域。 */
     fun toggle(pkg: String, enabled: Boolean) {
         persist(apps.map { if (it.packageName == pkg) it.copy(enabled = enabled) else it })
-        syncScope(pkg, enabled)
     }
 
     /** 从首页移除：保留规则到用户模板，取消接管，应用回到「添加应用」列表。 */
     fun removeApp(pkg: String) {
         val target = apps.firstOrNull { it.packageName == pkg } ?: return
-        val wasEnabled = target.enabled
         store.saveUserTemplate(target)                       // 规则保留
         persist(apps.filterNot { it.packageName == pkg })
-        if (wasEnabled) {
-            // 已接管：一并取消作用域，应用回到「添加应用」列表本身就是反馈，不再提示
-            syncScope(pkg, false, silent = true)
-        }
-        // 未接管：作用域在关闭开关时已清掉，这里不再同步、也不提示
     }
 
     fun addApp(pkg: String, label: String) {
@@ -560,7 +437,6 @@ fun AppRoot() {
                 addedByUser = true,
             ),
         )
-        syncScope(pkg, true)
     }
 
     // 底栏玻璃的采样源：录制**整页**（含每页自己的顶栏），底栏与它自己不在录制范围内，
@@ -729,11 +605,7 @@ fun AppRoot() {
                                 app = app,
                                 onBack = { route = Route.Root },
                                 onSave = { changed ->
-                                    val previous = apps.firstOrNull { it.packageName == changed.packageName }
                                     persist(apps.map { if (it.packageName == changed.packageName) changed else it })
-                                    if (previous != null && previous.enabled != changed.enabled) {
-                                        syncScope(changed.packageName, changed.enabled)
-                                    }
                                 },
                             )
                         }

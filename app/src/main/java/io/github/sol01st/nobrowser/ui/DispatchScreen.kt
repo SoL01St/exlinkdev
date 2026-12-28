@@ -406,8 +406,8 @@ fun DispatchScreen(
         store.saveDispatch(list)
         scope.launch {
             val json = store.exportJson(store.load())
-            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
-            if (!ok) HintState.show(Str.t("规则未下发：LSPosed 未连接，本机无 root"))
+            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(json) }
+            if (!ok) HintState.show(Str.t("规则未下发：LSPosed 未连接"))
         }
     }
 
@@ -987,7 +987,7 @@ fun DispatchScreen(
                                         scope.launch {
                                             val json = store.exportJson(store.load())
                                             withContext(Dispatchers.IO) {
-                                                ScopeManager.publishConfig(context, json)
+                                                ScopeManager.publishConfig(json)
                                             }
                                         }
 

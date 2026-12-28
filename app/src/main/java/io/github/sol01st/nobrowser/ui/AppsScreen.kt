@@ -456,8 +456,8 @@ private fun ModuleBanner(enabled: Boolean?) {
     }
     val desc = when (enabled) {
         null -> Str.t("没连上 LSPosed 框架：请在 LSPosed 里启用本模块，然后重新打开本应用")
-        true -> Str.t("LSPosed 已启用本模块，作用域内应用重启后生效")
-        false -> Str.t("框架已连接，但还没有目标进程注入：确认作用域已勾选并重启目标应用")
+        true -> Str.t("系统框架已注入，点击接管与复制直达生效中")
+        false -> Str.t("框架已连接，但系统框架尚未注入：请在 LSPosed 勾选「系统框架」后重启手机")
     }
     GroupCard(modifier = Modifier.padding(bottom = 2.dp)) {
         Column(
