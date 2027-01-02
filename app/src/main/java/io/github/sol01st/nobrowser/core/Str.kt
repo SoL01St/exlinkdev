@@ -97,6 +97,9 @@ object Str {
 
         // ===== 设置 · 应用 =====
         put("使用小窗打开", "Open in small window")
+        put("用 Custom Tabs 打开", "Open with Custom Tabs")
+        put("交给浏览器的链接以 Custom Tabs 呈现；小窗打开时优先小窗", "Browser links open as Custom Tabs; small window takes priority")
+        put("开启后交给浏览器的链接以 Custom Tabs 呈现，不支持时自动普通打开", "Browser links open as Custom Tabs; falls back when unsupported")
         put("隐藏后台卡片", "Hide from recents")
         put("多任务界面不显示本应用", "This app is hidden from recents")
         put("开启后多任务界面不显示本应用", "Hide this app from the recents screen")

@@ -231,6 +231,8 @@ object FullBackup {
             LangPrefs.loadEffective(context).key,
             // 白名单跟「行为开关」一起走：它和「点击链接先询问」是配套的
             RulesCodec.clickAllowlistOf(switchSource),
+            // Custom Tabs 开关跟「行为开关」一起走，理由同白名单
+            RulesCodec.customTabsOf(switchSource),
         )
         val editor = configSp.edit().putString(Constants.PREFS_KEY_RULES, json)
         if (RestoreGroup.UI in groups) {

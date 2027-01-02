@@ -168,6 +168,7 @@ class RuleStore(context: Context) {
             gestureOverride ?: RulesCodec.gesturesOf(saved),
             LangPrefs.loadEffective(app).key,
             RulesCodec.clickAllowlistOf(saved),
+            RulesCodec.customTabsOf(saved),
         )
     }
 
@@ -197,6 +198,7 @@ class RuleStore(context: Context) {
                 RulesCodec.gesturesOf(saved),
             LangPrefs.loadEffective(app).key,
             RulesCodec.clickAllowlistOf(saved),
+            RulesCodec.customTabsOf(saved),
             ),
         ).commit()
     }
@@ -204,6 +206,33 @@ class RuleStore(context: Context) {
     /** 小窗打开的范围，默认「点击与复制」。 */
     fun loadSmallWindowMode(): SmallWindowMode =
         RulesCodec.smallWindowModeOf(sp.getString(Constants.PREFS_KEY_RULES, null))
+
+    /** 用 Custom Tabs 打开交给浏览器的链接，默认关闭。 */
+    fun loadCustomTabs(): Boolean =
+        RulesCodec.customTabsOf(sp.getString(Constants.PREFS_KEY_RULES, null))
+
+    fun saveCustomTabs(enabled: Boolean) {
+        val apps = load()
+        val saved = sp.getString(Constants.PREFS_KEY_RULES, null)
+        sp.edit().putString(
+            Constants.PREFS_KEY_RULES,
+            RulesCodec.encode(
+                apps,
+                UiPrefs.logging(app),
+                loadDispatch(),
+                RulesCodec.fixBrowserOf(saved),
+                RulesCodec.browserPkgOf(saved),
+                RulesCodec.rulesEnabledOf(saved),
+                RulesCodec.rootBoostOf(saved),
+                RulesCodec.copyBlocklistOf(saved),
+                RulesCodec.smallWindowModeOf(saved).value,
+                RulesCodec.gesturesOf(saved),
+                LangPrefs.loadEffective(app).key,
+                RulesCodec.clickAllowlistOf(saved),
+                enabled,
+            ),
+        ).commit()
+    }
 
     /** 胶囊手势，缺省是老手势（左长按仍是系统默认浏览器）。 */
     fun loadGestures(): GestureConfig =
@@ -227,6 +256,7 @@ class RuleStore(context: Context) {
                 config,
             LangPrefs.loadEffective(app).key,
             RulesCodec.clickAllowlistOf(saved),
+            RulesCodec.customTabsOf(saved),
             ),
         ).commit()
     }
@@ -249,6 +279,7 @@ class RuleStore(context: Context) {
                 RulesCodec.gesturesOf(saved),
             LangPrefs.loadEffective(app).key,
             RulesCodec.clickAllowlistOf(saved),
+            RulesCodec.customTabsOf(saved),
             ),
         ).commit()
     }
@@ -275,6 +306,7 @@ class RuleStore(context: Context) {
                 RulesCodec.gesturesOf(saved),
             LangPrefs.loadEffective(app).key,
             RulesCodec.clickAllowlistOf(saved),
+            RulesCodec.customTabsOf(saved),
             ),
         ).commit()
     }
@@ -330,6 +362,7 @@ class RuleStore(context: Context) {
                 RulesCodec.gesturesOf(saved),
             LangPrefs.loadEffective(app).key,
             clean,
+            RulesCodec.customTabsOf(saved),
             ),
         ).commit()
         // 白名单只改这项设置也必须下发：hook 跑在宿主进程里读的是框架远程配置，
@@ -398,6 +431,7 @@ class RuleStore(context: Context) {
                 RulesCodec.gesturesOf(saved),
             LangPrefs.loadEffective(app).key,
             RulesCodec.clickAllowlistOf(saved),
+            RulesCodec.customTabsOf(saved),
             ),
         ).commit()
     }

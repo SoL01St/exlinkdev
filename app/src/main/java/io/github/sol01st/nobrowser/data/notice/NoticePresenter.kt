@@ -82,7 +82,8 @@ object NoticePresenter {
 
         // 和气泡同一套规则翻译：百度网盘这类只认 bdnetdisk:// 的目标，
         // 用 ACTION_VIEW + http 是打不开的
-        val openIntent = OpenIntent.build(ctx, url, effectiveRule)
+        val customTabs = runCatching { RuleStore(ctx).loadCustomTabs() }.getOrDefault(false)
+        val openIntent = OpenIntent.build(ctx, url, effectiveRule, customTabs)
         val contentIntent = PendingIntent.getActivity(
             ctx,
             0,

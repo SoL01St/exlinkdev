@@ -21,9 +21,14 @@ import android.net.Uri
  */
 object OpenIntent {
 
-    fun build(ctx: Context, url: String, rule: DispatchRule?): Intent {
+    fun build(
+        ctx: Context,
+        url: String,
+        rule: DispatchRule?,
+        customTabs: Boolean = false,
+    ): Intent {
         val pkg = rule?.target?.takeIf { it.isNotBlank() }
-        if (rule == null) return web(url)
+        if (rule == null) return web(ctx, url, customTabs)
 
         return when (rule.action) {
             DispatchRule.OPEN_SEND -> Intent(Intent.ACTION_SEND).apply {
@@ -34,7 +39,7 @@ object OpenIntent {
 
             DispatchRule.OPEN_COPY -> {
                 val launch = pkg?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
-                launch ?: web(url)
+                launch ?: web(ctx, url, customTabs)
             }
 
             // view 和 scheme 合并处理：先看模板，再退回普通 VIEW
@@ -69,5 +74,14 @@ object OpenIntent {
             putExtra(Constants.EXTRA_GUARD, true)
         }
 
-    private fun web(url: String): Intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    /**
+     * 没命中规则（或规则目标起不来）时的浏览器出口。
+     *
+     * 开了 Custom Tabs 且默认浏览器支持时换成 Custom Tabs Intent；
+     * 不支持就原样普通打开。启动方式仍由调用方决定（通知走 ForwardActivity，
+     * 那边会补 NEW_TASK，这里不预设）。
+     */
+    private fun web(ctx: Context, url: String, customTabs: Boolean): Intent =
+        (if (customTabs) CustomTabs.intent(ctx, url) else null)
+            ?: Intent(Intent.ACTION_VIEW, Uri.parse(url))
 }
