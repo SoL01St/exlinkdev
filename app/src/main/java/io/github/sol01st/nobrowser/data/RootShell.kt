@@ -1,18 +1,16 @@
 package io.github.sol01st.nobrowser.data
 
-import android.content.Context
 import android.util.Log
-import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
  * root 命令执行通道。
  *
- * 只服务于两件仍然离不开 root 的事：
+ * 只服务于仍然离不开 root 的事：
  *  1. 模块日志页读 logcat 环形缓冲（应用自身没有 READ_LOGS）；
- *  2. 老版本兼容：框架 service 不可用时，把配置写到 /data/local/tmp 给宿主读。
+ *  2. 复制气泡读取输入法窗口顶边（应用侧拿不到 ime inset）。
  *
- * 拦截判定、作用域读写、配置下发都已经改走 [XposedConnection]，
+ * 拦截判定、配置下发都已经改走 [XposedConnection]，
  * 因此 root 不授权也不会影响模块的核心功能。
  */
 object RootShell {
@@ -44,19 +42,6 @@ object RootShell {
             if (result.first == 0) return result.second
         }
         return null
-    }
-
-    /**
-     * 老通道：把配置写到 /data/local/tmp/nxb_config.json 供宿主进程读取。
-     * 只有拿到 root 才会成功；框架 service 可用时不需要走这里。
-     */
-    fun publishConfig(context: Context, json: String): Boolean {
-        val local = File(context.filesDir, "nxb_config.json")
-        if (!runCatching { local.writeText(json) }.isSuccess) return false
-        return capture(
-            "cp ${local.absolutePath} /data/local/tmp/nxb_config.json && " +
-                "chmod 644 /data/local/tmp/nxb_config.json",
-        ) != null
     }
 
     private fun execWithTimeout(exe: String, command: String, timeoutMs: Long): Pair<Int, String>? {

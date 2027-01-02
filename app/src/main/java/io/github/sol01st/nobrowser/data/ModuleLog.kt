@@ -1,5 +1,7 @@
 package io.github.sol01st.nobrowser.data
 
+import io.github.sol01st.nobrowser.core.Str
+
 /**
  * 模块日志：读取宿主进程里 HookEngine 打出的判定日志。
  *
@@ -29,7 +31,14 @@ data class ModuleLogEntry(
     val target: String?,
     val url: String?,
     /** skip(no-url) 里回显的取值字段，用于判断是不是字段取错了。 */
-    val keys: String?,
+    val keys: String? = null,
+    /**
+     * 解包 / 嗅探出来的真实地址（原始 url 是中转地址时用得上）。
+     *
+     * 跟 [url] 的区别：[url] 是这次点击真正带出来的地址（可能是中转页），
+     * [derived] 是我们从中转页里挖出来的真实地址。
+     */
+    val derived: String? = null,
     /** 复制直达：命中的规则名。 */
     val rule: String? = null,
     /** 复制直达：ok / fallback / failed。 */
@@ -53,34 +62,85 @@ data class ModuleLogEntry(
 
     val host: String? get() = url?.let { ModuleLog.hostOf(it) }
 
+    /** 是不是「拦截之后实际交给了谁」那条记录。 */
+    val isDispatch: Boolean get() = kind == "dispatch"
+
+    /**
+     * 列表里用的可识别片段：域名 + 路径，去掉 query。
+     *
+     * 只显示域名时，同一个站的不同链接长得一模一样；把路径带上来才能一眼分清是哪个页面。
+     */
+    val shortUrl: String?
+        get() {
+            val u = url?.takeIf { it.isNotBlank() } ?: return null
+            val head = u.substringBefore('?').substringBefore('#')
+            return if (head.length <= 48) head else head.take(45) + "…"
+        }
+
+    /** 发起页和目标页是同一个时，列表里没必要画「X → X」。 */
+    val samePage: Boolean get() = caller != null && caller == target
+
     val reason: String
         get() = when (kind) {
-            "intercept" -> "拦截"
-            "whitelisted" -> "放行 · 命中白名单"
-            "no-entry" -> "放行 · 入口未登记"
-            "no-target" -> "放行 · 目标为空"
-            "target-mismatch" -> "放行 · 目标不匹配"
-            "no-url" -> "放行 · 取不到链接"
-            "scan" -> "放行 · 扫码识别"
+            "intercept" -> Str.t("已拦截")
+            "dispatch" -> Str.t("已分发")
+            "whitelisted" -> Str.t("放行 · 白名单")
+            "no-entry" -> Str.t("放行 · 页面未登记")
+            "no-target" -> Str.t("放行 · 未配置目标")
+            "target-mismatch" -> Str.t("放行 · 目标页不匹配")
+            "no-url" -> Str.t("放行 · 没取到链接")
+            "scan" -> Str.t("放行 · 扫码")
+            "relay-bare" -> Str.t("放行 · 中转页挖不出真链接")
+            "client-only" -> Str.t("放行 · 只能在客户端打开")
+            "mail-detail" -> Str.t("放行 · 邮件详情页")
+            "dup-click" -> Str.t("放行 · 重复点击")
+            "unwrap" -> Str.t("已解包中转链接")
             "direct" -> when (result) {
-                "ok" -> "已直达"
-                "queued" -> "已发起"
-                "fallback" -> "回退浏览器"
-                "failed" -> "启动失败"
-                else -> "直达"
+                "ok" -> Str.t("已打开")
+                "queued" -> Str.t("正在打开")
+                "fallback" -> Str.t("退回浏览器")
+                "failed" -> Str.t("打开失败")
+                else -> Str.t("直达")
             }
 
-            else -> "放行 · $kind"
+            else -> Str.t("放行 · %s", kind)
+        }
+
+    /** 详情里的一句话解释：把「页面未登记」这类术语翻成人话。 */
+    val detailHint: String
+        get() = when (kind) {
+            "intercept" -> Str.t("这次跳转被拦下了，按规则交给目标应用。")
+            "dispatch" -> Str.t("拦截之后真的把链接交出去了：下面是交给哪个应用、用什么方式打开、交的是哪条链接。")
+            "whitelisted" -> Str.t("链接的域名在这个应用的放行白名单里，故意不拦。")
+            "no-entry" -> Str.t("发起这次跳转的页面不在任何规则里，所以照原样打开；想拦它就到「应用」页给这个应用加规则。")
+            "no-target" -> Str.t("规则命中了，但目标应用是空的，只能照原样打开。")
+            "target-mismatch" -> Str.t("发起页面登记了，但这次打开的目标页不在登记范围里，按原样放行。")
+            "no-url" -> Str.t("拦截的两端都对上了，只是那个字段里没有链接（比如纯文本消息），没有可分发的内容。")
+            "scan" -> Str.t("长按识别二维码的跳转，故意放行。")
+            "relay-bare" -> Str.t("这个链接是个「空壳中转页」，真实地址既不在地址栏里、也从 Intent 其它字段里挖不出来，所以照原样打开。这类多半是站外短链或陌生跳转域名被漏掉了。")
+            "client-only" -> Str.t("这个页面只能在原来的应用里打开（服务通知、会员页、钱包页之类），交给浏览器会打不开，所以故意放行。")
+            "mail-detail" -> Str.t("这是邮件详情页本身，不是中转页，正文就在页面里，故意放行。")
+            "dup-click" -> Str.t("同一次点击被应用重复触发，菜单已经在了，这里不再重复弹一次。")
+            "unwrap" -> Str.t("这个链接外面裹了一层中转地址，已经拆出里面的真实地址。")
+            "direct" -> when (result) {
+                "ok" -> Str.t("点了气泡，目标应用已经正常打开。")
+                "queued" -> Str.t("已经发起启动，结果要等系统回调。")
+                "fallback" -> Str.t("目标应用不收这条内容，改用浏览器打开。")
+                "failed" -> Str.t("系统拒绝了这次启动，通常是后台启动限制或目标页不对外。")
+                else -> ""
+            }
+
+            else -> ""
         }
 
     /** 复制直达的动作名，列表里当副标题用。 */
     val actionLabel: String
         get() = when (action) {
-            "view" -> "直接启动"
-            "send" -> "分享方式"
-            "scheme" -> "自定义 Scheme"
-            "copy" -> "复制后启动"
-            "browser" -> "交给浏览器"
+            "view" -> Str.t("直接启动")
+            "send" -> Str.t("分享方式")
+            "scheme" -> Str.t("自定义 Scheme")
+            "copy" -> Str.t("复制后启动")
+            "browser" -> Str.t("交给浏览器")
             else -> ""
         }
 
@@ -90,8 +150,10 @@ data class ModuleLogEntry(
         append('\t').append(reason)
         packageName?.let { append('\t').append(it) }
         if (isDirect) {
-            rule?.let { append("\t规则=").append(it) }
-            via?.let { append("\t通道=").append(it) }
+            rule?.let { append(Str.t("\t规则=")).append(it) }
+            via?.let { append(Str.t("\t通道=")).append(it) }
+        } else if (isDispatch) {
+            action?.let { append(Str.t("\t动作=")).append(it) }
         } else {
             caller?.let { append('\t').append(it) }
             target?.let { append(" → ").append(it) }
@@ -112,7 +174,23 @@ object ModuleLog {
         """direct pkg=(\S+) rule=(.+?) action=(\S+) url=(\S+) result=(\S+?)(?: via=(\S+))?$""",
     )
     private val INTERCEPT_RE = Regex("""intercept(?: pkg=(\S+))? caller=(\S+) target=(\S+) url=(\S+)""")
+
+    /** 拦截之后真正分发给目标应用的那一行：dispatch action=scheme pkg=… url=… */
+    private val DISPATCH_RE = Regex("""dispatch action=(\S+) pkg=(\S+) url=(\S.*)$""")
     private val SKIP_RE = Regex("""skip\(([\w-]+)\)(?: pkg=(\S+))? caller=(\S+)(?: target=(\S+))?(?: keys=(\S+))?""")
+    /**
+     * 只有 url、没有 caller 的放行记录。
+     *
+     * 这是**解析缺口**：SKIP_RE 里 caller= 是必需项，于是
+     * `skip(relay-bare) pkg=… url=…` / `skip(client-only) …` / `skip(mail-detail) …`
+     * / `skip(dup-click) …` 这几行全部匹配不上，被静默丢掉 ——
+     * 其中 relay-bare 正是「未知中转域名静默放行」那一条，最该让人看见。
+     *
+     * 所以单独给它们一条正则：kind + pkg + url。
+     */
+    private val SKIP_URL_RE = Regex("""skip\(([\w-]+)\) pkg=(\S+) url=(\S+)""")
+    /** 解包记录：中转地址 → 真实地址。 */
+    private val UNWRAP_RE = Regex("""unwrap pkg=(\S+) url=(\S+) to=(\S+)""")
     private val WHITE_NEW_RE = Regex("""whitelisted pkg=(\S+) url=(\S+)""")
     private val WHITE_OLD_RE = Regex("""whitelisted: (\S+)""")
     private val HOST_RE = Regex("""^https?://([^/?#]+)""", RegexOption.IGNORE_CASE)
@@ -198,6 +276,23 @@ object ModuleLog {
                 continue
             }
 
+            val dispatched = DISPATCH_RE.find(line)
+            if (dispatched != null) {
+                out.add(
+                    ModuleLogEntry(
+                        packageName = dispatched.groupValues[2].takeIf { it.isNotBlank() && it != "-" },
+                        time = time,
+                        kind = "dispatch",
+                        caller = null,
+                        target = null,
+                        url = dispatched.groupValues[3].takeIf { it.isNotBlank() },
+                        keys = null,
+                        action = dispatched.groupValues[1].takeIf { it.isNotBlank() },
+                    ),
+                )
+                continue
+            }
+
             val white = WHITE_NEW_RE.find(line)
             if (white != null) {
                 out.add(
@@ -216,6 +311,39 @@ object ModuleLog {
                     ModuleLogEntry(
                         packageName = null, time = time, kind = "whitelisted",
                         caller = null, target = null, url = whiteOld.groupValues[1], keys = null,
+                    ),
+                )
+                continue
+            }
+
+            val skipUrl = SKIP_URL_RE.find(line)
+            if (skipUrl != null) {
+                out.add(
+                    ModuleLogEntry(
+                        packageName = skipUrl.groupValues[2].takeIf { it.isNotBlank() && it != "-" },
+                        time = time,
+                        kind = skipUrl.groupValues[1],
+                        caller = null,
+                        target = null,
+                        url = skipUrl.groupValues[3].takeIf { it.isNotBlank() && it != "-" },
+                        keys = null,
+                    ),
+                )
+                continue
+            }
+
+            val unwrap = UNWRAP_RE.find(line)
+            if (unwrap != null) {
+                out.add(
+                    ModuleLogEntry(
+                        packageName = unwrap.groupValues[1].takeIf { it.isNotBlank() && it != "-" },
+                        time = time,
+                        kind = "unwrap",
+                        caller = null,
+                        target = null,
+                        url = unwrap.groupValues[2].takeIf { it.isNotBlank() && it != "-" },
+                        keys = null,
+                        derived = unwrap.groupValues[3].takeIf { it.isNotBlank() && it != "-" },
                     ),
                 )
                 continue
@@ -243,9 +371,9 @@ object ModuleLog {
     fun toText(list: List<ModuleLogEntry>): String = buildString {
         val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
             .format(java.util.Date())
-        appendLine("# 不用内置浏览器打开 · 模块日志")
-        appendLine("# 导出时间 $stamp")
-        appendLine("# 共 ${list.size} 条（新的在前）")
+        appendLine(Str.t("# 不用内置浏览器打开 · 模块日志"))
+        appendLine(Str.t("# 导出时间 %s", stamp))
+        appendLine(Str.t("# 共 %d 条（新的在前）", list.size))
         appendLine()
         list.forEach { appendLine(it.toLine()) }
     }

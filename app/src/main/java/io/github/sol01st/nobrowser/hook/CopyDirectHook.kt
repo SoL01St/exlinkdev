@@ -32,6 +32,21 @@ import io.github.sol01st.nobrowser.core.UrlUtil
 object CopyDirectHook {
 
     private const val TAG = "ExLinkCopyDirect"
+    private const val CLIPBOARD_CLEAR_MARKER = "io.github.sol01st.nobrowser.CLEAR_CLIPBOARD.v1"
+
+    /** 在系统剪贴板服务进程内写入空文本，并读回确认。仅调用专用标记 hook，不向用户剪贴板暴露标记。 */
+    fun clearClipboardViaSystem(context: Context): Boolean = runCatching {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        val previous = cm.primaryClip
+        cm.setPrimaryClip(ClipData.newPlainText("", CLIPBOARD_CLEAR_MARKER))
+        val actual = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+        val cleared = actual.orEmpty().isEmpty()
+        if (!cleared && actual == CLIPBOARD_CLEAR_MARKER) {
+            // system_server hook 未接管时，恢复原剪贴板，绝不把内部标记留给用户或淘宝。
+            if (previous != null) cm.setPrimaryClip(previous) else cm.setPrimaryClip(ClipData.newPlainText("", ""))
+        }
+        cleared
+    }.getOrDefault(false)
 
     /** 心跳有效期：超过这个时长就认为系统通道不在（本次开机没装上）。 */
     private const val CHANNEL_TTL_MS = 12 * 60 * 60 * 1000L
@@ -59,13 +74,24 @@ object CopyDirectHook {
             }.forEach { method ->
                 module.hook(method).intercept(object : XposedInterface.Hooker {
                     override fun intercept(chain: XposedInterface.Chain): Any? {
+                        // 气泡服务发起的专用清理请求：将带标记的剪贴板内容在 system_server
+                        // 内替换为空文本后同步交给原 ClipboardService 写入，调用方可读回验证。
+                        val args = chain.args.toTypedArray()
+                        val markerAt = args.indexOfFirst { arg ->
+                            arg is ClipData && textOf(arg) == CLIPBOARD_CLEAR_MARKER
+                        }
+                        if (markerAt >= 0) {
+                            args[markerAt] = ClipData.newPlainText("", "")
+                            module.log(Log.INFO, TAG, "clipboard clear marker handled in system_server method=${chain.executable.name}")
+                            return chain.proceed(args)
+                        }
                         runCatching {
                             // 自己写进去的链接不要再弹一次，否则「气泡 -> 点击 -> 写剪贴板」会循环。
                             // 调用方 uid 必须在这条 binder 线程里取：下面交给队列线程前会清 identity。
                             val uid = Binder.getCallingUid()
                             if (uid != selfUid(module)) {
                                 val sources = packagesForUid(uid)
-                                chain.args.forEach { arg ->
+                                args.forEach { arg ->
                                     if (arg is ClipData) notifyClipboard(module, textOf(arg), sources)
                                 }
                             }

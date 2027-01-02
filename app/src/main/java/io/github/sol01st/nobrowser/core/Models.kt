@@ -70,6 +70,8 @@ data class TargetApp(
     var frequent: Boolean = false,
     /** 点击该应用里的链接时先弹胶囊询问；关掉后命中分发规则就直接跳转。 */
     var askEachTime: Boolean = true,
+    /** 未命中任何「链接去向」规则时直接交给浏览器打开（不弹菜单）。默认关。 */
+    var directWhenNoMatch: Boolean = false,
 ) {
     /** 入口白名单（scope=caller）。 */
     fun callerRules(): List<LinkRule> = rules.filter { it.enabled && it.isCaller() }
@@ -85,6 +87,7 @@ data class TargetApp(
         put("addedByUser", addedByUser)
         put("frequent", frequent)
         put("askEachTime", askEachTime)
+        put("directWhenNoMatch", directWhenNoMatch)
         put("rules", JSONArray().apply { rules.forEach { put(it.toJson()) } })
         put("whiteUrl", JSONArray().apply { whiteUrls.forEach { put(it) } })
         put("whiteUrlDisabled", JSONArray().apply { disabledWhiteUrls.forEach { put(it) } })
@@ -127,6 +130,7 @@ data class TargetApp(
                 addedByUser = o.optBoolean("addedByUser", false),
                 frequent = o.optBoolean("frequent", false),
                 askEachTime = o.optBoolean("askEachTime", true),
+                directWhenNoMatch = o.optBoolean("directWhenNoMatch", false),
             )
         }
     }
@@ -175,22 +179,45 @@ data class DispatchRule(
      * 老配置里没有这个字段，缺省 false。
      */
     var pinned: Boolean = false,
+    /** 从复制气泡跳转时，启动目标前清空系统剪贴板。缺省关闭，兼容旧规则。 */
+    var clearClipboardBeforeJump: Boolean = false,
 ) {
-    fun toJson(): JSONObject = JSONObject().apply {
-        put("name", name)
-        put("match", match)
-        put("matchMode", matchMode)
-        put("target", target)
-        put("action", action)
-        put("activity", activity)
-        put("scheme", scheme)
-        put("template", template)
-        put("extract", extract)
-        put("resolve302", resolve302)
-        put("redistribute", redistribute)
-        put("source", source)
-        put("enabled", enabled)
-        put("pinned", pinned)
+    /**
+     * 规则的完整身份键：用于需要逐条区分的场景（选择、拖动、自动关闭标记）。
+     *
+     * 不能用 RuleMerge.dispatchKey（只有 target|matchMode|match）：同一应用同一域名的
+     * 多条规则（如「喜马拉雅」与「喜马拉雅·专辑」）dispatchKey 相同，会被当成一条，
+     * 导致自动关闭标记只记一份、装回时只恢复其中一条。这里把 name/action/scheme 等
+     * 一并算进来，和 UI 的 ruleKey 保持一致。
+     */
+    fun identityKey(): String =
+        target + "|" + match + "|" + name + "|" + action + "|" + scheme + "|" + template + "|" + activity
+
+    /**
+     * 序列化。[compact] = true 时只写与默认值不同的字段，专供「导出为文本」。
+     *
+     * 缺失字段在 [fromJson] 里一律回落到默认值，所以精简后的 JSON 读回来完全等价；
+     * 老版本同样按缺省处理，不会因为少了几个键就丢规则。
+     */
+    fun toJson(compact: Boolean = false): JSONObject = JSONObject().apply {
+        fun keep(needed: Boolean, key: String, value: Any) {
+            if (!compact || needed) put(key, value)
+        }
+        keep(name.isNotBlank(), "name", name)
+        keep(match.isNotBlank(), "match", match)
+        keep(matchMode != MATCH_HOST, "matchMode", matchMode)
+        keep(target.isNotBlank(), "target", target)
+        keep(action != OPEN_VIEW, "action", action)
+        keep(activity.isNotBlank(), "activity", activity)
+        keep(scheme.isNotBlank(), "scheme", scheme)
+        keep(template.isNotBlank(), "template", template)
+        keep(extract.isNotBlank(), "extract", extract)
+        keep(resolve302, "resolve302", resolve302)
+        keep(redistribute, "redistribute", redistribute)
+        keep(source != FROM_BOTH, "source", source)
+        keep(!enabled, "enabled", enabled)
+        keep(pinned, "pinned", pinned)
+        keep(clearClipboardBeforeJump, "clearClipboardBeforeJump", clearClipboardBeforeJump)
     }
 
     companion object {
@@ -210,6 +237,17 @@ data class DispatchRule(
          * 用它配合 scheme 模板（androidamap://keywordNavi?keyword={text_enc}）就能把一段地址交给高德。
          */
         const val MATCH_TEXT = "text"
+
+        /**
+         * 关键词匹配：只看整段复制内容里有没有这个词，不管里面有没有链接。
+         *
+         * [MATCH_TEXT] 遇到带链接的口令会主动让路（防止「标题 + 短链」被文字规则抢走），
+         * 但有些场景恰恰只能靠原文里的品牌词分流：抖省省和抖音的分享短链都是
+         * v.douyin.com，链接本身看不出区别，只有文案里的 App 名能区分。
+         *
+         * 列表顺序即优先级，关键词规则一般排在具体域名规则后面，前面没人接手时才兜底。
+         */
+        const val MATCH_KEYWORD = "keyword"
 
         /** 用目标应用直接打开这条链接。 */
         const val OPEN_VIEW = "view"
@@ -266,6 +304,7 @@ data class DispatchRule(
                 source = o.optString("source").takeIf { it.isNotBlank() } ?: FROM_BOTH,
                 enabled = o.optBoolean("enabled", true),
                 pinned = o.optBoolean("pinned", false),
+                clearClipboardBeforeJump = o.optBoolean("clearClipboardBeforeJump", false),
             )
         }
     }
@@ -297,6 +336,265 @@ data class CopyBlockEntry(val pkg: String, val label: String = "") {
     }
 }
 
+/**
+ * 点击跳转白名单：命中的「应用 + 规则」下次直接跳转，不再弹胶囊。
+ *
+ * 分应用分规则——同一条直达规则在别的应用里照样弹胶囊。跨应用共享等于把
+ * 那些应用的「点击链接先询问」一起废掉，那些应用里的其它链接就没有兜底了。
+ *
+ * [ruleKey] 用 [RuleMerge.dispatchKey]（target + matchMode + 归一化 match）：
+ * 规则改名不影响；改了目标或匹配条件就自动失效，下次点击重新询问（条目留在
+ * 列表里标成「规则已变更」）。
+ */
+data class ClickAllowEntry(
+    /** 宿主应用包名：条目只在它里面生效。 */
+    val pkg: String,
+    /** 规则身份，见 [RuleMerge.dispatchKey]。 */
+    val ruleKey: String,
+    /** 保存那一刻的规则名快照：规则被删掉后列表里还能看出是哪一条。 */
+    val ruleName: String = "",
+    /** 目标应用包名：列表里显示它的图标与名字。 */
+    val target: String = "",
+    val at: Long = 0L,
+    /**
+     * 记住的打开方式，取值见 [ACTION_RULE] / [ACTION_INSIDE]。
+     *
+     * 只记两种：跳目标应用、应用内打开。复制、分享、其他浏览器不记——那三个动作
+     * 看一眼就知道结果，没有「下次别再问我」的必要；记下来反而会让白名单里全是
+     * 一次性动作，还得手动清。旧条目没有这个字段，缺省按「跳目标应用」解释。
+     */
+    val action: String = ACTION_RULE,
+) {
+
+    /** 记住的是「应用内打开」：不跳出去，等于放行这次加载。 */
+    val inside: Boolean get() = action == ACTION_INSIDE
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("pkg", pkg)
+        put("ruleKey", ruleKey)
+        if (ruleName.isNotBlank()) put("ruleName", ruleName)
+        put("target", target)
+        put("at", at)
+        if (action != ACTION_RULE) put("action", action)
+    }
+
+    companion object {
+        const val ACTION_RULE = "rule"
+        const val ACTION_INSIDE = "inside"
+
+        /** 从 [GestureAction] 映射：只有 RULE / INSIDE 可记，其余返回 null。 */
+        fun actionOf(g: GestureAction?): String? = when (g) {
+            GestureAction.RULE -> ACTION_RULE
+            GestureAction.INSIDE -> ACTION_INSIDE
+            else -> null
+        }
+
+        fun fromJson(raw: Any?): ClickAllowEntry? {
+            val o = raw as? JSONObject ?: return null
+            val pkg = o.optString("pkg", "").trim()
+            val key = o.optString("ruleKey", "").trim()
+            if (pkg.isBlank() || key.isBlank()) return null
+            return ClickAllowEntry(
+                pkg = pkg,
+                ruleKey = key,
+                ruleName = o.optString("ruleName", ""),
+                target = o.optString("target", ""),
+                at = o.optLong("at", 0L),
+                // 只认这两个值，别的（老数据、手改坏了）一律当「跳目标应用」
+                action = o.optString("action", ACTION_RULE).takeIf { it == ACTION_INSIDE } ?: ACTION_RULE,
+            )
+        }
+    }
+}
+
+/**
+ * 「使用小窗打开」的范围。
+ *
+ * 用户可选四种：保持全屏、仅点击接管、仅复制气泡、两者都开。
+ */
+enum class SmallWindowMode(val value: String, val title: String) {
+    OFF("off", "保持全屏"),
+    CLICK("click", "仅点击"),
+    COPY("copy", "仅复制"),
+    BOTH("both", "点击与复制");
+
+    /** 点击接管（宿主内点链接跳外）用小窗。 */
+    val forClick: Boolean get() = this == CLICK || this == BOTH
+
+    /** 复制气泡（点气泡跳转）用小窗。 */
+    val forCopy: Boolean get() = this == COPY || this == BOTH
+
+    companion object {
+        fun from(value: String?): SmallWindowMode = entries.firstOrNull { it.value == value } ?: OFF
+    }
+}
+
+/**
+ * 胶囊四个手势可以选的动作。
+ *
+ * [value] 是写进配置的稳定字符串，改文案不影响已存的配置；[label] 是设置页里的显示名。
+ */
+enum class GestureAction(
+    val value: String,
+    val label: String,
+    /** 网格模式那一行的短文案：格子只有 80dp 宽，完整名字放不下。 */
+    val shortLabel: String,
+) {
+    INSIDE("inside", "应用内打开", "应用内"),
+    SYSTEM("system", "系统默认浏览器", "系统浏览器"),
+    BROWSER_PICK("browser_pick", "其他浏览器打开", "其他"),
+    BROWSER_FIXED("browser_fixed", "指定浏览器打开", "指定浏览器"),
+    RULE("rule", "直达规则目标", "目标"),
+    COPY("copy", "复制链接", "复制"),
+    SHARE("share", "分享链接", "分享"),
+    NONE("none", "无动作", "无动作");
+
+    /** 能不能被「记住此目标打开方式」记下来。 */
+    val memorable: Boolean get() = this == RULE || this == INSIDE;
+
+    companion object {
+        /**
+         * 已经删掉的动作：旧配置里可能还留着，迁移到语义最近的替代，
+         * 免得读到不认识的值直接回落到「应用内打开」（等于这个手势白设了）。
+         */
+        private val LEGACY = mapOf("app_pick" to SHARE)
+
+        fun from(value: String?): GestureAction? =
+            entries.firstOrNull { it.value == value } ?: LEGACY[value]
+    }
+}
+
+/**
+ * 胶囊的外观形态。
+ *
+ * 两套彼此独立：选哪一套就只显示哪一套的设置，互不影响。
+ */
+enum class CapsuleStyle(val value: String, val label: String) {
+    /** 左右两半的横排胶囊，四个手势各管一个动作。 */
+    CLASSIC("classic", "经典胶囊"),
+
+    /** 一排四个方格（图标 + 名字），动作全部可见，没有长按。 */
+    GRID("grid", "新版网格"),
+    ;
+
+    companion object {
+        /**
+         * 缺省就是「新版网格」。
+         *
+         * 升级上来的老配置里没有 style 这个键，会走到这里拿到 GRID——这正是想要的：
+         * 新版默认网格。已经存过 `classic` 的不会被覆盖（那是用户主动选的）。
+         */
+        fun from(value: String?): CapsuleStyle =
+            entries.firstOrNull { it.value == value } ?: GRID
+    }
+}
+
+/**
+ * 胶囊手势配置（经典与网格两套）。
+ *
+ * 经典那四项的缺省值就是 5.1.0 的老手势（左单击=应用内打开、左长按=系统默认浏览器、
+ * 右单击=直达规则目标、右长按=复制链接），老配置里没有这个字段时读出来完全一致。
+ *
+ * [fixedBrowser] 只给 [GestureAction.BROWSER_FIXED] 用；那个浏览器卸载后退回「其他浏览器打开」。
+ *
+ * [grid] 是网格模式的四个格子，顺序即显示顺序。默认「目标 / 应用内 / 复制 / 其他」。
+ * 少于四个时补齐、多于四个时截断（见 [normalizeGrid]），保证布局永远是一排四格。
+ */
+data class GestureConfig(
+    val style: CapsuleStyle = CapsuleStyle.GRID,
+    val leftClick: GestureAction = GestureAction.INSIDE,
+    val leftLong: GestureAction = GestureAction.SYSTEM,
+    val rightClick: GestureAction = GestureAction.RULE,
+    val rightLong: GestureAction = GestureAction.COPY,
+    val fixedBrowser: String = "",
+    val grid: List<GestureAction> = DEFAULT_GRID,
+) {
+
+    fun toJson(): JSONObject = JSONObject()
+        .put(KEY_STYLE, style.value)
+        .put(KEY_LEFT_CLICK, leftClick.value)
+        .put(KEY_LEFT_LONG, leftLong.value)
+        .put(KEY_RIGHT_CLICK, rightClick.value)
+        .put(KEY_RIGHT_LONG, rightLong.value)
+        .put(KEY_FIXED_BROWSER, fixedBrowser)
+        .put(KEY_GRID, JSONArray().apply { grid.forEach { put(it.value) } })
+
+    companion object {
+        const val KEY_STYLE = "style"
+        const val KEY_LEFT_CLICK = "leftClick"
+        const val KEY_LEFT_LONG = "leftLong"
+        const val KEY_RIGHT_CLICK = "rightClick"
+        const val KEY_RIGHT_LONG = "rightLong"
+        const val KEY_FIXED_BROWSER = "fixedBrowser"
+        const val KEY_GRID = "grid"
+
+        /** 网格的默认四格：目标应用 / 应用内 / 复制 / 其他浏览器。 */
+        val DEFAULT_GRID: List<GestureAction> = listOf(
+            GestureAction.RULE,
+            GestureAction.INSIDE,
+            GestureAction.COPY,
+            GestureAction.BROWSER_PICK,
+        )
+
+        /**
+         * 网格固定四格。不足补「无动作」，重复的靠后那个降级成「无动作」，多余截断。
+         *
+         * 「无动作」最多 [MAX_NONE] 个：多出来的（旧配置存的、或者手改坏的）按顺序
+         * 换成默认动作里还没用到的那个，保证网格里永远至少有 [MIN_VISIBLE] 格能点。
+         * 显示时「无动作」整格不渲染，所以这条同时是「最少两格」的保证。
+         */
+        fun normalizeGrid(list: List<GestureAction>): List<GestureAction> {
+            val out = ArrayList<GestureAction>(GRID_SLOTS)
+            list.forEach { action ->
+                if (out.size < GRID_SLOTS && action !in out) out.add(action)
+            }
+            while (out.size < GRID_SLOTS) out.add(GestureAction.NONE)
+
+            var noneCount = out.count { it == GestureAction.NONE }
+            if (noneCount > MAX_NONE) {
+                for (i in out.indices) {
+                    if (noneCount <= MAX_NONE) break
+                    if (out[i] != GestureAction.NONE) continue
+                    // 先挑默认四格里还没被占用的，都占满了就退回「目标应用」
+                    val fill = DEFAULT_GRID.firstOrNull { it !in out } ?: GestureAction.RULE
+                    if (fill !in out) {
+                        out[i] = fill
+                        noneCount--
+                    }
+                }
+            }
+            return out
+        }
+
+        /** 网格格子数：布局按四格排，不随配置变形。 */
+        const val GRID_SLOTS = 4
+
+        /** 允许多少格设成「无动作」。两个＝至少还有两格能点，不至于弹出个空窗。 */
+        const val MAX_NONE = 2
+
+        /** 网格最少显示几格（「无动作」不渲染，但也不能只剩一格孤零零）。 */
+        const val MIN_VISIBLE = 2
+
+        /** 读一份手势配置：字段缺失或值不认识时逐项回落到默认值。 */
+        fun from(json: JSONObject?): GestureConfig {
+            if (json == null) return GestureConfig()
+            val defaults = GestureConfig()
+            val grid = json.optJSONArray(KEY_GRID)?.let { arr ->
+                (0 until arr.length()).mapNotNull { GestureAction.from(arr.optString(it)) }
+            }
+            return GestureConfig(
+                style = CapsuleStyle.from(json.optString(KEY_STYLE)),
+                leftClick = GestureAction.from(json.optString(KEY_LEFT_CLICK)) ?: defaults.leftClick,
+                leftLong = GestureAction.from(json.optString(KEY_LEFT_LONG)) ?: defaults.leftLong,
+                rightClick = GestureAction.from(json.optString(KEY_RIGHT_CLICK)) ?: defaults.rightClick,
+                rightLong = GestureAction.from(json.optString(KEY_RIGHT_LONG)) ?: defaults.rightLong,
+                fixedBrowser = json.optString(KEY_FIXED_BROWSER, "").trim(),
+                grid = if (grid.isNullOrEmpty()) defaults.grid else normalizeGrid(grid),
+            )
+        }
+    }
+}
+
 object RulesCodec {
 
     /** 规则文件格式版本，导入时用于兼容性判断。3 起链路规则带 scope。 */
@@ -320,6 +618,25 @@ object RulesCodec {
      */
     const val CONFIG_COPY_BLOCKLIST = "copyBlocklist"
 
+    /**
+     * 跳转一律用小窗。开启后点击接管、复制气泡、浏览器兜底都用 HyperOS 系统小窗；
+     * 关闭则跟以前一样全屏打外。缺省 true（老配置没这个字段时保持小窗体验）。
+     */
+    const val CONFIG_SMALL_WINDOW = "smallWindow"
+
+    /** 胶囊四个手势的动作配置；老配置没有这个字段时按 5.1.0 的老手势处理。 */
+    const val CONFIG_GESTURES = "gestures"
+
+    /** 界面语言：zh / en。宿主进程读这份来翻译胶囊、提示与日志文案。 */
+    const val CONFIG_LANG = "lang"
+
+    /**
+     * 点击跳转白名单：这些「应用 + 规则」下次点击直接跳转，不再弹胶囊。
+     *
+     * 老配置没有这个字段，读出来就是空表，行为与加功能之前完全一致。
+     */
+    const val CONFIG_CLICK_ALLOW = "clickAllow"
+
     fun encode(
         apps: List<TargetApp>,
         logging: Boolean = true,
@@ -329,6 +646,16 @@ object RulesCodec {
         rulesEnabled: Boolean = true,
         rootBoost: Boolean = false,
         copyBlocklist: List<CopyBlockEntry> = emptyList(),
+        smallWindow: String = SmallWindowMode.OFF.value,
+        gestures: GestureConfig = GestureConfig(),
+        lang: String = "zh",
+        /**
+         * 点击跳转白名单。**故意不给默认值**：漏传会被编译器拦下来。
+         *
+         * 历史上给设置项加默认值导致过一次静默重置（改一处设置把别的设置清空），
+         * 白名单丢了等于用户刚记住的规则悄悄失效，比编译失败难查得多。
+         */
+        clickAllowlist: List<ClickAllowEntry>,
     ): String = JSONObject()
         .put("schemaVersion", SCHEMA_VERSION)
         .put("exportedAt", System.currentTimeMillis())
@@ -341,10 +668,60 @@ object RulesCodec {
         .put(CONFIG_RULES_ENABLED, rulesEnabled)
         .put(CONFIG_ROOT_BOOST, rootBoost)
         .put(CONFIG_COPY_BLOCKLIST, JSONArray().apply { copyBlocklist.forEach { put(it.toJson()) } })
+        .put(CONFIG_SMALL_WINDOW, smallWindow)
+        .put(CONFIG_GESTURES, gestures.toJson())
+        .put(CONFIG_LANG, lang)
+        .put(CONFIG_CLICK_ALLOW, JSONArray().apply { clickAllowlist.forEach { put(it.toJson()) } })
         .toString()
 
-    /** 复制直达黑名单，缺省空表（= 所有应用都触发）。兼容只存包名的旧格式。 */
-    fun copyBlocklistOf(json: String?): List<CopyBlockEntry> {
+    /** 界面语言，缺省 zh（老配置没有这个字段时按中文处理）。 */
+    fun langOf(json: String?): String {
+        if (json.isNullOrBlank()) return "zh"
+        return runCatching { JSONObject(json).optString(CONFIG_LANG, "zh") }
+            .getOrDefault("zh")
+            .ifBlank { "zh" }
+    }
+
+    /** 胶囊手势，缺省就是老手势（左长按仍是系统默认浏览器）。 */
+    fun gesturesOf(json: String?): GestureConfig {
+        if (json.isNullOrBlank()) return GestureConfig()
+        return runCatching {
+            GestureConfig.from(JSONObject(json).optJSONObject(CONFIG_GESTURES))
+        }.getOrDefault(GestureConfig())
+    }
+
+    /** 小窗开关，缺省 true。 */
+    fun smallWindowOf(json: String?): Boolean = smallWindowModeOf(json) == SmallWindowMode.BOTH
+
+    /**
+     * 小窗打开的范围，缺省「点击与复制」。
+     *
+     * 兼容老配置：这个字段以前是布尔值（true = 全部小窗、false = 全屏），
+     * 读到布尔就按 BOTH / OFF 解释，读到字符串就按新枚举。
+     */
+    fun smallWindowModeOf(json: String?): SmallWindowMode {
+        if (json.isNullOrBlank()) return SmallWindowMode.OFF
+        return runCatching {
+            val root = JSONObject(json)
+            if (!root.has(CONFIG_SMALL_WINDOW)) return SmallWindowMode.OFF
+            when (val raw = root.opt(CONFIG_SMALL_WINDOW)) {
+                is Boolean -> if (raw) SmallWindowMode.BOTH else SmallWindowMode.OFF
+                is String -> SmallWindowMode.from(raw)
+                else -> SmallWindowMode.OFF
+            }
+        }.getOrDefault(SmallWindowMode.OFF)
+    }
+
+    /** 点击跳转白名单，缺省空表（= 每条命中的链接都要问）。 */
+    fun clickAllowlistOf(json: String?): List<ClickAllowEntry> {
+        if (json.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val array = JSONObject(json).optJSONArray(CONFIG_CLICK_ALLOW) ?: return emptyList()
+            (0 until array.length()).mapNotNull { index -> ClickAllowEntry.fromJson(array.opt(index)) }
+        }.getOrDefault(emptyList())
+    }
+
+    /** 复制直达黑名单，缺省空表（= 所有应用都触发）。兼容只存包名的旧格式。 */    fun copyBlocklistOf(json: String?): List<CopyBlockEntry> {
         if (json.isNullOrBlank()) return emptyList()
         return runCatching {
             val array = JSONObject(json).optJSONArray(CONFIG_COPY_BLOCKLIST) ?: return emptyList()
@@ -425,7 +802,8 @@ object RulesCodec {
                 // 非正则模式下换行没有意义：统一成空格，
                 // 否则单行的匹配内容输入框只会显示第一行，看着像丢了数据
                 if (rule.matchMode != DispatchRule.MATCH_REGEX &&
-                    rule.matchMode != DispatchRule.MATCH_TEXT
+                    rule.matchMode != DispatchRule.MATCH_TEXT &&
+                    rule.matchMode != DispatchRule.MATCH_KEYWORD
                 ) {
                     rule.match = rule.match.replace(Regex("[\\r\\n]+"), " ").trim()
                 }
@@ -465,13 +843,18 @@ object RulesCodec {
 
 object Constants {
     const val EXTRA_GUARD = "nxb_self_forward"
+
+    /**
+     * 「这次启动是小窗打开」的标记：ExLink 在交给系统前把 intent 带上它。
+     * system_server 侧 FreeformNormalizer 靠它认领这次启动：同包已有小窗就复用
+     * （setLaunchTaskId，不再新建 → 治叠窗/拖动条无效），新建的则做 4 秒几何看护
+     * （系统避让把 bounds 摆到别处时拉回 SmallWindow 那套系统几何）。
+     */
+    const val EXTRA_FREEFORM = "exlink_freeform"
     const val KEY_EX_DAT = "ExDat"
     const val KEY_EX_AUTO = "ExAuto"
     const val PREFS_NAME = "nxb_config"
     const val PREFS_KEY_RULES = "rules_json"
-
-    /** 选择框位置（可用区域内 0~1 的比例，形如 "0.5000,0.6200"），拖动后写回。 */
-    const val PREFS_KEY_CHOOSER_POS = "chooser_pos"
 
     /** 复制直达「我们自己那条气泡」的拖动偏移（像素，形如 "12,-40"）。 */
     const val PREFS_KEY_BUBBLE_OFFSET = "bubble_offset"
@@ -482,7 +865,7 @@ object Constants {
      */
     const val PREFS_KEY_CHANNEL_AT = "clip_channel_at"
 
-    /** 选择框位置的读写口：宿主进程写不回远程配置，只能通过这个 provider。 */
+    /** 模块与宿主进程之间的调用通道（复制气泡偏移、剪贴板心跳、配置兜底、浏览器列表…）。 */
     const val CHOOSER_POS_AUTHORITY = "io.github.sol01st.nobrowser.pos"
     const val SELF_PACKAGE = "io.github.sol01st.nobrowser"
 

@@ -35,12 +35,27 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.NiXiang">
 
-        <!-- 气泡点击的跳板：无界面，起来就把目标 intent 转发出去再立刻退出 -->
+        <!-- 气泡点击的跳板：无界面，起来就把目标 intent 转发出去再立刻退出。
+             必须自带独立 taskAffinity：默认会和主界面同 task，起跳板时系统会把
+             整个 ExLink 任务栈提到前台，透明跳板底下就露出主界面——表现就是
+             「复制后点了气泡，先弹一遍 ExLink 才到目标应用」。 -->
         <activity
             android:name=".data.ForwardActivity"
             android:excludeFromRecents="true"
             android:exported="false"
+            android:taskAffinity="io.github.sol01st.nobrowser.forward"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- 系统侧点击接管的透明菜单宿主：system_server 里把「点链接启动网页容器」改写成
+             启动它（作用域只需勾系统框架，不用勾任何 app）。没有界面，内容由 SystemClickMenu
+             弹；exported 是必须的——它是以原调用方（微信等）的身份被系统启动的，
+             不导出会被系统直接拒绝。 -->
+        <activity
+            android:name=".data.ClickMenuActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.NiXiang.MenuHost" />
 
         <!-- 主界面：不导出，只允许应用内部（含 EntryActivity）启动。
              这样即使桌面图标隐藏了，也不会被第三方应用直接拉起。 -->
@@ -127,6 +142,7 @@
                 <action android:name="io.github.sol01st.nobrowser.AUTO_BACKUP" />
             </intent-filter>
         </receiver>
+
 
 
         <meta-data

@@ -9,7 +9,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -26,13 +26,17 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.sol01st.nobrowser.R
+import io.github.sol01st.nobrowser.core.LangState
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.core.BrowserResolver
 import io.github.sol01st.nobrowser.core.Constants
 import io.github.sol01st.nobrowser.core.DispatchRule
+import io.github.sol01st.nobrowser.core.SmallWindow
 import io.github.sol01st.nobrowser.core.UrlUtil
+import io.github.sol01st.nobrowser.hook.CopyDirectHook
 
 /**
- * 自绘的「打开 XX」悬浮气泡（HyperCopy / LinkGo 那种自己做 UI 的方案）。
+ * 自绘的「打开 XX」悬浮气泡（不走系统 cue、自己绘制 UI 的方案）。
  *
  * 为什么不复用 aicr 的气泡：那条 cue 由系统渲染，触摸事件在 aicr 的容器里就被消费掉了，
  * 没法可靠地做拖动。自己加一个 overlay 窗口，手势、位置、样式全部可控。
@@ -46,6 +50,8 @@ class BubbleOverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private val handler = Handler(Looper.getMainLooper())
     private var bubble: View? = null
+    /** 入场扩窗用的外层容器（窗口 root）。气泡本体是 [bubble]，贴在容器左侧。 */
+    private var bubbleRoot: View? = null
     private var params: WindowManager.LayoutParams? = null
     private var hideRunnable: Runnable? = null
     /** 入场动画的三条 animator：用户在动画没跑完时就按下，得先把它们收尾再给按压反馈。 */
@@ -60,6 +66,8 @@ class BubbleOverlayService : Service() {
     /** 用户记住的目标 y。键盘避让只在气泡存活期间临时夹住，不改这个值，收起键盘能回原位。 */
     private var desiredY = 0
     private var imeWatch: Runnable? = null
+    /** 推迟启动键盘轮询的定时器：入场滑入期间不查，见 [scheduleImeWatch]。 */
+    private var imeStart: Runnable? = null
     /** 气泡出现的时间点：头 1 秒内加密查询键盘位置。 */
     private var watchStartAt = 0L
 
@@ -83,12 +91,17 @@ class BubbleOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // 气泡服务是独立进程：语言要自己读一份，否则这里拼出来的文案永远是中文
+        LangState.load(this)
         instance = this
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         startForeground(NOTIFICATION_ID, buildNotification())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 这个服务是常驻的：语言在 onCreate 读的那份会过期。
+        // 每次弹气泡前重读一次，用户切了语言不用等服务重启。
+        LangState.load(this)
         // 关闭「规则总开关」时用来收掉已经浮在屏幕上的气泡
         if (intent?.getBooleanExtra(EXTRA_HIDE, false) == true) {
             removeBubble()
@@ -146,7 +159,7 @@ class BubbleOverlayService : Service() {
         val targetPkg = if (uiInstalled) uiPkg else resolveBrowserPkg(UrlUtil.findUri(url) ?: url)
         val appInfo = runCatching { pm.getApplicationInfo(targetPkg, 0) }.getOrNull()
         val label = appInfo?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() }
-            ?: "浏览器"
+            ?: Str.t("浏览器")
 
         val density = resources.displayMetrics.density
         val padH = (16 * density).toInt()
@@ -159,16 +172,13 @@ class BubbleOverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt())
         }
         val text = TextView(this).apply {
-            // 应用名单独染成柔和的蓝，和「打开」区分开（饱和度别太高，浅色下容易刺眼）
-            val accent = if (isDark()) Color.parseColor("#8FB4E8") else Color.parseColor("#4E7FC4")
-            val base = if (isDark()) Color.WHITE else Color.parseColor("#1A1A1A")
-            val span = android.text.SpannableStringBuilder("打开" + label)
-            span.setSpan(
-                android.text.style.ForegroundColorSpan(accent),
-                2,
-                2 + label.length,
-                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-            )
+            // 应用名和「打开」保持同一颜色，不再用原来的蓝色区分。
+            // 试过按图标主色取色：一堆应用图标主色都是红，气泡里一片红，反而难看；
+            // 固定蓝也没必要——两层同色更干净，浅色底黑字、深色底白字都可读。
+            val dark = isDark()
+            val base = if (dark) Color.WHITE else Color.parseColor("#1A1A1A")
+            val openWord = Str.t("打开")
+            val span = android.text.SpannableStringBuilder(openWord + label)
             this.text = span
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             // 中等偏粗，和官方气泡的字重接近（纯 BOLD 在小字号上会糊）
@@ -181,12 +191,9 @@ class BubbleOverlayService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(padH, padV, padH, padV)
-            background = GradientDrawable().apply {
-                cornerRadius = 26 * density
-                setColor(if (isDark()) Color.parseColor("#F0202020") else Color.parseColor("#FAFFFFFF"))
-                setStroke((0.5f * density).toInt(), Color.parseColor("#33000000"))
-            }
-            elevation = 6 * density
+            background = GlassBubbleDrawable(isDark(), 26f * density, density)
+            // 不再设 elevation：透明悬浮窗里的 elevation 阴影每帧都要离屏重算，而动画收尾
+            // （scale 回到 1、阴影面积最大）正好压在落位那一帧上。边缘交给玻璃膜自己的描边。
             addView(icon)
             addView(text)
             setOnClickListener { open(pkg, url) }
@@ -237,55 +244,101 @@ class BubbleOverlayService : Service() {
             insets
         }
 
-        // 入场起手：先把窗口整体挪到屏幕右缘外一点。gravity=END 时 x 越小越靠右，
-        // 让窗口自己动 —— 比给 view 做 translationX 干净，后者会被窗口边界裁掉一截。
+        // 入场：位移交给气泡本体的 translationX（跑在渲染线程，不会像每帧 updateViewLayout
+        // 那样掉帧）。做法：窗口(root)换成一层容器并加宽 enterSlide、右缘伸出屏幕外，气泡
+        // 贴容器左侧；气泡 translationX 从 +enterSlide（屏外）滑到 0（贴右），全程在窗口内
+        // 不被裁。加宽的那截在屏幕右外侧，不挡点击；窗口稳态就保持这个尺寸，拖动/飞出照旧。
         val enterSlide = (ENTER_SLIDE_DP * density).toInt()
-        introBaseX = lp.x
-        lp.x = introBaseX - enterSlide
-        // 先铺浅色初值：addView 那一帧就已经是透明的最小态，不会以终态闪一下再回退
+        // 容器 = 窗口 root，气泡本体贴它左侧；lp.width 设具体值时容器不会被背景拉宽。
+        // 必须给 row 明确的 FrameLayout.LayoutParams(WRAP_CONTENT, 贴左上)：
+        // 否则 row 带着原来的 WindowManager.LayoutParams 加进来，类型不匹配会被 FrameLayout
+        // 换成默认 MATCH_PARENT → 气泡背景拉满容器宽（880px），右半伸出屏幕被裁成一半。
+        val host = android.widget.FrameLayout(this).apply {
+            addView(
+                row,
+                android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.START,
+                ),
+            )
+        }
+        // introBaseX = 扩窗后窗口的稳态 x（比贴右基准左移 enterSlide）。
+        // 打断时 settleIntroX 会把 lp.x 拉回这里，气泡 translationX 归零后正好贴右。
+        introBaseX = lp.x - enterSlide
+        // 先铺透明最小态：addView 那一帧不可见，post 里扩窗+起动画，不会闪一下。
         row.alpha = 0f
         row.scaleX = ENTER_SCALE_START
         row.scaleY = ENTER_SCALE_START
 
-        runCatching { windowManager.addView(row, lp) }.onSuccess {
+        runCatching { windowManager.addView(host, lp) }.onSuccess {
             bubble = row
+            bubbleRoot = host
             params = lp
-            // 入场照 LinkGo 的胶囊：整颗从贴边侧滑回来，同时淡入。
-            // 位移走窗口 x（屏幕坐标系，不受窗口尺寸裁剪），淡入与位移同步收尾。
-            row.alpha = 0f
-            row.scaleX = ENTER_SCALE_START
-            row.scaleY = ENTER_SCALE_START
-            introAnims = listOf(
-                android.animation.ValueAnimator.ofInt(introBaseX - enterSlide, introBaseX).apply {
-                    duration = ENTER_MS
-                    interpolator = DecelerateInterpolator(1.2f)
-                    addUpdateListener { a ->
-                        lp.x = a.animatedValue as Int
-                        runCatching { windowManager.updateViewLayout(row, lp) }
-                    }
-                    start()
-                },
-                android.animation.ObjectAnimator.ofFloat(row, View.ALPHA, 0f, 1f).apply {
-                    duration = ENTER_FADE_MS
-                    // 曲线放平（1.3→0.8）：淡入是缓慢浮现，而不是前几十毫秒就糊上来
-                    interpolator = DecelerateInterpolator(0.8f)
-                    start()
-                },
-                android.animation.ObjectAnimator.ofPropertyValuesHolder(
-                    row,
-                    android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, ENTER_SCALE_START, 1f),
-                    android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, ENTER_SCALE_START, 1f),
-                ).apply {
-                    duration = ENTER_FADE_MS
-                    interpolator = DecelerateInterpolator(1.4f)
-                    start()
-                },
-            )
-            // 先按当前输入法高度夹一次，之后气泡存活期间持续跟随键盘的弹出 / 收起
+            // 等 row 量出真实宽度后一次性扩窗（只改一次窗口，不是每帧）。
+            row.post {
+                if (bubble !== row) return@post
+                val bubbleW = row.width.coerceAtLeast(1)
+                lp.width = bubbleW + enterSlide
+                lp.x = introBaseX
+                runCatching { windowManager.updateViewLayout(host, lp) }
+                // 容器贴左时 bubble 的左缘 = 窗口左缘；让 bubble 视觉贴右需右移：
+                // 容器宽 = bubbleW + enterSlide，bubble 贴左 → 它右缘 = 窗口左 + bubbleW；
+                // 窗口右缘 = 窗口左 + bubbleW + enterSlide（在屏外），故 bubble 初始贴左即
+                // 位于稳态贴右位置左侧 enterSlide 处。要让它从屏外滑入，起始 translationX
+                // 反而应把它推到窗口右缘 → +enterSlide，滑到 0 落在贴右位置。
+                row.translationX = enterSlide.toFloat()
+                // 动画全程用硬件层：alpha/scale 变化时 View 不再每次自建离屏层，
+                // 也不用在 alpha 到 1.0 那一帧销毁它。实测 alpha 到 1.0 发生在 565ms，
+                // 恰好是位移早已归零、画面本来静止的时刻，销毁离屏层要重新提交一次纹理，
+                // 这一帧就是「最后一下顿」。硬件层全程在位，合成路径一条到底。
+                runCatching { row.setLayerType(View.LAYER_TYPE_HARDWARE, null) }
+                // 位移走渲染线程；淡入、缩放与位移同步收尾。
+                // 三条动画的时长和插值器完全一致：这样 alpha/scale 不会在位移还没走完时
+                // 提前到终值（那会让视图丢掉带 alpha 的离屏层，合成路径中途换挡＝落位顿一下）。
+                introAnims = listOf(
+                    android.animation.ObjectAnimator.ofFloat(
+                        row, View.TRANSLATION_X, enterSlide.toFloat(), 0f,
+                    ).apply {
+                        duration = ENTER_MS
+                        // 长距离滑入：开头快、末段慢，落位不生硬
+                        interpolator = DecelerateInterpolator(ENTER_FACTOR)
+                        start()
+                    },
+                    android.animation.ObjectAnimator.ofFloat(row, View.ALPHA, 0f, 1f).apply {
+                        duration = ENTER_MS
+                        interpolator = DecelerateInterpolator(ENTER_FACTOR)
+                        start()
+                    },
+                    android.animation.ObjectAnimator.ofPropertyValuesHolder(
+                        row,
+                        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, ENTER_SCALE_START, 1f),
+                        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, ENTER_SCALE_START, 1f),
+                    ).apply {
+                        duration = ENTER_MS
+                        interpolator = DecelerateInterpolator(ENTER_FACTOR)
+                        // 关层必须在动画结束的下一帧：本帧画面已经静止，此时把硬件层退回
+                        // 普通绘制不会被看见。直接在 onAnimationEnd 里关会在当前帧内触发重绘。
+                        addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: android.animation.Animator) {
+                                row.post { runCatching { row.setLayerType(View.LAYER_TYPE_NONE, null) } }
+                            }
+                        })
+                        start()
+                    },
+                )
+            }
+            // 先按当前输入法高度夹一次（纯本地计算，不 fork），保证键盘开着时气泡不会出现在
+            // 键盘底下；随后气泡存活期间持续跟随键盘的弹出 / 收起。
             row.post { clampAboveIme() }
-            startImeWatch()
+            // 但**入场滑入期间不轮询**：有 root 时每一轮都要 fork 一次 `su -c dumpsys`，
+            // 760ms 的动画里要塞下 5～6 次，落位那一帧正好被抢 CPU，观感就是滑到右边停住时
+            // 掉一下帧。这里只用反射读一次（主线程、几微秒、不起进程）兜住键盘已打开的情况，
+            // 周期轮询推迟到落位之后（见 scheduleImeWatch）。
+            runCatching { refreshImeFromReflect() }
+            scheduleImeWatch()
             hideRunnable = Runnable { removeBubble(animated = true) }.also {
-                handler.postDelayed(it, SHOW_MILLIS)
+                handler.postDelayed(it, UiPrefs.bubbleShowSeconds(this@BubbleOverlayService) * 1000L)
             }
             // 复制一次就能在「日志」里看到完整判定：命中哪条规则、识别出什么链接、
             // 302 展开后是什么、最终要启动什么。用户报「不跳转」时让他把这几行发过来即可。
@@ -398,6 +451,9 @@ class BubbleOverlayService : Service() {
     }
 
     /** 键盘弹起时把气泡抬到键盘上方；不动 desiredY，所以键盘收起能回到用户记的位置。 */
+    /** 窗口操作的 root：入场扩窗后是容器 [bubbleRoot]，否则就是气泡本体 [bubble]。 */
+    private fun winRoot(): View? = bubbleRoot ?: bubble
+
     private fun clampAboveIme() {
         val view = bubble ?: return
         val lp = params ?: return
@@ -410,7 +466,7 @@ class BubbleOverlayService : Service() {
         val target = if (hasIme) minOf(desiredY, limit) else desiredY
         if (target != lp.y) {
             lp.y = target.coerceAtLeast(0)
-            runCatching { windowManager.updateViewLayout(view, lp) }
+            winRoot()?.let { runCatching { windowManager.updateViewLayout(it, lp) } }
         }
     }
 
@@ -447,9 +503,32 @@ class BubbleOverlayService : Service() {
         handler.post(runnable)
     }
 
+    /**
+     * 推迟启动键盘轮询：入场滑入结束之后，再等一个稳定期才第一次查。
+     *
+     * 有 root 时每轮轮询都要 fork 一次 `su -c "dumpsys window displays"`（实测 16～20ms 的重活）。
+     * 早前把它推到「动画结束后 40ms」，正好落在用户刚看到气泡显示完整的那一刻：
+     * 进程 fork 抢 CPU 与内存带宽，紧接着 `clampAboveIme` 还可能触发一次 updateViewLayout，
+     * 观感就是落位那一下顿住。这里留 [IME_WATCH_SETTLE_MS] 的静默期，落位彻底稳定后再开始查。
+     * 代价只是键盘若刚好在这半秒内弹起，气泡会晚半秒抬起来，比落位卡顿划算。
+     */
+    private fun scheduleImeWatch(delayMs: Long = ENTER_MS + IME_WATCH_SETTLE_MS) {
+        imeStart?.let { handler.removeCallbacks(it) }
+        val start = object : Runnable {
+            override fun run() {
+                imeStart = null
+                if (bubble != null) startImeWatch()
+            }
+        }
+        imeStart = start
+        handler.postDelayed(start, delayMs)
+    }
+
     private fun stopImeWatch() {
         imeWatch?.let { handler.removeCallbacks(it) }
         imeWatch = null
+        imeStart?.let { handler.removeCallbacks(it) }
+        imeStart = null
         lastIme = 0
         zeroStreak = 0
     }
@@ -463,15 +542,16 @@ class BubbleOverlayService : Service() {
         view.scaleX = 1f
         view.scaleY = 1f
         view.translationY = 0f
+        view.translationX = 0f  // 入场位移走 translationX，打断必须归零，否则气泡停在屏外
         settleIntroX(view)
     }
 
     /** 入场位移中途被打断：把窗口挪回终态 x，否则气泡会停在偏屏幕外的位置。 */
-    private fun settleIntroX(view: View) {
+    private fun settleIntroX(@Suppress("UNUSED_PARAMETER") view: View) {
         val lp = params ?: return
         if (introBaseX == Int.MIN_VALUE || lp.x == introBaseX) return
         lp.x = introBaseX
-        runCatching { windowManager.updateViewLayout(view, lp) }
+        winRoot()?.let { runCatching { windowManager.updateViewLayout(it, lp) } }
     }
 
     /**
@@ -489,17 +569,19 @@ class BubbleOverlayService : Service() {
         introAnims = emptyList()
         // 入场没跑完就被收掉：先把窗口 x 拉回终态，别让下一次 show 从半路起步
         bubble?.let { settleIntroX(it) }
-        val view = bubble
+        val view = bubble          // 气泡本体：淡出动画作用在它上面
+        val root = bubbleRoot ?: view  // 窗口 root：addView/removeView 必须用容器
         bubble = null
+        bubbleRoot = null
         params = null
-        if (view == null) return
+        if (view == null || root == null) return
         if (!animated) {
-            runCatching { windowManager.removeView(view) }
+            runCatching { windowManager.removeView(root) }
             return
         }
         // 上一次的淡出还没走完就来了新的：直接把它清掉，别在窗口上留两份
         fading?.let { runCatching { windowManager.removeView(it) } }
-        fading = view
+        fading = root
         val density = resources.displayMetrics.density
         android.animation.ObjectAnimator.ofPropertyValuesHolder(
             view,
@@ -516,8 +598,8 @@ class BubbleOverlayService : Service() {
             interpolator = DecelerateInterpolator(1.3f)
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
-                    runCatching { windowManager.removeView(view) }
-                    if (fading === view) fading = null
+                    runCatching { windowManager.removeView(root) }
+                    if (fading === root) fading = null
                 }
             })
             start()
@@ -608,8 +690,12 @@ class BubbleOverlayService : Service() {
                     }
                     if (swiping) {
                         params?.let { lp ->
-                            lp.x = (baseX - dx.toInt()).coerceAtLeast(-view.width)
-                            runCatching { windowManager.updateViewLayout(view, lp) }
+                            // 气泡贴右（gravity=END），右滑把 x 推向更负。原来这里
+                            // coerceAtLeast(-view.width) 只允许滑出一个气泡宽，再扣掉入场
+                            // 伸出屏幕的 enterSlide，右滑可用位移不足阈值，永远差一点弹回。
+                            // 放宽限制，允许滑出屏幕，左右滑对称。
+                            lp.x = baseX - dx.toInt()
+                            winRoot()?.let { runCatching { windowManager.updateViewLayout(it, lp) } }
                         }
                         // 越滑越淡，滑到阈值附近基本透明
                         val solid = 1f - (adx / (dismissPx * 1.4f)).coerceIn(0f, 1f)
@@ -624,7 +710,7 @@ class BubbleOverlayService : Service() {
                         val upper = if (lastIme in 1 until screenH) lastIme - bubbleH - margin else screenH - 40
                         params?.let { lp ->
                             lp.y = (baseY + dy.toInt()).coerceIn(0, upper.coerceAtLeast(0))
-                            runCatching { windowManager.updateViewLayout(view, lp) }
+                            winRoot()?.let { runCatching { windowManager.updateViewLayout(it, lp) } }
                         }
                         return@OnTouchListener true
                     }
@@ -645,7 +731,16 @@ class BubbleOverlayService : Service() {
                         swiping -> {
                             swiping = false
                             val moved = (params?.x ?: baseX) - baseX
-                            if (kotlin.math.abs(moved) > dismissPx) {
+                            // 出屏判定：气泡贴右，右滑把它推出右边界、左滑推出左边界，
+                            // 越过边界一小截（气泡宽 1/4）就算滑走，不必滑满固定像素。
+                            // 保留位移阈值兜底，左滑/快速甩动行为不变。
+                            val loc = IntArray(2)
+                            view.getLocationOnScreen(loc)
+                            val screenW = resources.displayMetrics.widthPixels
+                            val outRight = (loc[0] + view.width - screenW).coerceAtLeast(0)
+                            val outLeft = (-loc[0]).coerceAtLeast(0)
+                            val out = maxOf(outRight, outLeft)
+                            if (out > view.width * 0.25f || kotlin.math.abs(moved) > dismissPx) {
                                 flyOut(moved.toFloat())
                             } else {
                                 // 没滑够就平滑弹回原位；直接跳回看着像卡了一下
@@ -656,7 +751,7 @@ class BubbleOverlayService : Service() {
                                     addUpdateListener { a ->
                                         params?.let { lp ->
                                             lp.x = a.animatedValue as Int
-                                            runCatching { windowManager.updateViewLayout(view, lp) }
+                                            winRoot()?.let { runCatching { windowManager.updateViewLayout(it, lp) } }
                                         }
                                     }
                                     start()
@@ -702,7 +797,7 @@ class BubbleOverlayService : Service() {
             interpolator = DecelerateInterpolator(1.4f)
             addUpdateListener { a ->
                 lp.x = a.animatedValue as Int
-                runCatching { windowManager.updateViewLayout(view, lp) }
+                winRoot()?.let { runCatching { windowManager.updateViewLayout(it, lp) } }
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
@@ -863,7 +958,20 @@ class BubbleOverlayService : Service() {
 
     /** 真正的起步；[openUrl] 可能是短链展开后的地址。 */
     private fun doLaunch(pkg: String, text: String, openUrl: String, rule: DispatchRule?) {
+        // 仅当命中规则显式启用时，才请求 system_server 清空剪贴板并读回确认；失败则取消启动。
+        if (rule?.clearClipboardBeforeJump == true) {
+            val cleared = CopyDirectHook.clearClipboardViaSystem(this)
+            dbg("system clipboard clear before Taobao: $cleared")
+            if (!cleared) {
+                logDirect(rule.target, rule, rule.action, openUrl, "clipboard_clear_failed", "cancelled")
+                return
+            }
+        }
         val store = RuleStore(this)
+        // 小窗几何（设置页「使用小窗打开」关掉时为 null）：目标应用、跳板、浏览器兜底共用一份。
+        // 包名给系统算几何（MiuiMultiWindowUtils 按目标 App 定方向/尺寸/缩放）；没规则时取浏览器。
+        val smallPkg = rule?.target ?: runCatching { resolveBrowserPkg(openUrl) }.getOrNull()
+        val small = SmallWindow.bundle(this, store.loadSmallWindowMode().forCopy, smallPkg)
         val actionName = rule?.action ?: "browser"
         // 每个出口都留一条直达记录，日志页的「复制」那一栏才有内容
         fun record(result: String, via: String? = null, targetPkg: String? = rule?.target) {
@@ -876,7 +984,19 @@ class BubbleOverlayService : Service() {
         ) {
             record("fallback", "browser", targetPkg = null)
             dbg("target not installed -> browser")
-            openBrowser(openUrl, store.loadRootBoost())
+            openBrowser(openUrl, small)
+            return
+        }
+        // 规则要用捕获组拼深链，但这段文本给不出参数（微信常把分享链接截成
+        // `…/api/web/share` 这种只剩接口基地址的残片）：以前是把原始地址塞给目标
+        // 应用，应用判无效后自己转浏览器或干脆不响应，看起来就是「点了没反应」。
+        // 直接交浏览器，行为可预期。口令类（OPEN_COPY）不涉及模板，跳过。
+        if (rule != null && rule.action != DispatchRule.OPEN_COPY &&
+            UrlUtil.expandOrNull(openUrl, rule, text) == null
+        ) {
+            record("expand-fail", "browser")
+            dbg("expand-fail pkg=${rule.target} rule=${rule.name} -> browser")
+            openBrowser(openUrl, small)
             return
         }
         val intent = if (rule != null) {
@@ -895,7 +1015,7 @@ class BubbleOverlayService : Service() {
                     val launch = packageManager.getLaunchIntentForPackage(rule.target)
                     if (launch == null) {
                         record("fallback", "browser")
-                        openBrowser(openUrl, store.loadRootBoost())
+                        openBrowser(openUrl, small)
                         return
                     }
                     launch
@@ -943,33 +1063,31 @@ class BubbleOverlayService : Service() {
             }
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // 给 system_server 侧认领：同包已有小窗就复用（adopt），新建的做几何看护。
+        if (small != null) intent.putExtra(Constants.EXTRA_FREEFORM, true)
 
-        // 默认不碰 root：有悬浮窗权限就已经是后台启动的合法豁免项，
-        // 加上 system_server 侧 hook 会放行我们自己的后台启动，普通用户完全够用。
-        // 只有显式打开「用 root 加速」才走 am start，那时 su 授权框才可能出现。
-        val boost = store.loadRootBoost()
-        if (boost && startViaRoot(intent)) {
-            record("ok", "root")
-            return
-        }
+        // 不碰 root：悬浮窗权限本身就是后台启动的合法豁免项，system_server 侧还有放行 hook；
+        // 而 am start 带不了小窗几何（launchBounds），小窗会退回系统默认的窄尺寸、内容被放大。
+        // 这里原本挂着「用 root 加速」开关，开关已经从界面删掉，残留的两条 am start 分支一并清掉。
+        dbg("small=$small ${intent.dataString}")
 
         // 后台服务直接 startActivity 会被系统拦掉（logcat: Abort background activity starts from <uid>）。
-        // 正常解法是 system_server 侧的放行 hook（见 CopyDirectHook#installBackgroundStartGuard）；
-        // 这里先用 PendingIntent 发一次，它带着「可见窗口时允许启动」的声明，
-        // 系统的 ALLOW_IF_VISIBLE 判定对气泡这种可见悬浮窗通常放行。
+        // PendingIntent 带着「可见窗口时允许启动」的声明，系统的 ALLOW_IF_VISIBLE 判定
+        // 对气泡这种可见悬浮窗通常放行，这一条通道就够用。
         //
-        // 注意：不要再套一层自己的透明跳板 Activity 转发——跳板是 singleInstance 独立 task，
-        // 它 finish 掉会把刚拉起来的目标一起带走，表现就是「跳到一半又退回」，得不偿失。
-        // 有 root 就优先用 am start：HyperOS 对后台应用的 PendingIntent 有两种处理——
-        // 要么直接 CanceledException(-91)，要么「send 成功但 Activity 根本没起来」（得物就是后者），
-        // 后者在应用层无法察觉，只能靠一条可靠的通道。
-        val hasRoot = RootShell.hasRoot()
-        dbg("launch hasRoot=$hasRoot ${intent.dataString}")
-        if (hasRoot && startViaRoot(intent)) {
-            record("ok", "root")
-            dbg("launch via root")
+        // 注意：不要再套一层自己的透明跳板 Activity 转发——跳板 finish 掉会把刚拉起来的目标
+        // 一起带走，表现就是「跳到一半又退回」。跳板只在 PendingIntent 真的失败时兜底。
+        // 首选：气泡自己用 PendingIntent 直接发目标。
+        // options 里带着小窗几何和 android.pendingIntent.backgroundActivityAllowed=1，
+        // 加上气泡本身就是可见悬浮窗、system_server 侧还有我们的后台启动放行 hook，
+        // 这一步通常就能落地——全程不经过 ExLink 自己的 Activity，主界面不会被拉到前台。
+        // 以前这段排在跳板后面，等于从来没机会执行，所有复制跳转都得先让 ExLink 露脸。
+        if (pendingStart(intent, small)) {
+            record("ok", "pending")
+            dbg("launch via pendingIntent")
             return
         }
+
         // 没有 root：临时跳板先让自己处于前台，再启动目标。
         // HyperOS 的 wakepath 只在「调用方没有可见窗口」时才弹确认框，
         // 跳板在前台时它直接放行（百度网盘那条已经验证过）。
@@ -981,6 +1099,7 @@ class BubbleOverlayService : Service() {
             intent,
             openUrl,
             directHead(rule?.target, rule, actionName, openUrl),
+            small,
         )
         if (pendingStart(jump)) {
             // 这里只记「已发起」：真实结果由跳板在 startActivity 之后补一行。
@@ -989,28 +1108,24 @@ class BubbleOverlayService : Service() {
             dbg("launch via forward")
             return
         }
-        if (pendingStart(intent)) {
-            record("ok", "pending")
-            dbg("launch via pendingIntent")
-            return
-        }
 
         val handler = intent.resolveActivity(packageManager)
         if (handler == null) {
             record("fallback", "browser", targetPkg = null)
             dbg("unresolved -> browser ${intent.dataString}")
-            toast("目标不收这条链接，改用浏览器")
-            openBrowser(openUrl, boost)
+            toast(Str.t("目标应用不接受此链接，改用浏览器"))
+            openBrowser(openUrl, small)
             return
         }
-        runCatching { startActivity(intent) }.onSuccess {
+        runCatching {
+            if (small != null) startActivity(intent, small) else startActivity(intent)
+        }.onSuccess {
             record("ok", "start")
         }.onFailure {
             record("failed", "start")
             dbg("startActivity failed ${it.javaClass.simpleName}")
-            if (boost && startViaRoot(intent)) return
-            toast("启动失败 " + it.javaClass.simpleName)
-            openBrowser(openUrl, boost)
+            toast(Str.t("启动失败：%s", it.javaClass.simpleName))
+            openBrowser(openUrl, small)
         }
     }
 
@@ -1021,17 +1136,27 @@ class BubbleOverlayService : Service() {
      * starts from <uid>），用户看到的就是点了没反应。PendingIntent 默认按 ALLOW_IF_VISIBLE 判定：
      * 发起时本应用有可见窗口（我们的气泡正好可见）就放行，比走 root 或依赖系统 hook 都稳。
      */
-    private fun pendingStart(intent: Intent): Boolean = runCatching {
+    private fun pendingStart(intent: Intent, small: android.os.Bundle? = null): Boolean = runCatching {
         // requestCode 每次都不同：固定 0 会复用上一次的 PendingIntent token，
         // 第一次能起、第二次 send 到一个已结束的记录，表现成「时好时坏」。
         val requestCode = (android.os.SystemClock.uptimeMillis() % Int.MAX_VALUE).toInt()
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val pi = if (Build.VERSION.SDK_INT >= 34) {
-            val opts = ActivityOptions.makeBasic()
-            opts.setPendingIntentBackgroundActivityStartMode(
-                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
-            )
-            PendingIntent.getActivity(this, requestCode, intent, flags, opts.toBundle())
+        // 小窗几何和「后台启动豁免」都在同一个 options 里：SmallWindow 生成时已经带上
+        // setPendingIntentBackgroundActivityStartMode，这里直接复用，不再二次合并
+        // （ActivityOptions.fromBundle 是隐藏 API，进程里解不掉）。
+        val opts = small ?: runCatching {
+            if (Build.VERSION.SDK_INT >= 34) {
+                val o = ActivityOptions.makeBasic()
+                o.setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                )
+                o.toBundle()
+            } else {
+                null
+            }
+        }.getOrNull()
+        val pi = if (opts != null) {
+            PendingIntent.getActivity(this, requestCode, intent, flags, opts)
         } else {
             PendingIntent.getActivity(this, requestCode, intent, flags)
         }
@@ -1042,52 +1167,18 @@ class BubbleOverlayService : Service() {
         false
     }
 
-    /**
-     * 用 root 的 `am start` 拉起目标。
-     *
-     * 这是这一版的关键修复：气泡是后台服务，Android 10+ 不允许后台应用直接 startActivity，
-     * 目标 App 收不到就表现为「点了没反应」，之前只能靠浏览器兜底，看起来像规则不生效。
-     */
-    private fun startViaRoot(intent: Intent): Boolean {
-        if (!RootShell.hasRoot()) return false
-        val cmd = StringBuilder("am start --user 0")
-        when (intent.action) {
-            Intent.ACTION_SEND -> {
-                cmd.append(" -a android.intent.action.SEND -t 'text/plain'")
-                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-                if (!text.isNullOrBlank()) cmd.append(" --es android.intent.extra.TEXT ").append(quote(text))
-            }
-
-            else -> {
-                cmd.append(" -a android.intent.action.VIEW")
-                val data = intent.dataString
-                if (!data.isNullOrBlank()) cmd.append(" -d ").append(quote(data))
-            }
-        }
-        // 得物这类 http(s) 深链要求 CATEGORY_BROWSABLE，am start 不带 -c 会解析不到目标。
-        if (intent.categories?.contains(Intent.CATEGORY_BROWSABLE) == true) {
-            cmd.append(" -c android.intent.category.BROWSABLE")
-        }
-        val component = intent.component
-        val target = intent.`package`
-        if (component != null) {
-            cmd.append(" -n ").append(component.flattenToShortString())
-        } else if (!target.isNullOrBlank()) {
-            cmd.append(" -p ").append(target)
-        }
-        val out = RootShell.capture(cmd.toString()) ?: return false
-        val ok = out.contains("Starting:") || out.contains("Warning: Activity not started")
-        dbg("am start ok=$ok :: " + out.trim().take(160))
-        return ok
-    }
-
-    private fun quote(raw: String): String = "'" + raw.replace("'", "'\\''") + "'"
-
     /** 兜底：规则目标起不来时至少让用户看到浏览器打开了网页。 */
-    private fun openBrowser(url: String, boost: Boolean = false) {
+    private fun openBrowser(url: String, small: android.os.Bundle? = null) {
         val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (boost && startViaRoot(intent)) return
+        if (small != null) intent.putExtra(Constants.EXTRA_FREEFORM, true)
+        // 小窗：root 的 am start 带不了 launchBounds，会退回系统默认的窄小窗（内容放大）；
+        // 走 PendingIntent（气泡可见时放行）才能把几何一起带过去。
+        if (small != null) {
+            if (pendingStart(intent, small)) return
+            runCatching { startActivity(intent, small) }
+            return
+        }
         runCatching { startActivity(intent) }
     }
 
@@ -1105,7 +1196,7 @@ class BubbleOverlayService : Service() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "复制气泡", NotificationManager.IMPORTANCE_MIN),
+                NotificationChannel(CHANNEL_ID, Str.t("复制气泡"), NotificationManager.IMPORTANCE_MIN),
             )
         }
         val intent = packageManager.getLaunchIntentForPackage(packageName)
@@ -1120,7 +1211,7 @@ class BubbleOverlayService : Service() {
         return Notification.Builder(this, CHANNEL_ID)
             // 透明小图标：前台服务的通知去不掉，但状态栏那一格可以留空
             .setSmallIcon(R.drawable.ic_stat_blank)
-            .setContentTitle("复制气泡")
+            .setContentTitle(Str.t("复制气泡"))
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setOngoing(true)
@@ -1132,13 +1223,32 @@ class BubbleOverlayService : Service() {
         private const val TAG = "ExLinkBubble"
         private const val CHANNEL_ID = "bubble_overlay"
         private const val NOTIFICATION_ID = 1001
-        private const val SHOW_MILLIS = 5000L
-        /** 入场：照 LinkGo 胶囊「从贴边侧滑回来 + 淡入」，位移距离与时长。 */
-        private const val ENTER_SLIDE_DP = 40
-        private const val ENTER_MS = 450L
-        /** 淡入与缩放比位移先收尾：位移还在走、透明度已经到 1，观感更「稳」而不是一起停。 */
-        private const val ENTER_FADE_MS = 400L
-        private const val ENTER_SCALE_START = 0.90f
+        /** 入场：从贴边侧滑回来 + 淡入，位移距离与时长。 */
+        private const val ENTER_SLIDE_DP = 170
+
+        /**
+         * 入场时长：位移、淡入、缩放**必须同时结束**。
+         *
+         * 早前是位移 760ms、淡入与缩放 620ms。620/760≈82%，动画进行到八成时 alpha 和 scale
+         * 就到终值，视图丢掉带 alpha 的离屏层，合成路径中途换挡。
+         * 现在三条一起收尾，配合全程硬件层，落位只有一次状态变化。
+         */
+        private const val ENTER_MS = 480L
+
+        /**
+         * 三路共用的减速曲线。
+         *
+         * 这个值决定「末段还有没有在动」。埋点实测 1.8 时：位移在 469ms 就归零，
+         * 而 alpha 还要从 0.9984 爬到 1.0 直到 561ms —— 最后 90ms 里画面是静止的，
+         * 只有透明度在不可见地微调，手感上就是「快到了却停住不动」。
+         * 1.15 让末段保留约七成速度（1.8 只剩三成），一路滑进去而不是蹭着停。
+         */
+        private const val ENTER_FACTOR = 1.15f
+
+        private const val ENTER_SCALE_START = 0.86f
+
+        /** 落位后的静默期：这段时间内不做任何 fork / 窗口更新，让落位这一下干净收尾。 */
+        private const val IME_WATCH_SETTLE_MS = 900L
 
         /** 反射连续读不到几次才认定键盘真的收起（约 3 × 400ms），过滤键盘动画期间的空窗。 */
         private const val IME_ZERO_CONFIRM = 3

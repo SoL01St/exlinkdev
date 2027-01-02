@@ -1,6 +1,7 @@
 package io.github.sol01st.nobrowser.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,9 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sol01st.nobrowser.core.LinkRule
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.core.TargetApp
 import io.github.sol01st.nobrowser.data.RuleStore
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -44,6 +43,7 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
 
     var enabled by remember(app.packageName) { mutableStateOf(app.enabled) }
     var askEachTime by remember(app.packageName) { mutableStateOf(app.askEachTime) }
+    var directWhenNoMatch by remember(app.packageName) { mutableStateOf(app.directWhenNoMatch) }
     var rules by remember(app.packageName) { mutableStateOf(app.rules.toList()) }
     var white by remember(app.packageName) { mutableStateOf(app.whiteUrls.toList()) }
     var editingRule by remember { mutableStateOf<LinkRule?>(null) }
@@ -68,12 +68,14 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
         enabledNew: Boolean = enabled,
         whiteDisabledNew: Set<String> = whiteDisabled,
         askNew: Boolean = askEachTime,
+        directNew: Boolean = directWhenNoMatch,
     ) {
         rules = rulesNew
         white = whiteNew
         enabled = enabledNew
         whiteDisabled = whiteDisabledNew
         askEachTime = askNew
+        directWhenNoMatch = directNew
         onSave(
             app.copy(
                 enabled = enabledNew,
@@ -81,6 +83,7 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                 whiteUrls = whiteNew.toMutableList(),
                 disabledWhiteUrls = whiteDisabledNew.toMutableSet(),
                 askEachTime = askNew,
+                directWhenNoMatch = directNew,
             ),
         )
     }
@@ -97,7 +100,7 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
         imeAware = true,
         navigationIcon = {
             GlassIconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
     ) { barHeight ->
@@ -115,12 +118,11 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
             ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            item { SectionHeader("总开关", topPadding = 2.dp) }
+            item { SectionHeader(Str.t("总开关"), topPadding = 2.dp) }
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "接管此应用",
-                        summary = "开启后需重启该应用才生效",
+                        title = Str.t("接管此应用"),
                         endActions = {
                             Switch(
                                 checked = enabled,
@@ -133,8 +135,8 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                     )
                     GroupDivider()
                     BasicComponent(
-                        title = "点击链接时先询问",
-                        summary = "开启：弹出胶囊选择；关闭：直接跳转",
+                        title = Str.t("点击链接时先询问"),
+                        summary = Str.t("开启：弹出菜单选择；关闭：直接跳转"),
                         endActions = {
                             Switch(
                                 checked = askEachTime,
@@ -145,23 +147,41 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                             )
                         },
                     )
+                    // 「先询问」关掉时未命中本来就直接交浏览器，这个开关只在询问模式下才有意义
+                    if (askEachTime) {
+                        GroupDivider()
+                        BasicComponent(
+                            title = Str.t("未命中规则时直接跳转"),
+                            summary = Str.t("开启：直接交给浏览器打开；关闭：照常弹出菜单"),
+                            endActions = {
+                                Switch(
+                                    checked = directWhenNoMatch,
+                                    onCheckedChange = {
+                                        tap()
+                                        commit(directNew = it)
+                                    },
+                                )
+                            },
+                        )
+                    }
                 }
             }
 
             // ===== 拦截规则 =====
             item {
                 SectionHeader(
-                    title = "拦截规则（${rules.size}）",
+                    title = Str.t("拦截规则（%d）", rules.size),
                     expanded = rulesExpanded,
                     onToggle = { rulesExpanded = !rulesExpanded },
                 )
             }
             if (rulesExpanded) {
                 item {
-                    GroupCard {
+                    // 折叠 / 展开时让整块卡片自己做淡入淡出 + 位置补间，别再硬切
+                    GroupCard(modifier = Modifier.animateItem()) {
                         if (rules.isEmpty()) {
                             AppText(
-                                "还没有规则。点下面的「添加规则」，填入该应用的网页 Activity 即可。",
+                                Str.t("还没有规则。点下面的「添加规则」，填入该应用的网页 Activity 即可。"),
                                 fontSize = 13.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 modifier = Modifier.padding(
@@ -175,11 +195,17 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                         }
                         rules.forEachIndexed { index, rule ->
                             if (index > 0) GroupDivider()
+                            // 拨开关时整行从 100% 淡到 45%：补间一下，别让它「闪」地变灰
+                            val ruleAlpha by animateFloatAsState(
+                                targetValue = if (rule.enabled) 1f else 0.45f,
+                                animationSpec = Motion.Fade,
+                                label = "ruleEnabledAlpha",
+                            )
                             BasicComponent(
-                                modifier = Modifier.alpha(if (rule.enabled) 1f else 0.45f),
+                                modifier = Modifier.alpha(ruleAlpha),
                                 title = rule.activityName,
-                                summary = (if (rule.isCaller()) "入口 · " else "目标 · ") +
-                                    "取值方式：" + describeKey(rule.extrasKey),
+                                summary = (if (rule.isCaller()) Str.t("入口 · ") else Str.t("目标 · ")) +
+                                    Str.t("取值方式：") + describeKey(rule.extrasKey),
                                 endActions = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Switch(
@@ -194,8 +220,8 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                                         )
                                         IconButton(onClick = { pendingDeleteRule = rule }) {
                                             Icon(
-                                                Icons.Default.Delete,
-                                                contentDescription = "删除",
+                                                NxbIcons.delete,
+                                                contentDescription = Str.t("删除"),
                                             )
                                         }
                                     }
@@ -205,8 +231,8 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                         }
                         GroupDivider()
                         BasicComponent(
-                            title = "添加规则",
-                            summary = "Activity 支持 * 通配，例如 *Browser*",
+                            title = Str.t("添加规则"),
+                            summary = Str.t("Activity 支持 * 通配，例如 *Browser*"),
                             onClick = { showRuleDialog = true },
                         )
                     }
@@ -216,17 +242,18 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
             // ===== 白名单 =====
             item {
                 SectionHeader(
-                    title = "白名单（${white.size}）",
+                    title = Str.t("白名单（%d）", white.size),
                     expanded = whiteExpanded,
                     onToggle = { whiteExpanded = !whiteExpanded },
                 )
             }
             if (whiteExpanded) {
                 item {
-                    GroupCard {
+                    // 折叠 / 展开时让整块卡片自己做淡入淡出 + 位置补间，别再硬切
+                    GroupCard(modifier = Modifier.animateItem()) {
                         if (white.isEmpty()) {
                             AppText(
-                                "还没有白名单。白名单里的域名会保持在应用内打开；写成 =mail.qq.com 表示只精确匹配这个域名（不含子域）。",
+                                Str.t("还没有白名单。白名单里的域名会保持在应用内打开；写成 =mail.qq.com 表示只精确匹配这个域名（不含子域）。"),
                                 fontSize = 13.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 modifier = Modifier.padding(
@@ -241,8 +268,13 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                         white.forEachIndexed { index, host ->
                             if (index > 0) GroupDivider()
                             val whiteOn = host !in whiteDisabled
+                            val hostAlpha by animateFloatAsState(
+                                targetValue = if (whiteOn) 1f else 0.45f,
+                                animationSpec = Motion.Fade,
+                                label = "whiteHostAlpha",
+                            )
                             BasicComponent(
-                                modifier = Modifier.alpha(if (whiteOn) 1f else 0.45f),
+                                modifier = Modifier.alpha(hostAlpha),
                                 title = host,
                                 endActions = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -260,8 +292,8 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                                         )
                                         IconButton(onClick = { pendingDeleteHost = host }) {
                                             Icon(
-                                                Icons.Default.Delete,
-                                                contentDescription = "删除",
+                                                NxbIcons.delete,
+                                                contentDescription = Str.t("删除"),
                                             )
                                         }
                                     }
@@ -271,8 +303,8 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
                         }
                         GroupDivider()
                         BasicComponent(
-                            title = "添加白名单域名",
-                            summary = "命中白名单的链接保持应用内打开",
+                            title = Str.t("添加白名单域名"),
+                            summary = Str.t("命中白名单的链接保持应用内打开"),
                             onClick = { showWhiteDialog = true },
                         )
                     }
@@ -282,8 +314,8 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
             item {
                 GroupCard(modifier = Modifier.padding(top = 10.dp)) {
                     BasicComponent(
-                        title = "按模板重置规则",
-                        summary = "恢复此应用的默认规则与白名单，保留开关设置",
+                        title = Str.t("按模板重置规则"),
+                        summary = Str.t("恢复此应用的默认规则与白名单，保留开关设置"),
                         onClick = { showResetConfirm = true },
                     )
                 }
@@ -292,8 +324,8 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
             item {
                 GroupCard {
                     BasicComponent(
-                        title = "规则说明",
-                        summary = "取值方式、通配与生效规则",
+                        title = Str.t("规则说明"),
+                        summary = Str.t("取值方式、通配与生效规则"),
                         onClick = { showTip = true },
                     )
                 }
@@ -301,105 +333,105 @@ fun EditScreen(app: TargetApp, onBack: () -> Unit, onSave: (TargetApp) -> Unit) 
         }
     }
 
-    editingRule?.let { rule ->
-        RuleEditDialog(
-            initialActivity = rule.activityName,
-            initialKey = rule.extrasKey,
-            initialScope = rule.scope,
-            onDismiss = { editingRule = null },
-            onConfirm = { activity, key, scope ->
+    // show 交给弹窗组件：外层 let 会让组件当场被摘掉，退场动画播不出来
+    val editRule = rememberLastNonNull(editingRule)
+    RuleEditDialog(
+        show = editingRule != null,
+        initialActivity = editRule?.activityName ?: "",
+        initialKey = editRule?.extrasKey ?: "ExAuto",
+        initialScope = editRule?.scope ?: LinkRule.SCOPE_TARGET,
+        onDismiss = { editingRule = null },
+        onConfirm = { activity, key, scope ->
+            val rule = editRule
+            if (rule != null) {
                 commit(
                     rulesNew = rules.map {
                         if (it === rule) it.copy(activityName = activity, extrasKey = key, scope = scope) else it
                     },
                 )
-                editingRule = null
-            },
-        )
-    }
+            }
+            editingRule = null
+        },
+    )
 
-    if (showRuleDialog) {
-        RuleEditDialog(
-            initialActivity = "",
-            initialKey = "ExAuto",
-            initialScope = LinkRule.SCOPE_CALLER,
-            onDismiss = { showRuleDialog = false },
-            onConfirm = { activity, key, scope ->
-                commit(rulesNew = rules + LinkRule(activity, key, scope = scope))
-                showRuleDialog = false
-            },
-        )
-    }
-    if (showWhiteDialog) {
-        InputDialog(
-            title = "添加白名单",
-            placeholder = "qq.com 或 =mail.qq.com",
-            onDismiss = { showWhiteDialog = false },
-            onConfirm = { value ->
-                showWhiteDialog = false
-                commit(whiteNew = white + value)
-            },
-        )
-    }
-    editingHost?.let { host ->
-        InputDialog(
-            title = "编辑白名单域名",
-            placeholder = "qq.com 或 =mail.qq.com",
-            initial = host,
-            onDismiss = { editingHost = null },
-            onConfirm = { value ->
+    RuleEditDialog(
+        show = showRuleDialog,
+        initialActivity = "",
+        initialKey = "ExAuto",
+        initialScope = LinkRule.SCOPE_CALLER,
+        onDismiss = { showRuleDialog = false },
+        onConfirm = { activity, key, scope ->
+            commit(rulesNew = rules + LinkRule(activity, key, scope = scope))
+            showRuleDialog = false
+        },
+    )
+    InputDialog(
+        show = showWhiteDialog,
+        title = Str.t("添加白名单"),
+        placeholder = Str.t("qq.com 或 =mail.qq.com"),
+        onDismiss = { showWhiteDialog = false },
+        onConfirm = { value ->
+            showWhiteDialog = false
+            commit(whiteNew = white + value)
+        },
+    )
+    val editHost = rememberLastNonNull(editingHost)
+    InputDialog(
+        show = editingHost != null,
+        title = Str.t("编辑白名单域名"),
+        placeholder = Str.t("qq.com 或 =mail.qq.com"),
+        initial = editHost ?: "",
+        onDismiss = { editingHost = null },
+        onConfirm = { value ->
+            val host = editHost
+            if (host != null) {
                 commit(
                     whiteNew = white.map { if (it == host) value else it },
                     whiteDisabledNew = if (host in whiteDisabled) (whiteDisabled - host) + value else whiteDisabled,
                 )
-                editingHost = null
-            },
-        )
-    }
-    if (showResetConfirm) {
-        SimpleDialog(
-            title = "重置规则",
-            text = "将把「${app.appName}」的规则与白名单恢复为内置模板，当前自定义内容会被覆盖。",
-            confirmText = "重置",
-            onDismiss = { showResetConfirm = false },
-            onConfirm = {
-                showResetConfirm = false
-                val tpl = store.templateFor(app.packageName)
-                if (tpl == null) {
-                    HintState.show("没有这个应用的内置模板")
-                } else {
-                    commit(
-                        rulesNew = tpl.rules.toList(),
-                        whiteNew = tpl.whiteUrls.toList(),
-                        whiteDisabledNew = emptySet(),
-                    )
-                    HintState.show("已按模板重置")
-                }
-            },
-        )
-    }
-    if (showTip) {
-        SimpleDialog(
-            title = "规则说明",
-            text = "匹配对象\n" +
-                "· 入口（发起方）：只有这些页面里点出去的链接才进入判定，推荐。没登记的入口" +
-                "（扫一扫、钱包账单、服务栏、小程序）一律放行。\n" +
-                "· 目标（网页容器）：按 Intent 指向的 Activity 匹配。应用配了入口规则时，" +
-                "目标规则只作为附加限制，必须同时命中。\n" +
-                "支持 * 和 ? 通配，不区分大小写。\n\n" +
-                "取值方式\n" +
-                "· ExDat：只读取 Intent.data\n" +
-                "· ExAuto：优先 Intent.data；取不到时在网页容器里嗅探\n" +
-                "· 其它：按对应 key 读取 extras 或 Bundle，取不到再退回 Intent.data\n\n" +
-                "白名单\n" +
-                "· 写 qq.com：相等或子域都放行（wx.qq.com 也算命中）\n" +
-                "· 写 =mail.qq.com：只放行这个域名本身，不含子域\n" +
-                "· 钉钉、贴吧、QQ 邮箱会把外链包在自家域名下中转，这类域名不要用后缀匹配\n\n" +
-                "单条开关\n" +
-                "每条规则和白名单右侧都有独立开关，关掉的条目立即不参与匹配。",
-            onDismiss = { showTip = false },
-        )
-    }
+            }
+            editingHost = null
+        },
+    )
+    SimpleDialog(
+        show = showResetConfirm,
+        title = Str.t("重置规则"),
+        text = Str.t("将把「%s」的规则与白名单恢复为内置模板，当前自定义内容会被覆盖。", app.appName),
+        confirmText = Str.t("重置"),
+        onDismiss = { showResetConfirm = false },
+        onConfirm = {
+            showResetConfirm = false
+            val tpl = store.templateFor(app.packageName)
+            if (tpl == null) {
+                HintState.show(Str.t("该应用没有内置模板"))
+            } else {
+                commit(
+                    rulesNew = tpl.rules.toList(),
+                    whiteNew = tpl.whiteUrls.toList(),
+                    whiteDisabledNew = emptySet(),
+                )
+            }
+        },
+    )
+    SimpleDialog(
+        show = showTip,
+        title = Str.t("规则说明"),
+        text = Str.t("匹配对象") + "\n" +
+            Str.t("· 入口：只有这些页面发起的链接参与判定。未登记的入口（扫码、钱包、服务栏、小程序）一律放行。") + "\n" +
+            Str.t("· 目标：按 Intent 指向的 Activity 匹配。有入口规则时，目标规则作为附加限制，需同时命中。") + "\n" +
+            Str.t("支持 * 和 ? 通配，不区分大小写。") + "\n\n" +
+            Str.t("取值方式") + "\n" +
+            Str.t("· ExDat：只读取 Intent.data") + "\n" +
+            Str.t("· ExAuto：优先 Intent.data；取不到时在网页容器里嗅探") + "\n" +
+            Str.t("· 其它：按对应 key 读取 extras 或 Bundle，取不到再退回 Intent.data") + "\n\n" +
+            Str.t("白名单") + "\n" +
+            Str.t("· 写 qq.com：自身与子域都放行（wx.qq.com 也算命中）") + "\n" +
+            Str.t("· 写 =mail.qq.com：只放行这个域名本身，不含子域") + "\n" +
+            Str.t("· 钉钉、贴吧、QQ 邮箱会把外链包在自家域名下，此类域名勿用后缀匹配") + "\n\n" +
+            Str.t("单条开关") + "\n" +
+            Str.t("规则与白名单右侧均有独立开关，关闭后立即不参与匹配。"),
+        onDismiss = { showTip = false },
+    )
 
     DeleteConfirmDialogs(
         pendingRule = pendingDeleteRule,
@@ -428,28 +460,31 @@ private fun DeleteConfirmDialogs(
     onDismissHost: () -> Unit,
     onConfirmHost: () -> Unit,
 ) {
-    pendingRule?.let {
-        SimpleDialog(
-            title = "删除规则",
-            text = "确定删除这条规则？\n\n${it.activityName}\n取值方式：${describeKey(it.extrasKey)}",
-            confirmText = "删除",
-            onDismiss = onDismissRule,
-            onConfirm = onConfirmRule,
-        )
-    }
-    pendingHost?.let {
-        SimpleDialog(
-            title = "删除白名单",
-            text = "确定删除白名单域名「$it」？",
-            confirmText = "删除",
-            onDismiss = onDismissHost,
-            onConfirm = onConfirmHost,
-        )
-    }
+    // 退场期间 pending 已被置空，用 rememberLastNonNull 留住最后一份
+    val rule = rememberLastNonNull(pendingRule)
+    SimpleDialog(
+        show = pendingRule != null,
+        title = Str.t("删除规则"),
+        text = rule?.let {
+            Str.t("确定删除这条规则？\n\n%s\n取值方式：%s", it.activityName, describeKey(it.extrasKey))
+        } ?: "",
+        confirmText = Str.t("删除"),
+        onDismiss = onDismissRule,
+        onConfirm = onConfirmRule,
+    )
+    val host = rememberLastNonNull(pendingHost)
+    SimpleDialog(
+        show = pendingHost != null,
+        title = Str.t("删除白名单"),
+        text = host?.let { Str.t("确定删除白名单域名「%s」？", it) } ?: "",
+        confirmText = Str.t("删除"),
+        onDismiss = onDismissHost,
+        onConfirm = onConfirmHost,
+    )
 }
 
 private fun describeKey(key: String): String = when (key) {
-    "ExAuto" -> "自动嗅探链接"
+    "ExAuto" -> Str.t("自动嗅探链接")
     "ExDat" -> "Intent.data"
     else -> key
 }

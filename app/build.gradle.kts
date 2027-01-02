@@ -7,6 +7,14 @@ plugins {
     id("org.jetbrains.compose")
 }
 
+// 更新日志：应用内「更新日志」页读 assets/changelog.md。
+// 内容直接取仓库根目录的 CHANGELOG.md，构建时复制过去，避免两份内容各改各的。
+val syncChangelog by tasks.registering(Copy::class) {
+    from(rootProject.file("CHANGELOG.md"))
+    into(layout.projectDirectory.dir("src/main/assets"))
+    rename { "changelog.md" }
+}
+
 android {
     namespace = "io.github.sol01st.nobrowser"
     compileSdk = 37
@@ -17,8 +25,8 @@ android {
         applicationId = "io.github.sol01st.nobrowser"
         minSdk = 33
         targetSdk = 34
-        versionCode = 39
-        versionName = "5.0.7"
+        versionCode = 49
+        versionName = "5.1.7"
     }
 
     // AGP 9 起 defaultConfig.resourceConfigurations 被移除，改用 androidResources.localeFilters
@@ -91,6 +99,11 @@ android {
     }
 }
 
+// 打包前先把更新日志同步进 assets
+tasks.matching { it.name.startsWith("merge") && it.name.contains("Assets") }.configureEach {
+    dependsOn(syncChangelog)
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
@@ -101,16 +114,17 @@ dependencies {
     implementation(compose.runtime)
     implementation(compose.foundation)
     implementation(compose.ui)
-    implementation("androidx.compose.material:material-icons-core:1.7.8")
+    // 图标全部换成 miuix-icons-symbol（HyperOS Symbols 可变字重），Material 图标不再需要
     implementation("androidx.activity:activity-compose:1.12.4")
     implementation("androidx.core:core-ktx:1.16.0")
-    // A 步：升到 0.9.5-beta01，顶栏改用官方 GlassTopAppBar + progressiveBlur（miuix-glass / miuix-blur）
-    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-beta01")
-    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.5-beta01")
-    implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.5-beta01")
-    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-beta01")
-    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-beta01")
-    implementation("top.yukonga.miuix.kmp:miuix-material:0.9.5-beta01")
+    // Miuix 0.9.5-rc06：整套统一版本。rc03 起图标体系换成 miuix-icons-symbol（可变字重符号），
+    // 旧的 miuix-icons（静态矢量）停更在 rc02，依赖已被删掉的 MiuixIcons$Medium 等嵌套类。
+    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-material:0.9.5-rc06")
     // 真毛玻璃：提示条采样自己下层的内容再模糊（Android 12+ 走 RenderEffect，低版本自动回退成半透明底）
     implementation("dev.chrisbanes.haze:haze:1.6.10")
 
@@ -122,4 +136,7 @@ dependencies {
     // LSPosed 的 service 通道：作用域读写 + 远程配置下发，全程不需要 root。
     // 自带 XposedProvider（authority 为 ${applicationId}.XposedService），由框架把 binder 送进来。
     implementation("io.github.libxposed:service:102.0.0")
+
+    // 小窗：解开 android.app.ActivityOptions 的隐藏 API 限制（宿主进程内生效，不需要 root）
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
 }

@@ -67,5 +67,5 @@ object SnapshotApply {
 
     /** 让 Xposed 侧立刻看到新配置；阻塞，必须在 IO 线程调用。 */
     fun publish(context: Context, store: RuleStore, apps: List<TargetApp>): Boolean =
-        ScopeManager.publishConfig(context, store.exportJson(apps))
+        ScopeManager.publishConfig(store.exportJson(apps))
 }

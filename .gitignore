@@ -15,5 +15,8 @@ captures/
 *.apk
 .upgrade-backup-*/
 
+# 更新日志：由构建任务从 CHANGELOG.md 自动同步进 assets，不入库
+app/src/main/assets/changelog.md
+
 # ui 结构改造前的整目录备份
 .backup-*/

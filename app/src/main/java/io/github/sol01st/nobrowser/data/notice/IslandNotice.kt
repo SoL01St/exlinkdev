@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.os.Bundle
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.R
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,7 +17,7 @@ import org.json.JSONObject
  * 全部走 `miui.focus.*` 这一组 extras，不需要任何权限；能不能真的显示成卡片，
  * 取决于小米那边的白名单（见设置页的说明）。
  *
- * 这套结构是照着 HyperCopy 反编译出来的 `miui_island` 分支 1:1 还原的，不是猜的：
+ * 这套结构是按系统 `miui.focus.*` extras 协议实测出来的，不是猜的：
  *  - Bundle 侧：`miui.focus.version=2`、`miui.focus.type=1`、
  *    `miui.focus.actions`（里面是 `miui.focus.action_jump_0` → Notification.Action）、
  *    `miui.focus.pics`（`pic_app_icon` / `pic_arrow_right` 两张图）。
@@ -27,7 +28,7 @@ import org.json.JSONObject
  * 一个按钮时字段名是 `actions`（数组，但只放 1 个），多于一个才是 `textButton`。
  * 只塞图片（我们改版前就是这么干的）系统不会画按钮，只把那枚图贴上去。
  *
- * 布局沿用 HyperCopy：图标 + 文字都塞在 `bigIslandArea.imageTextInfoLeft`，
+ * 布局按系统渲染要求：图标 + 文字都塞在 `bigIslandArea.imageTextInfoLeft`，
  * 右侧图片走 `bigIslandArea.picInfo`。两行文字里 `frontTitle` 是小字（上行）、
  * `title` 是大字（下行）。
  */
@@ -38,7 +39,7 @@ object IslandNotice {
     private const val KEY_ACTION = "miui.focus.action_jump_0"
 
     /** 右侧按钮上的字。 */
-    private const val ACTION_TITLE = "前往"
+    private val ACTION_TITLE: String get() = Str.t("前往")
 
     /**
      * @param appName 大卡上行的小字，直接用应用名

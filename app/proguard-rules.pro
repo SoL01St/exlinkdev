@@ -30,3 +30,5 @@
 # focus-api：参数用 kotlinx.serialization 生成 $$serializer，裁剪会丢字段
 -keep class com.xzakota.hyper.notification.** { *; }
 -dontwarn com.xzakota.hyper.notification.**
+-keep class org.lsposed.hiddenapibypass.** { *; }
+-dontwarn org.lsposed.hiddenapibypass.**

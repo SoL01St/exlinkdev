@@ -1,15 +1,12 @@
 package io.github.sol01st.nobrowser.ui
 
 import androidx.activity.compose.BackHandler
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.draw.alpha
 import io.github.sol01st.nobrowser.BuildConfig
 import androidx.compose.animation.core.animateFloatAsState
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.GridView
-import top.yukonga.miuix.kmp.icon.extended.Home
-import top.yukonga.miuix.kmp.icon.extended.Link
-import top.yukonga.miuix.kmp.icon.extended.Settings
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -21,13 +18,9 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.background
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.border
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -46,7 +39,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -60,6 +52,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -71,6 +64,11 @@ import io.github.sol01st.nobrowser.data.FrameworkInfo
 import io.github.sol01st.nobrowser.data.ModuleState
 import io.github.sol01st.nobrowser.data.RuleStore
 import io.github.sol01st.nobrowser.data.ScopeManager
+import io.github.sol01st.nobrowser.data.UiPrefs
+import io.github.sol01st.nobrowser.core.LangState
+import io.github.sol01st.nobrowser.core.Str
+import io.github.sol01st.nobrowser.data.UpdateChecker
+import io.github.sol01st.nobrowser.data.UpdateNotifier
 import io.github.sol01st.nobrowser.data.XposedConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -84,12 +82,10 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.Backdrop
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.clickable
 
 enum class Tab { Home, Apps, Rules, Settings }
 
@@ -98,6 +94,8 @@ private fun Route.saveKey(): String = when (this) {
     Route.Root -> "root"
     Route.Add -> "add"
     Route.About -> "about"
+    Route.AboutApp -> "aboutApp"
+    Route.Changelog -> "changelog"
     Route.Logs -> "logs"
     Route.Backup -> "backup"
     Route.BackupRecords -> "backupRecords"
@@ -105,6 +103,9 @@ private fun Route.saveKey(): String = when (this) {
     Route.Notice -> "notice"
     Route.CopyBlocklist -> "copyBlocklist"
     Route.CopyBlockPicker -> "copyBlockPicker"
+    Route.Gesture -> "gesture"
+    Route.ClickAllow -> "clickAllow"
+    Route.BackgroundRun -> "backgroundRun"
     is Route.Edit -> "edit:" + pkg
 }
 
@@ -113,6 +114,11 @@ private fun Route.depth(): Int = when (this) {
     Route.Root -> 0
     // 黑名单里的「添加应用」是三级页，从黑名单页进入也要算前进
     Route.CopyBlockPicker -> 2
+    // 更新日志在「版本信息」下面，是它的下一层，从版本信息进入算前进
+    Route.Changelog -> 2
+    // 快照记录、导出规则同样是「备份与恢复」下面的下一层
+    Route.BackupRecords -> 2
+    Route.ExportRules -> 2
     else -> 1
 }
 
@@ -120,9 +126,15 @@ sealed interface Route {
     data object Root : Route
     data object Add : Route
     data object About : Route
+    /** 关于应用：三条使用说明，从首页入口进入。 */
+    data object AboutApp : Route
+
+    /** 更新日志：查看历史版本的更新内容。 */
+    data object Changelog : Route
+
     data class Edit(val pkg: String) : Route
 
-    /** 模块日志页：只读展示 HookEngine 的判定日志。 */
+    /** 日志页：规则自检 + HookEngine 判定日志，一个入口。 */
     data object Logs : Route
 
     /** 备份与恢复页：创建快照 / 打开记录 / 云端配置 / 导入导出。 */
@@ -136,6 +148,15 @@ sealed interface Route {
 
     /** 复制直达黑名单：这些应用复制内容时不弹气泡与通知。 */
     data object CopyBlocklist : Route
+
+    /** 胶囊手势：四个手势各自的动作。 */
+    data object Gesture : Route
+
+    /** 点击跳转白名单：这些「应用 + 规则」下次点击直接跳、不再弹胶囊。 */
+    data object ClickAllow : Route
+
+    /** 后台运行建议：电池优化与自启动设置。 */
+    data object BackgroundRun : Route
 
     /** 黑名单的「添加应用」页：勾选若干应用后批量拉黑。 */
     data object CopyBlockPicker : Route
@@ -155,6 +176,13 @@ fun AppRoot() {
     var tab by remember { mutableStateOf(Tab.Home) }
     /** 规则页进入编辑态时收起底栏，编辑页要给表单留出整屏。 */
     var dispatchEditing by remember { mutableStateOf(false) }
+    // 应用页排序模式：提到这一层，返回键 / 离开 tab 时统一退出，避免切回来还停在排序态。
+    var appsSorting by remember { mutableStateOf(false) }
+    // 离开应用页（返回键回首页 / 底栏切换 / 手指滑页）就退出排序模式，
+    // 否则 Pager 连续组合会保留 AppsScreen 的排序态，切回来还停在排序里。
+    LaunchedEffect(tab) {
+        if (tab != Tab.Apps) appsSorting = false
+    }
     // 共用加号的计数：应用页直接跳 Route.Add，规则页靠这个值通知 DispatchScreen 进入新建态
     var ruleAddTick by remember { mutableStateOf(0) }
     var route by remember { mutableStateOf<Route>(Route.Root) }
@@ -184,7 +212,7 @@ fun AppRoot() {
     val installedPkgSet = remember(installed) { installed.mapTo(HashSet()) { it.pkg } }
     var moduleEnabled by remember { mutableStateOf<Boolean?>(null) }
     /** 卡片第三行：版本 + 框架名与版本，取不到框架时只留版本。 */
-    var frameworkLine by remember { mutableStateOf("v" + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")") }
+    var frameworkLine by remember { mutableStateOf(BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")") }
     var installedLoaded by remember { mutableStateOf(false) }
     // 提到这一层：进出二级页后返回时保留滚动位置
     val homeListState = rememberLazyListState()
@@ -204,7 +232,46 @@ fun AppRoot() {
 
     // 首页概览用：规则条数、各开关的当前值
     var ruleCount by remember { mutableStateOf(0) }
+    var ruleEnabledCount by remember { mutableStateOf(0) }
     var rulesOn by remember { mutableStateOf(store.loadRulesEnabled()) }
+
+    /**
+     * 有新版本时首页顶部显示提示卡。
+     *
+     * 系统通知可能被用户在系统设置里关掉（很多 ROM 默认关），所以应用内提示才是主手段，
+     * 通知只是补充。这里在进 App 时读一次缓存：自动检查发现新版本会把它写进
+     * `update_cached_new_version`，用户忽略的版本记在 `update_ignored_version`。
+     */
+    var updateVersion by remember {
+        mutableStateOf(
+            UpdateChecker.cachedLatest(context, BuildConfig.VERSION_NAME)
+                ?.takeIf { it != UiPrefs.updateIgnoredVersion(context) },
+        )
+    }
+
+    /** 打开下载页：官方打不开就退到国内镜像。 */
+    fun openUpdate(version: String) {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.RELEASES_PAGE))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure {
+            runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.MIRROR_PAGE))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
+    }
+
+    /** 重新读一遍缓存里的新版本，决定首页提示卡要不要显示。 */
+    fun syncUpdateCard() {
+        val cached = UpdateChecker.cachedLatest(context, BuildConfig.VERSION_NAME)
+        val ignored = UiPrefs.updateIgnoredVersion(context)
+        updateVersion = cached?.takeIf { it != ignored }
+    }
     // 路由切换时把每个页面的可保存状态（顶栏折叠量、列表位置、滚动位置…）存起来，
     // 返回时原样恢复。AnimatedContent 默认会直接销毁旧页面，rememberSaveable 也就没了。
     val routeStates = rememberSaveableStateHolder()
@@ -214,11 +281,47 @@ fun AppRoot() {
     // 「折叠状态下切走再切回，标题回闪一下、列表跳回顶部」。
     LaunchedEffect(tab) {
         if (tab == Tab.Home) {
-            ruleCount = store.loadDispatch().size
+            val rules = store.loadDispatch()
+            ruleCount = rules.size
+            ruleEnabledCount = rules.count { it.enabled }
             rulesOn = store.loadRulesEnabled()
+            // 顺带同步新版本提示：在「版本信息」页手动查过、或后台自动检查刚跑完，
+            // 回到首页都要能看到提示卡
+            syncUpdateCard()
         }
     }
+
+    /**
+     * 自动检查更新：开关打开时，进 App 后台查一次版本号。
+     *
+     * 放在这里而不是 Application 里，是为了拿到结果能直接更新首页的提示卡状态。
+     * （Application.onCreate 那次检查只能发通知，用户看不到界面上的变化。）
+     * 检查走网络，放在 IO 线程，不挡界面。
+     */
+    LaunchedEffect(Unit) {
+        if (!UiPrefs.autoCheckUpdate(context)) return@LaunchedEffect
+        val result = withContext(Dispatchers.IO) { UpdateChecker.check() }
+        if (result is UpdateChecker.Result.Newer) {
+            UpdateChecker.saveLatest(context, result.version)
+            UpdateNotifier.notifyNewVersion(context, result.version)
+            syncUpdateCard()
+        }
+    }
+
+    // 从「版本信息」页退回首页时也要同步：在那儿手动查过更新，卡片得跟着出现。
+    // （上面那个 LaunchedEffect(tab) 只在切 tab 时触发，从二级页返回不算切 tab。）
+    LaunchedEffect(route) {
+        if (route is Route.Root) syncUpdateCard()
+    }
     val tap = rememberTapHaptics()
+
+    // 冷启动读一次语言：早于任何页面首帧，避免先中文闪一下再变英文。
+    // 之后切换由设置页直接改 LangState（mutableStateOf），Compose 自动重组，不用 recreate。
+    // Load persisted language synchronously before child screens compose, so nested page titles
+    // do not briefly render with the default Chinese state.
+    // LangState.load 会同时定下「用户选的」与「实际生效的」：
+    // 跟随系统这一档要按系统 locale 解析，不能直接当语言用。
+    remember(context) { LangState.load(context); Unit }
 
     LaunchedEffect(Unit) {
         installed = withContext(Dispatchers.IO) { InstalledApps.load(context) }
@@ -226,6 +329,11 @@ fun AppRoot() {
         moduleEnabled = if (!info.connected) null else info.runningTargets > 0
         frameworkLine = frameworkLineOf(info)
         installedLoaded = true
+        // 旧版本为了接管系统那颗气泡，会自动把「澎湃 AI 引擎」勾进作用域；
+        // 现在气泡完全独立，首次初始化时顺手把它摘掉（幂等，只改本模块的 scope）。
+        if (info.connected && Constants.COPY_DIRECT_HOST in info.scope) {
+            withContext(Dispatchers.IO) { ScopeManager.removeScope(Constants.COPY_DIRECT_HOST) }
+        }
         // 闹钟在重启后会丢，每次进应用补挂一次（周期与开关在 AutoBackup 里读）；
         // 顺手看看有没有「已经到点但没跑成」的那一轮，补做一次。
         withContext(Dispatchers.IO) {
@@ -235,7 +343,7 @@ fun AppRoot() {
         // 内置规则刚升级过：重发配置文件，注入侧（微信等）才会读到新的规则与白名单
         if (store.consumeMigration()) {
             val json = store.exportJson(store.load())
-            withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
+            withContext(Dispatchers.IO) { ScopeManager.publishConfig(json) }
         }
     }
 
@@ -247,8 +355,11 @@ fun AppRoot() {
                     val info = withContext(Dispatchers.IO) { ModuleState.query() }
                     moduleEnabled = if (!info.connected) null else info.runningTargets > 0
                     frameworkLine = frameworkLineOf(info)
+                    if (info.connected && Constants.COPY_DIRECT_HOST in info.scope) {
+                        withContext(Dispatchers.IO) { ScopeManager.removeScope(Constants.COPY_DIRECT_HOST) }
+                    }
                     val json = store.exportJson(apps)
-                    withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
+                    withContext(Dispatchers.IO) { ScopeManager.publishConfig(json) }
                 }
             } else {
                 moduleEnabled = null
@@ -267,118 +378,22 @@ fun AppRoot() {
         store.save(list)
         scope.launch {
             val json = store.exportJson(list)
-            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
+            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(json) }
             if (!ok) {
-                HintState.show("配置下发失败：LSPosed 未连接，且没有 root 权限")
+                HintState.show(Str.t("规则未下发：LSPosed 未连接"))
             }
         }
     }
 
-    /**
-     * 恢复配置之后统一收尾：写回状态、把作用域同步成新配置、通知 Xposed 侧。
-     *
-     * 作用域只同步「本模块管理的那批已安装应用」：syncAll 是「多退少补」，
-     * 直接把目标列表丢进去会把用户手动勾的系统框架 / 系统界面作用域删掉，
-     * 复制直达的 A 通道（system_server 侧）随之静默失效。
-     */
+    /** 恢复配置之后统一收尾：写回状态并下发配置（persist 里会通知 Xposed 侧）。 */
     fun applyRestored(restored: List<TargetApp>) {
         persist(restored)
-        scope.launch {
-            val installedPkgs = installed.map { it.pkg }.toHashSet()
-            withContext(Dispatchers.IO) {
-                val current = ScopeManager.readScope()
-                val wanted = restored
-                    .filter { it.enabled && it.packageName in installedPkgs }
-                    .map { it.packageName }
-                if (current == null) {
-                    ScopeManager.syncAll(wanted)
-                } else {
-                    val managed = current.filter { it in installedPkgs }.toSet()
-                    ScopeManager.syncAll((current - managed) + wanted)
-                }
-            }
-        }
     }
 
-    fun markFirstTime(pkg: String) {
-        val prefs = context.getSharedPreferences("nxb_notified", android.content.Context.MODE_PRIVATE)
-        val notified = prefs.getStringSet("pkg", emptySet())?.toMutableSet() ?: mutableSetOf()
-        if (pkg !in notified) {
-            notified.add(pkg)
-            prefs.edit().putStringSet("pkg", notified).apply()
-            HintState.show("已加入 LSPosed 作用域，重启该应用后接管才会生效")
-        }
-    }
-
-    // refreshing 只驱动应用页的下拉刷新动画；root 同步的状态单独用一个不驱动 UI 的标志，
-    // 这样未授权 root 时（su 会卡在授权上）也不会把界面顶在刷新态。
+    // refreshing 只驱动应用页的下拉刷新动画。
     var refreshing by remember { mutableStateOf(false) }
-    var syncingScope by remember { mutableStateOf(false) }
 
-    fun syncFromScope(silent: Boolean = false) {
-        if (syncingScope) return
-        scope.launch {
-            syncingScope = true
-            try {
-                val remote = withContext(Dispatchers.IO) { ScopeManager.readScope() }
-                val installedPkgs = installed.map { it.pkg }.toHashSet()
-                when {
-                    remote == null -> if (!silent) {
-                        HintState.show("读取 LSPosed 作用域失败：未连接到框架，请先在 LSPosed 里启用本模块")
-                    }
-                    remote.isEmpty() -> {
-                        val pkgs = apps.filter { it.enabled && it.packageName in installedPkgs }
-                            .map { it.packageName }
-                        val ok = withContext(Dispatchers.IO) {
-                            ScopeManager.syncAll(pkgs) &&
-                                ScopeManager.publishConfig(context, store.exportJson(apps))
-                        }
-                        if (!silent) {
-                            HintState.show(
-                                if (ok) "已把当前接管的应用写入 LSPosed" else "写入 LSPosed 作用域失败",
-                            )
-                        }
-                    }
-                    else -> {
-                        val updated = apps.map { app ->
-                            if (app.packageName in installedPkgs) {
-                                app.copy(enabled = app.packageName in remote)
-                            } else {
-                                app
-                            }
-                        }
-                        persist(updated)
-                        if (!silent) HintState.show("已同步 LSPosed 作用域（${remote.size} 个应用）")
-                    }
-                }
-                val info = withContext(Dispatchers.IO) { ModuleState.query() }
-                moduleEnabled = if (!info.connected) null else info.runningTargets > 0
-                frameworkLine = frameworkLineOf(info)
-            } catch (e: Exception) {
-                android.util.Log.w("ExLinkNoBrowser", "syncFromScope failed", e)
-            } finally {
-                // 无论成功、失败还是异常都要复位，不然刷新功能会永久失效
-                syncingScope = false
-            }
-        }
-    }
-
-    LaunchedEffect(installed) {
-        if (installed.isEmpty()) return@LaunchedEffect
-        // 旧版本为了接管系统那颗气泡，会自动把「澎湃 AI 引擎」勾进作用域；
-        // 现在气泡完全独立，这里顺手把它摘掉（幂等，只改本模块的 scope）。
-        withContext(Dispatchers.IO) {
-            if (ScopeManager.readScope()?.contains(Constants.COPY_DIRECT_HOST) == true) {
-                ScopeManager.setScope(Constants.COPY_DIRECT_HOST, false)
-            }
-        }
-        syncFromScope(silent = true)
-    }
-
-    /**
-     * 重扫已安装应用。刚装/卸载过应用时用（应用页下拉、「添加应用」页）。
-     * root 同步单独在后台跑，可能很慢甚至卡在授权上，不参与 UI 状态。
-     */
+    /** 重扫已安装应用。刚装/卸载过应用时用（应用页下拉、「添加应用」页）。 */
     fun reloadApps() {
         scope.launch {
             refreshing = true
@@ -394,41 +409,19 @@ fun AppRoot() {
             } finally {
                 refreshing = false
             }
-            syncFromScope(silent = true)
         }
     }
 
-    fun syncScope(pkg: String, enabled: Boolean, silent: Boolean = false) {
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) { ScopeManager.setScope(pkg, enabled) }
-            if (silent) return@launch
-            val msg = if (ok) {
-                // 作用域只对之后启动的进程生效，没有 root 就没法替用户杀掉目标应用
-                if (enabled) "已接管并加入 LSPosed 作用域，重启该应用后生效" else "已取消接管，作用域已移除"
-            } else {
-                "作用域同步失败：请先在 LSPosed 里启用本模块"
-            }
-            HintState.show(msg)
-        }
-    }
-
+    /** 应用接管只看本地配置：5.1.4 起点击接管走 system_server，不需要把应用勾进作用域。 */
     fun toggle(pkg: String, enabled: Boolean) {
         persist(apps.map { if (it.packageName == pkg) it.copy(enabled = enabled) else it })
-        syncScope(pkg, enabled)
     }
 
     /** 从首页移除：保留规则到用户模板，取消接管，应用回到「添加应用」列表。 */
     fun removeApp(pkg: String) {
         val target = apps.firstOrNull { it.packageName == pkg } ?: return
-        val wasEnabled = target.enabled
         store.saveUserTemplate(target)                       // 规则保留
         persist(apps.filterNot { it.packageName == pkg })
-        if (wasEnabled) {
-            // 已接管：一并取消作用域，并给一条明确的提示
-            syncScope(pkg, false, silent = true)
-            HintState.show("已移除并取消接管，规则已保留")
-        }
-        // 未接管：作用域在关闭开关时已清掉，这里不再同步、也不提示
     }
 
     fun addApp(pkg: String, label: String) {
@@ -444,7 +437,6 @@ fun AppRoot() {
                 addedByUser = true,
             ),
         )
-        syncScope(pkg, true)
     }
 
     // 底栏玻璃的采样源：录制**整页**（含每页自己的顶栏），底栏与它自己不在录制范围内，
@@ -452,10 +444,10 @@ fun AppRoot() {
     val shaderOk = remember { isRuntimeShaderSupported() }
     val pageBg = MiuixTheme.colorScheme.background
     val barBackdrop = if (shaderOk) {
-        rememberLayerBackdrop {
-            drawRect(pageBg)
-            drawContent()
-        }
+        // rc03 起 rememberLayerBackdrop 不再收 onDraw 块：底色走 backgroundColor 参数，
+        // 被录内容由组件自己 drawContent 录进去。不铺不透明底的话，
+        // 玻璃会把透明区采成半透明色块（官方指南要求）。
+        rememberLayerBackdrop(backgroundColor = pageBg)
     } else {
         null
     }
@@ -526,18 +518,18 @@ fun AppRoot() {
                                 moduleEnabled = moduleEnabled,
                                 enabledApps = apps.count { it.enabled && it.packageName in installedPkgSet },
                                 rulesCount = ruleCount,
+                                rulesEnabled = ruleEnabledCount,
                                 rulesOn = rulesOn,
                                 frameworkLine = frameworkLine,
                                 listState = homeListState,
                                 barState = homeBarState,
-                                onRefresh = {
-                                    scope.launch {
-                                        val info = withContext(Dispatchers.IO) { ModuleState.query() }
-                                        moduleEnabled = if (!info.connected) null else info.runningTargets > 0
-                                        frameworkLine = frameworkLineOf(info)
-                                        ruleCount = store.loadDispatch().size
-                                        rulesOn = store.loadRulesEnabled()
-                                    }
+                                onOpenAboutApp = { route = Route.AboutApp },
+                                onOpenVersion = { route = Route.About },
+                                updateVersion = updateVersion,
+                                onUpdateClick = { v -> openUpdate(v) },
+                                onUpdateDismiss = { v ->
+                                    UiPrefs.setUpdateIgnoredVersion(context, v)
+                                    updateVersion = null
                                 },
                             )
                         } else if (currentTab == Tab.Apps) {
@@ -545,6 +537,7 @@ fun AppRoot() {
                                 apps = apps,
                                 installed = installed,
                                 defaultPkgs = remember { store.defaultApps().map { it.packageName }.toSet() },
+                                defaultOrder = remember { store.defaultOrder() },
                                 installedLoaded = installedLoaded,
                                 listState = appsListState,
                                 barState = appsBarState,
@@ -557,12 +550,14 @@ fun AppRoot() {
                                 onOpen = { route = Route.Edit(it) },
                                 onRemoveApp = { pkg -> removeApp(pkg) },
                                 onBuiltInLongPress = {
-                                    HintState.show("内置应用不能删除，用开关关闭接管即可")
+                                    HintState.show(Str.t("内置应用不可删除，可关闭接管开关"))
                                 },
                                 onAdd = {
                                     tap()
                                     route = Route.Add
                                 },
+                                sorting = appsSorting,
+                                onSortingChange = { appsSorting = it },
                             )
                         } else if (currentTab == Tab.Rules) {
                             DispatchScreen(
@@ -578,11 +573,13 @@ fun AppRoot() {
                                 store = store,
                                 listState = settingsListState,
                                 barState = settingsBarState,
-                                onOpenAbout = { route = Route.About },
                                 onOpenLogs = { route = Route.Logs },
                                 onOpenBackup = { route = Route.Backup },
                                 onOpenNotice = { route = Route.Notice },
                                 onOpenCopyBlocklist = { route = Route.CopyBlocklist },
+                                onOpenGesture = { route = Route.Gesture },
+                                onOpenClickAllow = { route = Route.ClickAllow },
+                                onOpenBackgroundRun = { route = Route.BackgroundRun },
                             )
                         }
                         }
@@ -608,11 +605,7 @@ fun AppRoot() {
                                 app = app,
                                 onBack = { route = Route.Root },
                                 onSave = { changed ->
-                                    val previous = apps.firstOrNull { it.packageName == changed.packageName }
                                     persist(apps.map { if (it.packageName == changed.packageName) changed else it })
-                                    if (previous != null && previous.enabled != changed.enabled) {
-                                        syncScope(changed.packageName, changed.enabled)
-                                    }
                                 },
                             )
                         }
@@ -621,6 +614,15 @@ fun AppRoot() {
                     is Route.Logs -> ModuleLogScreen(onBack = { route = Route.Root })
 
                     is Route.Notice -> NoticeScreen(onBack = { route = Route.Root })
+
+                    is Route.Gesture -> GestureScreen(onBack = { route = Route.Root })
+
+                    is Route.ClickAllow -> ClickAllowScreen(
+                        store = store,
+                        onBack = { route = Route.Root },
+                    )
+
+                    is Route.BackgroundRun -> BackgroundRunScreen(onBack = { route = Route.Root })
 
                     is Route.CopyBlocklist -> CopyBlocklistScreen(
                         store = store,
@@ -633,7 +635,12 @@ fun AppRoot() {
                         onBack = { route = Route.CopyBlocklist },
                     )
 
-                    is Route.About -> AboutScreen(onBack = { route = Route.Root })
+                    is Route.About -> AboutScreen(
+                        onBack = { route = Route.Root },
+                        onOpenChangelog = { route = Route.Changelog },
+                    )
+                    is Route.Changelog -> ChangelogScreen(onBack = { route = Route.About })
+                    is Route.AboutApp -> AboutAppScreen(onBack = { route = Route.Root })
 
                     is Route.Backup -> BackupScreen(
                         apps = apps,
@@ -672,14 +679,19 @@ fun AppRoot() {
             }
             }
 
-            // 返回键：不在首页时先回到首页，首页再按才退到桌面。
+            // 返回键：应用页排序态下只退出排序（留在应用页），不跳首页、也不保存拖动；
+            // 其它情况不在首页时先回到首页，首页再按才退到桌面。
             // 二级页各自有 BackHandler（层级更深、注册更晚，会优先命中），这里只管底栏那四个页面；
             // 规则页的编辑态也交给 DispatchScreen 自己处理，不然一按就跳到首页会丢掉正在改的规则。
             BackHandler(
                 enabled = route is Route.Root && tab != Tab.Home &&
                     !(tab == Tab.Rules && dispatchEditing),
             ) {
-                tab = Tab.Home
+                if (tab == Tab.Apps && appsSorting) {
+                    appsSorting = false
+                } else {
+                    tab = Tab.Home
+                }
             }
 
             // 首页底栏：0.9.4 的 FloatingNavigationBar，浮层压在内容上，不影响任何页面的可用高度
@@ -716,10 +728,17 @@ fun AppRoot() {
                     Tab.Rules -> rulesListState.isScrollInProgress
                     else -> false
                 }
+                // 半透明时同时缩到 0.85、并且不吃点击：原来只降透明度，点击域还是完整 52dp，
+                // 滑到底部时手指一蹭就会直接跳进「新增」，看着像误触。
                 val fabAlpha by animateFloatAsState(
                     targetValue = if (scrolling) 0.4f else 1f,
-                    animationSpec = tween(220),
+                    animationSpec = Motion.Fade,
                     label = "addFabAlpha",
+                )
+                val fabScale by animateFloatAsState(
+                    targetValue = if (scrolling) 0.85f else 1f,
+                    animationSpec = Motion.Press,
+                    label = "addFabScale",
                 )
                 AnimatedVisibility(
                     visible = fabTab == Tab.Apps || fabTab == Tab.Rules,
@@ -731,8 +750,15 @@ fun AppRoot() {
                     exit = fadeOut(tween(110)) + scaleOut(animationSpec = tween(110), targetScale = 0.8f),
                 ) {
                     AddAppFab(
-                        contentDescription = if (fabTab == Tab.Rules) "新增规则" else "添加应用",
-                        modifier = Modifier.alpha(fabAlpha),
+                        contentDescription = if (fabTab == Tab.Rules) Str.t("新增规则") else Str.t("添加应用"),
+                        modifier = Modifier
+                            .alpha(fabAlpha)
+                            .graphicsLayer {
+                                scaleX = fabScale
+                                scaleY = fabScale
+                            },
+                        // 滚动中不接受点击：透明度已经降到 0.4，再能点就是纯粹误触源
+                        enabled = !scrolling,
                         onClick = {
                             tap()
                             if (fabTab == Tab.Rules) ruleAddTick++ else route = Route.Add
@@ -780,24 +806,24 @@ private fun BottomBar(
     GlassNavigationBar(
         items = listOf(
             GlassNavigationItem(
-                icon = MiuixIcons.Medium.Home,
-                label = "首页",
-                contentDescription = "首页",
+                icon = NxbIcons.home,
+                label = Str.t("首页"),
+                contentDescription = Str.t("首页"),
             ),
             GlassNavigationItem(
-                icon = MiuixIcons.Medium.GridView,
-                label = "应用",
-                contentDescription = "应用",
+                icon = NxbIcons.grid,
+                label = Str.t("应用"),
+                contentDescription = Str.t("应用"),
             ),
             GlassNavigationItem(
-                icon = MiuixIcons.Medium.Link,
-                label = "规则",
-                contentDescription = "规则",
+                icon = NxbIcons.link,
+                label = Str.t("规则"),
+                contentDescription = Str.t("规则"),
             ),
             GlassNavigationItem(
-                icon = MiuixIcons.Medium.Settings,
-                label = "设置",
-                contentDescription = "设置",
+                icon = NxbIcons.settings,
+                label = Str.t("设置"),
+                contentDescription = Str.t("设置"),
             ),
         ),
         selectedIndex = when (current) {
@@ -841,34 +867,26 @@ private fun bottomBarReservedHeight(): Dp {
 private fun AddAppFab(
     contentDescription: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    // 自绘圆钮：官方 FloatingActionButton 是 Surface，外面加 border 会被它的背景盖住，
-    // 这里直接用 Box 画「底色 + 0.5dp 描边」，深色下才不会和同色的卡片融成一片。
-    Box(
-        modifier = modifier
-            .size(52.dp)
-            .shadow(4.dp, CircleShape, clip = false)
-            .clip(CircleShape)
-            .background(MiuixTheme.colorScheme.primary)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            Icons.Default.Add,
-            contentDescription = contentDescription,
-            modifier = Modifier.size(24.dp),
-            tint = Color.White,
-        )
-    }
+    // 官方玻璃 FAB：默认 fill=primary、stroke=高光边、shape=正圆，正好替代原来手画的
+    // 「底色 + 描边 + 阴影」。GlassFAB 没有 enabled 参数，滚动禁点用 onClick 守卫保留。
+    GlassFloatingActionButton(
+        onClick = { if (enabled) onClick() },
+        modifier = modifier,
+        size = 52.dp,
+        content = {
+            Icon(
+                NxbIcons.add,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(24.dp),
+                tint = Color.White,
+            )
+        },
+    )
 }
 
 /** 卡片第三行：`v5.0.6 (38) · LSPosed 2.2.1`，框架信息取不到时只留版本。 */
-private fun frameworkLineOf(info: FrameworkInfo): String {
-    val self = "v" + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")"
-    val fw = listOfNotNull(
-        info.framework?.takeIf { it.isNotBlank() },
-        info.version?.takeIf { it.isNotBlank() },
-    ).joinToString(" ")
-    return if (fw.isEmpty()) self else self + " · " + fw
-}
+private fun frameworkLineOf(info: FrameworkInfo): String =
+    BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")"

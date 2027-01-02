@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.os.Build
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.R
 
 /**
@@ -36,7 +37,7 @@ object LiveNotice {
         text: String,
         contentIntent: PendingIntent?,
         appIcon: Bitmap? = null,
-        shortText: String = "打开中",
+        shortText: String = Str.t("打开中"),
         timeoutMs: Long = 0L,
     ): Notification? {
         if (!supported()) return null

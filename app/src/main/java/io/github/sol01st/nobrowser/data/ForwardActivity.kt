@@ -47,13 +47,14 @@ class ForwardActivity : Activity() {
 
     private fun fire() {
         val target = targetOf(intent)
+        val opts = optionsOf(intent)
         val started = target != null && runCatching {
             target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(target)
+            if (opts != null) startActivity(target, opts) else startActivity(target)
         }.isSuccess
         // 目标不收这条链接（百度网盘就是不收 http 的典型）时，至少让浏览器接住，
         // 否则用户看到的就是「点气泡只弹回 ExLink」
-        val fellBack = if (started) false else openFallback()
+        val fellBack = if (started) false else openFallback(opts)
         record(if (started) "ok" else if (fellBack) "fallback" else "failed")
         // 不要立刻 finish：刚拉起来的目标还没完成绘制，这时退掉跳板会把它一起带走
         // （表现就是「启动页闪一下又退回」）。留半秒让目标先进入前台。
@@ -65,13 +66,12 @@ class ForwardActivity : Activity() {
     }
 
     /** 回退浏览器；成功返回 true。 */
-    private fun openFallback(): Boolean {
+    private fun openFallback(opts: Bundle? = null): Boolean {
         val url = intent.getStringExtra(EXTRA_FALLBACK) ?: return false
         return runCatching {
-            startActivity(
-                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
+            val view = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (opts != null) startActivity(view, opts) else startActivity(view)
         }.isSuccess
     }
 
@@ -96,8 +96,19 @@ class ForwardActivity : Activity() {
         }
     }.getOrNull()
 
+    /** 小窗启动参数；没开小窗时是 null。 */
+    private fun optionsOf(from: Intent): Bundle? = runCatching {
+        if (Build.VERSION.SDK_INT >= 33) {
+            from.getParcelableExtra(EXTRA_OPTIONS, Bundle::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            from.getParcelableExtra(EXTRA_OPTIONS) as? Bundle
+        }
+    }.getOrNull()
+
     companion object {
         private const val EXTRA_TARGET = "target_intent"
+        private const val EXTRA_OPTIONS = "target_options"
         private const val EXTRA_FALLBACK = "fallback_url"
         private const val EXTRA_RECORD = "record_head"
 
@@ -107,10 +118,12 @@ class ForwardActivity : Activity() {
             target: Intent,
             fallbackUrl: String? = null,
             recordHead: String? = null,
+            options: Bundle? = null,
         ): Intent =
             Intent(context, ForwardActivity::class.java)
                 .putExtra(EXTRA_TARGET, target)
                 .apply {
+                    if (options != null) putExtra(EXTRA_OPTIONS, options)
                     if (!fallbackUrl.isNullOrBlank()) putExtra(EXTRA_FALLBACK, fallbackUrl)
                     if (!recordHead.isNullOrBlank()) putExtra(EXTRA_RECORD, recordHead)
                 }

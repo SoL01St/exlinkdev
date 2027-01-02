@@ -1,5 +1,6 @@
 package io.github.sol01st.nobrowser.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import androidx.compose.foundation.Image
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -39,10 +40,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -55,28 +59,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import io.github.sol01st.nobrowser.core.LinkRule
+import io.github.sol01st.nobrowser.core.Str
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.RadioButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SearchBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
 
 import android.util.LruCache
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -91,6 +91,8 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import androidx.compose.runtime.staticCompositionLocalOf
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 
 /**
  * 页面玻璃采样源：玻璃对话框 / 玻璃弹层用它采样背后那层内容。
@@ -157,7 +159,7 @@ fun listBottomPadding(extra: Dp = 12.dp): Dp =
 fun AppSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
-    placeholder: String = "搜索应用名或包名",
+    placeholder: String = Str.t("应用名或包名"),
     modifier: Modifier = Modifier,
 ) {
     Box(modifier) {
@@ -201,24 +203,13 @@ fun NxbCard(
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val interactive = onClick != null || onLongClick != null
-    // 浅色下给卡片一层很浅的外投影，让卡片从浅灰背景上「浮」起来；
-    // 深色主题不用，否则投影在暗底上会显脏。
-    val cardShadow = if (LocalDarkTheme.current) {
-        Modifier
-    } else {
-        Modifier.shadow(
-            elevation = 1.dp,
-            shape = shape,
-            clip = false,
-            ambientColor = Color.Black,
-            spotColor = Color.Black,
-        )
-    }
+    // HyperExtreme 观感：卡片靠「白卡 vs 浅灰底 + 圆角」区分，不画投影、浅色不描边。
+    // 深色下卡片与纯黑背景同色系，留一道极淡描边才分得开（HyperExtreme 深色同理）。
+    val outline = if (LocalDarkTheme.current) Modifier.border(0.5.dp, cardOutlineColor(), shape) else Modifier
     Box(
         modifier
-            .then(cardShadow)
             .clip(shape)
-            .border(0.5.dp, cardOutlineColor(), shape)
+            .then(outline)
             .then(
                 if (interactive) {
                     Modifier.combinedClickable(
@@ -268,6 +259,7 @@ fun SectionCard(
 @Composable
 fun GroupCard(
     modifier: Modifier = Modifier,
+    containerColor: Color = Color.Unspecified,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     NxbCard(
@@ -276,6 +268,7 @@ fun GroupCard(
             .padding(horizontal = 12.dp, vertical = 2.dp),
         cornerRadius = 18.dp,
         insideMargin = PaddingValues(vertical = 4.dp),
+        containerColor = containerColor,
         content = content,
     )
 }
@@ -284,7 +277,7 @@ fun GroupCard(
 @Composable
 fun NxbArrow() {
     Icon(
-        imageVector = MiuixIcons.Basic.ArrowRight,
+        imageVector = NxbIcons.chevronForward,
         contentDescription = null,
         modifier = Modifier
             .padding(start = 8.dp)
@@ -310,7 +303,7 @@ fun NxbArrowStrong() {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = MiuixIcons.Basic.ArrowRight,
+            imageVector = NxbIcons.chevronForward,
             contentDescription = null,
             modifier = Modifier.size(12.dp),
             tint = MiuixTheme.colorScheme.primary,
@@ -339,28 +332,81 @@ fun SectionHeader(
     ) {
         SmallTitle(title, modifier = Modifier.weight(1f))
         if (onToggle != null) {
+            // 折叠箭头只留一个图标：收起 0°，展开转到 180°。
+            // 原来是在 KeyboardArrowUp / Down 之间直接换 imageVector，换的那一帧没有中间态，
+            // 紧接着列表高度又是一次跳变，合起来就是「箭头闪一下、列表抖一下」。
+            val arrowAngle by animateFloatAsState(
+                targetValue = if (expanded) 180f else 0f,
+                animationSpec = Motion.Expand,
+                label = "sectionArrow",
+            )
             IconButton(onClick = onToggle) {
                 Icon(
-                    imageVector = if (expanded) {
-                        Icons.Filled.KeyboardArrowUp
-                    } else {
-                        Icons.Filled.KeyboardArrowDown
-                    },
-                    contentDescription = if (expanded) "折叠" else "展开",
+                    imageVector = NxbIcons.expandMore,
+                    contentDescription = if (expanded) Str.t("折叠") else Str.t("展开"),
                     tint = MiuixTheme.colorScheme.onBackgroundVariant,
+                    modifier = Modifier.graphicsLayer { rotationZ = arrowAngle },
                 )
             }
         }
     }
 }
 
+/**
+ * 列表行的按压反馈：按下轻微缩到 [scaleDown]，抬手弹回原位。
+ *
+ * 只「看」指针、不消费事件（走 [PointerEventPass.Initial]），所以行本身的
+ * clickable / combinedClickable / 长按拖动都还照常工作；手指位移超过 6dp 就当作
+ * 在滚列表，立刻复位，避免一边滑一边整行缩着。
+ *
+ * 只在成行的卡片上用：缩放走 graphicsLayer，不改变布局，所以行高、点击区域都不动。
+ */
+@Composable
+fun Modifier.pressScale(scaleDown: Float = 0.97f): Modifier {
+    var pressed by remember { mutableStateOf(false) }
+    var dragged by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !dragged) scaleDown else 1f,
+        animationSpec = Motion.Press,
+        label = "rowPressScale",
+    )
+    val slop = with(LocalDensity.current) { 6.dp.toPx() }
+    return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .pointerInput(slop) {
+            var travelled = 0f
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.isEmpty()) continue
+                    if (event.changes.none { it.pressed }) {
+                        pressed = false
+                        dragged = false
+                        travelled = 0f
+                        continue
+                    }
+                    if (!pressed && !dragged) {
+                        pressed = true
+                        travelled = 0f
+                    }
+                    event.changes.forEach { travelled += it.positionChange().getDistance() }
+                    if (pressed && travelled > slop) {
+                        pressed = false
+                        dragged = true
+                    }
+                }
+            }
+        }
+}
+
 @Composable
 fun GroupDivider(startIndent: Dp = 16.dp) {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = startIndent, end = 16.dp),
-        thickness = 0.5.dp,
-        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-    )
+    // KSU 风格：栏目内多行之间用留白分隔，不画可见分隔线。
+    // startIndent 参数保留以兼容现有调用点（AboutScreen 传过 16.dp）。
+    Spacer(Modifier.height(8.dp))
 }
 
 /** 进程内图标缓存：LazyColumn 反复回收时不再重复走 PackageManager。 */
@@ -395,19 +441,64 @@ fun AppIcon(pkg: String, size: Dp = 44.dp) {
     }
 }
 
-/** 统一的对话框容器：交给 Miuix GlassDialog，玻璃材质、遮罩、动画、返回手势都由组件处理。 */
+/** 统一的对话框容器：交给 Miuix GlassDialog，玻璃材质、遮罩、动画、返回手势都由组件处理。
+
+退场动画：以前这里写死 show = true，点「取消」直接把外部状态置 null，
+弹窗当场从 composition 里被摘掉，官方的缩回 + 淡出退场动画根本没机会播，
+看起来就是「点了闪一下没了」。现在自己管 visible：
+点关闭只是把 visible 置 false，GlassDialog 播完退场动画再回调 onDismissFinished，
+那时才通知外部卸载。
+
+调用方式：不要再用 `if (xxxOpen) { AppDialog(...) }` 包一层——那样外部状态一变
+组件还是会当场被摘掉，退场动画照样播不出来。正确写法是把条件交给 show 参数：
+
+    AppDialog(show = xxxOpen, onDismiss = { xxxOpen = false }) { ... }
+
+内容里如果要引用 show 为 true 时才有的数据，用 `xxx?.let { v -> ... }` 在块内自己解包。 */
 @Composable
 fun AppDialog(
+    show: Boolean = true,
     onDismiss: () -> Unit,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
+    // everShown 与 visible 分开：
+    // · everShown=false → 从来没显示过，整个组件不渲染，省一次玻璃采样
+    // · everShown=true 且 visible=false → 正在播退场动画，组件必须留在 composition 里
+    var everShown by remember { mutableStateOf(show) }
+    var visible by remember { mutableStateOf(show) }
+    LaunchedEffect(show) {
+        if (show) {
+            everShown = true
+            visible = true
+        } else if (everShown) {
+            // 只把 visible 拉下，交给 GlassDialog 播退场；播完它回调 onDismissFinished，
+            // 那时才通知外部真正卸载
+            visible = false
+        }
+    }
+    if (!everShown) return
     GlassDialog(
-        onDismissRequest = onDismiss,
-        show = true,
+        onDismissRequest = { visible = false },
+        show = visible,
+        onDismissFinished = onDismiss,
         backdrop = LocalGlassBackdrop.current,
     ) {
         Column(content = content)
     }
+}
+
+/**
+ * 记住最后一次非 null 的值。
+ *
+ * 弹窗改成用 show 参数控制显示后，退场动画播的那一瞬间状态已经被置空了
+ * （否则外部状态一变组件当场被摘掉，退场动画根本播不出来）。
+ * 弹窗内容要用的数据在退场期间也得留住，所以在这里留一份最后的非空值。
+ */
+@Composable
+fun <T : Any> rememberLastNonNull(value: T?): T? {
+    var last by remember { mutableStateOf<T?>(null) }
+    if (value != null) last = value
+    return last
 }
 
 @Composable
@@ -419,39 +510,29 @@ fun DialogAction(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val tap = rememberTapHaptics()
-    // 对话框按钮用 Miuix 原生 Button（HyperOS 风格）：默认态浅灰底黑字，primary 蓝底白字。
-    // 弹窗本身是浅色玻璃，secondaryVariant 的灰和它几乎同色，取消会「融进背景」；
-    // 所以默认态按主题叠一层反差色（与 FieldBox / ScopeSelector 同一套灰），保证能看出按钮块。
-    val normalFill = if (LocalDarkTheme.current) {
-        Color.White.copy(alpha = 0.08f)
-    } else {
-        Color.Black.copy(alpha = 0.06f)
-    }
-    val dangerFill = if (LocalDarkTheme.current) Color(0xFFC0392B) else Color(0xFFD93A32)
-    // vertical 收到 6dp，让按钮压回 40dp 高，与系统对话框一致（默认 13dp 会顶到 47dp）。
-    Button(
-        onClick = {
-            tap()
-            onClick()
-        },
+    // 对话框按钮走 Miuix 官方的 GlassDialogButton：squircle 超椭圆（不是胶囊），
+    // 按下是盖一层遮罩而不是缩放，普通按钮半透明底、主按钮实心主色、
+    // 危险操作半透明底 + 红字——和 HyperOS 系统弹窗完全一致。
+    GlassDialogButton(
+        onClick = onClick,
         modifier = modifier,
-        minWidth = 58.dp,
-        minHeight = 40.dp,
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-        colors = when {
-            destructive -> ButtonDefaults.buttonColors(
-                color = dangerFill,
-                contentColor = Color.White,
-            )
-            primary -> ButtonDefaults.buttonColorsPrimary()
-            else -> ButtonDefaults.buttonColors(
-                color = normalFill,
-                contentColor = MiuixTheme.colorScheme.onSurface,
-            )
+        role = when {
+            destructive -> GlassDialogButtonRole.Destructive
+            primary -> GlassDialogButtonRole.Primary
+            else -> GlassDialogButtonRole.Normal
         },
+        minWidth = 0.dp,
+        minHeight = 40.dp,
+        cornerRadius = 16.dp,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        AppText(text, fontSize = 15.sp, color = LocalContentColor.current)
+        AppText(
+            text,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            color = LocalContentColor.current,
+            maxLines = 1,
+        )
     }
 }
 
@@ -500,6 +581,7 @@ private fun FieldBox(value: String, placeholder: String, onValueChange: (String)
 
 @Composable
 fun InputDialog(
+    show: Boolean = true,
     title: String,
     placeholder: String = "",
     initial: String = "",
@@ -507,15 +589,18 @@ fun InputDialog(
     onConfirm: (String) -> Unit,
 ) {
     var text by remember { mutableStateOf(initial) }
-    AppDialog(onDismiss) {
-        AppText(title, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    // 弹窗组件常驻（退场动画要靠它留在 composition 里），remember 只初始化一次；
+    // 每次重新打开时把字段刷成最新的 initial，否则第二次打开还是上一次的内容。
+    LaunchedEffect(show) { if (show) text = initial }
+    AppDialog(show = show, onDismiss = onDismiss) {
+        AppText(Str.t(title), fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(12.dp))
-        FieldBox(text, placeholder) { text = it }
+        FieldBox(text, Str.t(placeholder)) { text = it }
         Spacer(Modifier.height(14.dp))
         DialogActions {
-            DialogAction("取消", onClick = onDismiss)
+            DialogAction(Str.t("取消"), onClick = onDismiss)
             DialogAction(
-                "确定",
+                Str.t("确定"),
                 primary = true,
                 onClick = { if (text.isNotBlank()) onConfirm(text.trim()) },
             )
@@ -526,6 +611,7 @@ fun InputDialog(
 /** 规则的完整编辑对话框：匹配对象 + Activity 通配 + 取值方式。 */
 @Composable
 fun RuleEditDialog(
+    show: Boolean = true,
     initialActivity: String,
     initialKey: String,
     initialScope: String = LinkRule.SCOPE_TARGET,
@@ -535,11 +621,20 @@ fun RuleEditDialog(
     var activity by remember { mutableStateOf(initialActivity) }
     var key by remember { mutableStateOf(initialKey) }
     var scope by remember { mutableStateOf(initialScope) }
-    AppDialog(onDismiss) {
-        AppText("编辑规则", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    // 组件常驻，remember 只初始化一次；每次打开把字段刷成本次规则的值，
+    // 否则第二次编辑别的规则时输入框还是空的、保存守卫直接吞掉点击。
+    LaunchedEffect(show) {
+        if (show) {
+            activity = initialActivity
+            key = initialKey
+            scope = initialScope
+        }
+    }
+    AppDialog(show = show, onDismiss = onDismiss) {
+        AppText(Str.t("编辑规则"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(12.dp))
         AppText(
-            "匹配对象",
+            Str.t("匹配对象"),
             fontSize = 12.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
@@ -552,31 +647,31 @@ fun RuleEditDialog(
         )
         Spacer(Modifier.height(6.dp))
         AppText(
-            "入口 = 只有这些页面里点出去的链接才拦（推荐）；目标 = 按打开的网页 Activity 拦。",
+            Str.t("入口 = 只有这些页面里点出去的链接才拦（推荐）；目标 = 按打开的网页 Activity 拦。"),
             fontSize = 11.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(12.dp))
         AppText(
-            "Activity（支持 * 通配）",
+            Str.t("Activity（支持 * 通配）"),
             fontSize = 12.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(6.dp))
-        FieldBox(activity, "Activity 类名") { activity = it }
+        FieldBox(activity, Str.t("Activity 类名")) { activity = it }
         Spacer(Modifier.height(12.dp))
         AppText(
-            "取值方式（ExAuto / ExDat / extras key）",
+            Str.t("取值方式（ExAuto / ExDat / extras key）"),
             fontSize = 12.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(6.dp))
-        FieldBox(key, "ExAuto 或 extras key") { key = it }
+        FieldBox(key, Str.t("ExAuto 或 extras key")) { key = it }
         Spacer(Modifier.height(14.dp))
         DialogActions {
-            DialogAction("取消", onClick = onDismiss)
+            DialogAction(Str.t("取消"), onClick = onDismiss)
             DialogAction(
-                "保存",
+                Str.t("保存"),
                 primary = true,
                 onClick = {
                     if (activity.isNotBlank() && key.isNotBlank()) {
@@ -588,79 +683,27 @@ fun RuleEditDialog(
     }
 }
 
-/** 规则作用域的单选项：RadioButton + 文字，整行可点。 */
+/** 规则作用域的单选项：入口 / 目标，走官方 [TabRowWithContour] 的分段控件。 */
 @Composable
 private fun ScopeSelector(caller: Boolean, onSelect: (Boolean) -> Unit) {
-    // 整条一个浅底轨道：单选组原本没有任何底色，直接铺在弹窗面上会和背景连成一片。
-    val track = if (LocalDarkTheme.current) {
-        Color.White.copy(alpha = 0.06f)
-    } else {
-        Color.Black.copy(alpha = 0.05f)
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(track)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        ScopeChoice("入口", caller, Modifier.weight(1f)) { onSelect(true) }
-        ScopeChoice("目标", !caller, Modifier.weight(1f)) { onSelect(false) }
-    }
-}
-
-@Composable
-private fun ScopeChoice(
-    text: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(9.dp)
-    // 选中那块要比轨道亮一档，浅色用纯白、深色用 #3C3C3C，靠亮度差代替描边
-    val thumb = if (LocalDarkTheme.current) Color(0xFF3C3C3C) else Color.White
-    Row(
-        modifier
-            .clip(shape)
-            .then(
-                if (selected) {
-                    Modifier
-                        .background(thumb)
-                        .border(0.5.dp, MiuixTheme.colorScheme.outline, shape)
-                } else {
-                    Modifier
-                },
-            )
-            .clickable(onClick = onClick)
-            .padding(vertical = 7.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null)
-        Spacer(Modifier.width(6.dp))
-        AppText(
-            text,
-            fontSize = 14.sp,
-            color = if (selected) {
-                MiuixTheme.colorScheme.onSurface
-            } else {
-                MiuixTheme.colorScheme.onSurfaceVariantSummary
-            },
-            maxLines = 1,
-        )
-    }
+    TabRowWithContour(
+        tabs = listOf(Str.t("入口"), Str.t("目标")),
+        selectedTabIndex = if (caller) 0 else 1,
+        onTabSelected = { index -> onSelect(index == 0) },
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** 紧凑确认框：一行说明 + 一个确认按钮，不占屏。 */
 @Composable
 fun CompactConfirmDialog(
+    show: Boolean = true,
     message: String,
-    confirmText: String = "删除",
+    confirmText: String = Str.t("删除"),
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    AppDialog(onDismiss) {
+    AppDialog(show = show, onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth()) {
             AppText(message, fontSize = 15.sp, maxLines = 2)
             DialogActions {
@@ -678,15 +721,16 @@ fun CompactConfirmDialog(
  */
 @Composable
 fun SimpleDialog(
+    show: Boolean = true,
     title: String,
     text: String,
-    confirmText: String = "知道了",
+    confirmText: String = Str.t("知道了"),
     cancelText: String? = null,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit = onDismiss,
 ) {
-    AppDialog(onDismiss) {
-        AppText(title, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    AppDialog(show = show, onDismiss = onDismiss) {
+        AppText(Str.t(title), fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(10.dp))
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             text.split("\n\n").forEach { block ->
@@ -732,7 +776,26 @@ fun NxbPageScaffold(
     title: String,
     scrollBehavior: ScrollBehavior,
     largeTitle: String = title,
+    /** 副标题：交给 GlassTopAppBar，折叠态会和紧凑标题组成两行一起显示（首页、设置页用这个）。 */
     subtitle: String = "",
+    /**
+     * 只在展开态出现的副标题：不交给 [GlassTopAppBar]，由本组件画在展开层。
+     *
+     * 组件里只要 subtitle 非空就会同时画一份小副标题（TopAppBarLayout 的 `smallSubtitle`），
+     * 折叠态必然和紧凑标题挤在 52dp 里。要「折叠态只有页面名」就用这个参数：副标题跟着
+     * 大标题一起上移、在同一时刻淡出，折叠后什么都不剩。
+     */
+    floatingSubtitle: String = "",
+    /**
+     * 顶栏文字（紧凑标题）的额外透明度系数，供调用方做「淡入」。
+     *
+     * miuix 自带的紧凑标题是**突然出现**（折叠进度过 1/3 就弹出来）。
+     * 想让它跟着自己的滚动进度渐现，就传一个随进度变化的 lambda：
+     * 返回 0 完全透明、返回 1 完全不透明。
+     *
+     * 读取发生在绘制阶段，不会触发重组。
+     */
+    titleAlpha: () -> Float = { 1f },
     fallbackBarHeight: Dp = 186.dp,
     /** 页面里有输入框就传 true：给键盘让出底部空间，聚焦的输入框才滚得进可见区 */
     imeAware: Boolean = false,
@@ -747,6 +810,14 @@ fun NxbPageScaffold(
     var barHeightPx by remember { mutableIntStateOf(0) }
     val measured = with(LocalDensity.current) { barHeightPx.toDp() }
     val barHeight = if (barHeightPx > 0) measured else fallbackBarHeight
+    // 自绘副标题的高度：实测优先，首帧还没量到时用估算值，避免内容留白跳一下
+    var floatingSubtitlePx by remember { mutableIntStateOf(0) }
+    val floatingSubtitleHeight = if (floatingSubtitlePx > 0) {
+        with(LocalDensity.current) { floatingSubtitlePx.toDp() }
+    } else {
+        24.dp
+    }
+    val contentTop = if (floatingSubtitle.isEmpty()) barHeight else barHeight + floatingSubtitleHeight
 
     Scaffold(
         containerColor = MiuixTheme.colorScheme.background,
@@ -766,7 +837,31 @@ fun NxbPageScaffold(
                         .fillMaxSize()
                         .then(if (imeAware) Modifier.imePadding() else Modifier),
                 ) {
-                    content(barHeight)
+                    content(contentTop)
+                }
+            }
+            // 展开态副标题：放在采样层外面（避免把自己录进模糊背景）、顶栏下面，
+            // 用 heightOffset 跟大标题同一层上移，折叠进度 1/3 处与大标题一起淡完。
+            if (floatingSubtitle.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(top = barHeight)
+                        .onSizeChanged { floatingSubtitlePx = it.height }
+                        .graphicsLayer {
+                            translationY = scrollBehavior.state.heightOffset
+                            alpha = (1f - scrollBehavior.state.collapsedFraction * 3f)
+                                .coerceIn(0f, 1f)
+                        }
+                        .padding(horizontal = 26.dp, vertical = 2.dp),
+                ) {
+                    AppText(
+                        text = floatingSubtitle,
+                        fontSize = MiuixTheme.textStyles.body2.fontSize,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                    )
                 }
             }
             // 这里不要垫实色底：GlassTopAppBar 的前景高度比内容留白小，多出来的那条会压在
@@ -775,10 +870,13 @@ fun NxbPageScaffold(
             GlassTopAppBar(
                 title = title,
                 largeTitle = largeTitle,
-                subtitle = subtitle,
+                // 自绘模式把副标题从组件里摘掉：组件只要收到非空 subtitle，
+                // 折叠态就会画一份 smallSubtitle 挤在紧凑标题下面。
+                subtitle = if (floatingSubtitle.isEmpty()) subtitle else "",
                 backdrop = backdrop,
                 progressiveBlur = true,
                 scrollBehavior = scrollBehavior,
+                titleAlpha = titleAlpha,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth(),
@@ -803,8 +901,6 @@ fun NxbPageScaffold(
 private fun rememberPageBlurBackdrop(): LayerBackdrop? {
     if (!isRuntimeShaderSupported()) return null
     val surface = MiuixTheme.colorScheme.surface
-    return rememberLayerBackdrop {
-        drawRect(surface)
-        drawContent()
-    }
+    // rc03 起 rememberLayerBackdrop 底色走 backgroundColor 参数，内容由组件自己录
+    return rememberLayerBackdrop(backgroundColor = surface)
 }

@@ -6,23 +6,27 @@ import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
+import io.github.sol01st.nobrowser.core.ClickAllowEntry
 import io.github.sol01st.nobrowser.core.Constants
+import io.github.sol01st.nobrowser.core.LangState
 import io.github.sol01st.nobrowser.core.DispatchRule
 import io.github.sol01st.nobrowser.core.UrlUtil
 import io.github.sol01st.nobrowser.data.notice.NoticePresenter
+import org.json.JSONObject
 
 /**
- * 选择框位置的跨进程读写通道。
+ * 模块与宿主进程之间的调用通道（authority 沿用 `io.github.sol01st.nobrowser.pos`）。
  *
  * 为什么要有它：libxposed 的 `getRemotePreferences()` 在目标进程里是只读的，
- * 宿主进程拖完提示框根本写不回模块配置（写入异常被吞掉，位置永远回到默认）。
- * 这里由模块自己开一个极小的 provider，宿主用 `contentResolver.call()` 同步读写，
- * 模块设置页也可以直接用它复位。
+ * 宿主进程想读写模块配置只能由模块自己开一个极小的 provider，用
+ * `contentResolver.call()` 同步调用。
  *
- * 只认 "get" / "set" 两个方法，值只接受两个 0~1 的浮点；写坏了最多是位置不对，没有别的副作用。
+ * 现在走的都是「宿主进程拿不到 / 写不回」的东西：复制气泡的拖动偏移、
+ * 剪贴板通道心跳、配置兜底读取（system_server 里 getRemotePreferences 可能失败）、
+ * 浏览器列表、复制触发与判定日志。
  *
- * 这一份是位置的唯一权威副本：宿主读它、拖完写它，不再往 Settings.System 之类的地方同步
- * （HyperOS 不允许非系统应用写 Settings.System 的自定义 key，写只会白白多一次异常）。
+ * 以前还兼职存胶囊位置（"get" / "set" 两个方法，值是两个 0~1 的浮点）。
+ * 胶囊位置自 0e766b8 起固定跟随点击、不再可拖，那两个方法连同存储键一起删了。
  */
 class ChooserPosProvider : ContentProvider() {
 
@@ -44,7 +48,16 @@ class ChooserPosProvider : ContentProvider() {
     private var lastSources: List<String> = emptyList()
     private var lastSourceAt: Long = 0L
 
-    override fun onCreate(): Boolean = true
+    override fun onCreate(): Boolean {
+        // provider 也是独立进程：通知文案要用同一份语言
+        context?.let { LangState.load(it) }
+        return true
+    }
+
+    /** provider 是常驻的：切了语言之后要重读一次，不然通知还停在旧语言。 */
+    private fun reloadLang() {
+        context?.let { LangState.load(it) }
+    }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val ctx = context ?: return null
@@ -60,18 +73,29 @@ class ChooserPosProvider : ContentProvider() {
                 )
             }
 
-            METHOD_GET -> Bundle().apply {
-                putString(KEY_POS, sp.getString(Constants.PREFS_KEY_CHOOSER_POS, null))
+            // 点击跳转白名单：宿主勾了「始终允许」并点了右半边，把 (应用, 规则) 报上来。
+            // 宿主进程写不回远程配置（libxposed 只读），只能由模块这边落盘并下发。
+            // 只接受真正命中的规则：target 为空的会被 RuleStore.addClickAllow 拒掉。
+            METHOD_CLICK_ALLOW_ADD -> {
+                val ok = runCatching {
+                    val o = JSONObject(arg ?: extras?.getString(KEY_JSON) ?: return@runCatching false)
+                    val pkg = o.optString("pkg").trim()
+                    val ruleJson = o.optJSONObject("rule") ?: return@runCatching false
+                    val action = o.optString("action").takeIf { it == ClickAllowEntry.ACTION_INSIDE }
+                        ?: ClickAllowEntry.ACTION_RULE
+                    RuleStore(ctx).addClickAllow(pkg, DispatchRule.fromJson(ruleJson), action)
+                }.getOrDefault(false)
+                Bundle().apply { putBoolean(KEY_OK, ok) }
             }
 
-            METHOD_SET -> {
-                val raw = extras?.getString(KEY_POS)
-                val valid = parse(raw) != null
-                if (valid && raw != null) {
-                    // 同步落盘：宿主下一次弹窗要立刻读到
-                    sp.edit().putString(Constants.PREFS_KEY_CHOOSER_POS, raw).commit()
-                }
-                Bundle().apply { putBoolean(KEY_OK, valid) }
+            // 手动移出白名单（列表页逐条删除 / 规则改过之后清理）
+            METHOD_CLICK_ALLOW_REMOVE -> {
+                val ok = runCatching {
+                    val o = JSONObject(arg ?: extras?.getString(KEY_JSON) ?: return@runCatching false)
+                    RuleStore(ctx).removeClickAllow(o.optString("pkg").trim(), o.optString("ruleKey").trim())
+                    true
+                }.getOrDefault(false)
+                Bundle().apply { putBoolean(KEY_OK, ok) }
             }
 
             // 复制直达气泡的拖动偏移：像素坐标，允许负值（相对默认位置）
@@ -109,6 +133,13 @@ class ChooserPosProvider : ContentProvider() {
                 Bundle().apply { putString(KEY_JSON, json) }
             }
 
+            // 浏览器列表：宿主进程受自己的 <queries> 限制（同一个手机，微信里能看到 7 个、
+            // 某些 app 里可能只剩默认那一个），这里由模块自己查全量，一次 IPC 换跨应用一致。
+            // 结果只是包名 + 名称 + 是否真浏览器，不含图标，调用方自己按包名取。
+            METHOD_BROWSERS -> Bundle().apply {
+                putString(KEY_JSON, BrowserApps.loadJson(ctx))
+            }
+
             // 复制气泡：Xposed 侧命中规则后调这里，让常驻服务显示自绘悬浮窗。
             // 三个触发源（系统通道 / 应用通道 / 历史遗留）可能同时到达，这里做主进程统一去重。
             METHOD_HIDE -> {
@@ -141,6 +172,7 @@ class ChooserPosProvider : ContentProvider() {
                 } else {
                     lastShowUrl = url
                     lastShowAt = now
+                    reloadLang()
                     val ok = BubbleOverlayService.show(ctx, pkg, url, auto)
                     // 气泡和通知并存：通知失败不影响气泡，反过来也一样
                     NoticePresenter.push(ctx, pkg, url)
@@ -221,6 +253,7 @@ class ChooserPosProvider : ContentProvider() {
         // 没命中规则时只放行「像链接」的文本：纯数字、验证码、邮箱不打扰
         if (rule == null && !UrlUtil.looksLikeLink(text)) return false
         val pkg = rule?.target.orEmpty()
+        reloadLang()
         val ok = BubbleOverlayService.show(ctx, pkg, text)
         // 气泡和通知并存：通知失败不影响气泡，反过来也一样
         NoticePresenter.push(ctx, pkg, text)
@@ -244,15 +277,6 @@ class ChooserPosProvider : ContentProvider() {
         f.appendText(line + "\n")
         true
     }.getOrDefault(false)
-
-    private fun parse(raw: String?): Pair<Float, Float>? {
-        val parts = raw?.split(',') ?: return null
-        if (parts.size != 2) return null
-        val rx = parts[0].trim().toFloatOrNull() ?: return null
-        val ry = parts[1].trim().toFloatOrNull() ?: return null
-        if (rx !in 0f..1f || ry !in 0f..1f) return null
-        return rx to ry
-    }
 
     /** 拖动偏移：像素，允许负值，限制在 ±4000 以内防止脏数据把气泡扔出屏幕。 */
     private fun parseOffset(raw: String?): Pair<Float, Float>? {
@@ -287,8 +311,6 @@ class ChooserPosProvider : ContentProvider() {
 
     companion object {
         const val AUTHORITY = Constants.CHOOSER_POS_AUTHORITY
-        const val METHOD_GET = "get"
-        const val METHOD_SET = "set"
         const val METHOD_DIAG = "diag"
         const val METHOD_GET_BUBBLE = "get_bubble"
         const val METHOD_SET_BUBBLE = "set_bubble"
@@ -299,11 +321,17 @@ class ChooserPosProvider : ContentProvider() {
         const val METHOD_CHANNEL_SET = "channel_set"
         /** 给 system_server 兜底读配置用：那边 getRemotePreferences 可能拿不到。 */
         const val METHOD_CONFIG_GET = "config_get"
+
+        /** 全量浏览器列表：宿主进程的包可见性不全，改由模块自己查。 */
+        const val METHOD_BROWSERS = "browsers"
         const val KEY_JSON = "json"
         const val KEY_DIAG = "diag"
         const val KEY_POS = "pos"
         const val KEY_OK = "ok"
         const val KEY_AT = "at"
+
+        const val METHOD_CLICK_ALLOW_ADD = "click_allow_add"
+        const val METHOD_CLICK_ALLOW_REMOVE = "click_allow_remove"
 
         const val METHOD_LOG_APPEND = "log_append"
         const val METHOD_LOG_CLEAR = "log_clear"

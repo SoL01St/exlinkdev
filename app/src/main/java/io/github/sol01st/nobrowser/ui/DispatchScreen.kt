@@ -1,8 +1,8 @@
 package io.github.sol01st.nobrowser.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.alpha
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.shadow
 import android.content.Context
@@ -12,6 +12,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -22,6 +24,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
@@ -29,6 +32,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,16 +52,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -63,6 +59,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -82,18 +79,25 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import io.github.sol01st.nobrowser.core.Constants
 import io.github.sol01st.nobrowser.core.DispatchRule
+import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.core.OpenIntent
 import io.github.sol01st.nobrowser.core.RuleMerge
 import io.github.sol01st.nobrowser.core.TextRules
@@ -103,6 +107,7 @@ import io.github.sol01st.nobrowser.data.fetchOfficial
 import io.github.sol01st.nobrowser.data.RuleInstaller
 import io.github.sol01st.nobrowser.data.InstalledApps
 import io.github.sol01st.nobrowser.data.RuleStore
+import io.github.sol01st.nobrowser.data.DispatchAudit
 import io.github.sol01st.nobrowser.data.DispatchSort
 import io.github.sol01st.nobrowser.data.UiPrefs
 import io.github.sol01st.nobrowser.data.ScopeManager
@@ -126,18 +131,30 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 启动方式的界面文案。 */
 internal fun actionLabel(action: String): String = when (action) {
-    DispatchRule.OPEN_SEND -> "分享方式"
-    DispatchRule.OPEN_SCHEME -> "自定义 Scheme"
-    DispatchRule.OPEN_COPY -> "复制后启动"
-    else -> "直接启动"
+    DispatchRule.OPEN_SEND -> Str.t("分享方式")
+    DispatchRule.OPEN_SCHEME -> Str.t("自定义 Scheme")
+    DispatchRule.OPEN_COPY -> Str.t("复制后启动")
+    else -> Str.t("直接启动")
+}
+
+/**
+ * 列表行尾的触发来源徽标。
+ *
+ * 默认的「点击与复制」不占位：列表里绝大多数都是它，每行再标一遍只是噪音。
+ */
+internal fun sourceLabel(source: String): String = when (source) {
+    DispatchRule.FROM_CLICK -> Str.t("仅点击")
+    DispatchRule.FROM_COPY -> Str.t("仅复制")
+    else -> ""
 }
 
 /** 匹配模式的界面文案。 */
 internal fun matchLabel(mode: String): String = when (mode) {
-    DispatchRule.MATCH_EXACT -> "精确匹配"
-    DispatchRule.MATCH_REGEX -> "正则表达式"
-    DispatchRule.MATCH_TEXT -> "文本匹配"
-    else -> "域名匹配"
+    DispatchRule.MATCH_EXACT -> Str.t("精确匹配")
+    DispatchRule.MATCH_REGEX -> Str.t("正则表达式")
+    DispatchRule.MATCH_TEXT -> Str.t("文本匹配")
+    DispatchRule.MATCH_KEYWORD -> Str.t("包含关键词")
+    else -> Str.t("域名匹配")
 }
 
 /** 摘要里把多行匹配内容压成一行。 */
@@ -155,6 +172,7 @@ private fun precisionOf(rule: DispatchRule): Int {
     if (rule.matchMode == DispatchRule.MATCH_EXACT) return 5
     if (rule.matchMode == DispatchRule.MATCH_REGEX) return 3
     if (rule.matchMode == DispatchRule.MATCH_TEXT) return 1
+    if (rule.matchMode == DispatchRule.MATCH_KEYWORD) return 1
     val patterns = rule.match.split('\n')
         .flatMap { line -> line.split(',', '，', ' ', '\t', '、') }
         .map { it.trim() }
@@ -176,11 +194,11 @@ private fun precisionOf(rule: DispatchRule): Int {
 
 /** 列表摘要里的精度徽标。 */
 private fun precisionLabel(rule: DispatchRule): String = when (precisionOf(rule)) {
-    5 -> "精确"
-    4 -> "子域"
-    3 -> "正则"
-    2 -> "域名"
-    else -> "泛匹配"
+    5 -> Str.t("精确")
+    4 -> Str.t("子域")
+    3 -> Str.t("正则")
+    2 -> Str.t("域名")
+    else -> Str.t("泛匹配")
 }
 
 /**
@@ -210,17 +228,18 @@ private fun dispatchComparator(
 }
 
 private fun actionDescription(action: String): String = when (action) {
-    DispatchRule.OPEN_SEND -> "以文本分享的方式交给目标应用，适合解析、下载类工具"
-    DispatchRule.OPEN_SCHEME -> "按自定义 Scheme 模板启动，可回填捕获组"
-    DispatchRule.OPEN_COPY -> "写入剪贴板后启动目标应用，由用户自行粘贴"
-    else -> "以 ACTION_VIEW 交由目标应用处理这条链接"
+    DispatchRule.OPEN_SEND -> Str.t("以文本分享的方式交给目标应用，适合解析、下载类工具")
+    DispatchRule.OPEN_SCHEME -> Str.t("按自定义 Scheme 模板启动，可回填捕获组")
+    DispatchRule.OPEN_COPY -> Str.t("写入剪贴板后启动目标应用，由用户自行粘贴")
+    else -> Str.t("以 ACTION_VIEW 交由目标应用处理这条链接")
 }
 
 private fun matchDescription(mode: String): String = when (mode) {
-    DispatchRule.MATCH_EXACT -> "整条链接完全一致才命中"
-    DispatchRule.MATCH_REGEX -> "按正则表达式匹配完整链接"
-    DispatchRule.MATCH_TEXT -> "对整段复制内容做正则；内容里没有链接时才生效，适合地址这类纯文本"
-    else -> "按域名匹配，子域名一并命中；多个用空格分隔"
+    DispatchRule.MATCH_EXACT -> Str.t("整条链接完全一致才命中")
+    DispatchRule.MATCH_REGEX -> Str.t("按正则表达式匹配完整链接")
+    DispatchRule.MATCH_TEXT -> Str.t("对整段复制内容做正则；内容里没有网页链接时才生效，适合地址、ed2k 这类纯文本")
+    DispatchRule.MATCH_KEYWORD -> Str.t("只看整段复制内容里有没有这些词（多个用换行分隔，任意一个命中即算），带不带链接都生效；想避免「提一嘴品牌词」被误判，在下面加一条链接校验正则")
+    else -> Str.t("按域名匹配，子域名一并命中；多个用空格分隔")
 }
 
 /**
@@ -275,6 +294,8 @@ fun DispatchScreen(
     installed: List<InstalledApps.Item> = emptyList(),
 ) {
     var rules by remember { mutableStateOf(store.loadDispatch()) }
+    /** 规则检查：配了但永远不会生效的条目（重复 / 被前面更宽的规则挡住 / 匹配或目标为空）。 */
+    val auditIssues = remember(rules) { DispatchAudit.check(rules) }
     var editing by remember { mutableStateOf<Int?>(null) }
     var cloudOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -306,12 +327,16 @@ fun DispatchScreen(
     /** 下拉刷新中。 */
     var refreshing by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    // 拖动排序换位的轻震动反馈（在可组合作用域取一次，供 pointerInput 闭包捕获）
+    val dragHaptics = LocalHapticFeedback.current
     /**
      * 整理维度。弹窗回显、整理本身、新增规则找插入位置都用这一份：
      * 三处各存一套布尔值迟早会漂移。
      * 默认只开「按名称」，所以新加的规则默认按拼音落到它该在的位置。
      */
     var sortPrefs by remember { mutableStateOf(UiPrefs.dispatchSort(context)) }
+    /** 刚导入进来的规则：业务键 → 失效时刻。列表据此打「新增」徽标，30 分钟后自动消失。 */
+    var importMarks by remember { mutableStateOf(store.loadImportMarks()) }
 
     val names = remember(installed) { installed.associate { it.pkg to it.label } }
     /** 应用名 → 包名，粘贴导入时用来把「网易云音乐」换算成包名。 */
@@ -326,9 +351,7 @@ fun DispatchScreen(
      * 那样它们会共用一个 key —— 选择模式点一条会亮两条、计数只算一条，
      * 开关按 key 现查也永远只改到列表里的第一条。
      */
-    fun ruleKey(r: DispatchRule): String =
-        r.target + "|" + r.match + "|" + r.name + "|" + r.action + "|" + r.scheme +
-            "|" + r.template + "|" + r.activity
+    fun ruleKey(r: DispatchRule): String = r.identityKey()
 
     /** 屏幕高度（px），拖动时判断「手指是否到了上下边缘」。 */
     val viewportHeightPx = with(LocalDensity.current) {
@@ -358,6 +381,20 @@ fun DispatchScreen(
 
     val scope = rememberCoroutineScope()
 
+    /** 定位高亮：当前高亮行的 key，以及递增的计时令牌（连点同一行也能重新计时）。 */
+    var highlightKey by remember { mutableStateOf<String?>(null) }
+    var highlightTick by remember { mutableIntStateOf(0) }
+    /** 每一行当前的窗口 y（行自己 onGloballyPositioned 时写入）：定位时据此把行挪到视口上三分之一。 */
+    val rowWindowY = remember { mutableMapOf<String, FloatArray>() }
+
+    // 进规则页时按当前安装状态校正一次开关。
+    // HyperOS 不把 PACKAGE_ADDED/REMOVED 广播派发给第三方 App（静态/动态都收不到），
+    // 卸载后无法即时自动关；改为「用户打开规则页就对齐」——这里校正后重读一次列表。
+    LaunchedEffect(Unit) {
+        val changed = withContext(Dispatchers.IO) { store.reconcileAutoDisabled() }
+        if (changed) rules = store.loadDispatch()
+    }
+
     /**
      * 落盘 + 下发。
      *
@@ -369,8 +406,37 @@ fun DispatchScreen(
         store.saveDispatch(list)
         scope.launch {
             val json = store.exportJson(store.load())
-            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(context, json) }
-            if (!ok) HintState.show("配置下发失败：LSPosed 未连接，且没有 root 权限")
+            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(json) }
+            if (!ok) HintState.show(Str.t("规则未下发：LSPosed 未连接"))
+        }
+    }
+
+    /** 记下这次导入真正新增的规则，列表里给它们挂 30 分钟的「新增」徽标。 */
+    fun markFresh(added: List<DispatchRule>) {
+        if (added.isEmpty()) return
+        store.markImported(added)
+        importMarks = store.loadImportMarks()
+    }
+
+    /**
+     * 导入完成的提示。
+     *
+     * 原来只说「新增 N 条」，用户回列表根本认不出是哪条；三条以内直接点名，
+     * 再多就点前两条，剩下的交给列表里的「新增」徽标。
+     */
+    fun importHint(added: List<DispatchRule>, skipped: Int, tail: String = ""): String =
+        RuleMerge.hintOf(added, skipped, tail) {
+            it.name.ifBlank { names[it.target] ?: it.target }
+        }
+
+    // 徽标到点得自己消失：没有这个轮询，列表要等下一次重组才会把过期的标摘掉
+    LaunchedEffect(importMarks) {
+        if (importMarks.isEmpty()) return@LaunchedEffect
+        while (true) {
+            delay(20_000)
+            val fresh = store.loadImportMarks()
+            if (fresh != importMarks) importMarks = fresh
+            if (fresh.isEmpty()) break
         }
     }
 
@@ -449,14 +515,11 @@ fun DispatchScreen(
         if (sorted.map { ruleKey(it) } == rules.map { ruleKey(it) }) {
             sortOpen = false
             exitSelect()
-            HintState.show("顺序没有变化")
             return
         }
         commit(sorted.toMutableList())
         sortOpen = false
         exitSelect()
-        val locked = rules.count { it.pinned }
-        HintState.show(if (locked > 0) "已整理，$locked 条锁定的规则没动" else "已整理，顺序即匹配优先级")
     }
 
     /**
@@ -492,17 +555,6 @@ fun DispatchScreen(
             out.add(if (at < 0) out.size else at, rule)
         }
         return out
-    }
-
-    /** 提示条里说明这次按什么排的。 */
-    fun sortLabel(): String {
-        val prefs = if (sortPrefs.empty) sortPrefs.copy(name = true) else sortPrefs
-        val parts = buildList {
-            if (prefs.precision) add("匹配精度")
-            if (prefs.enabled) add("启用状态")
-            if (prefs.name) add("名称")
-        }
-        return parts.joinToString("、")
     }
 
     // 选择模式下侧滑/返回键先退选择，不直接退出应用
@@ -557,13 +609,6 @@ fun DispatchScreen(
                 isNew = index < 0,
                 installed = installed,
                 onCancel = { editing = null },
-                onDelete = {
-                    val list = rules.toMutableList()
-                    if (index in list.indices) list.removeAt(index)
-                    commit(list)
-                    editing = null
-                    HintState.show("已删除")
-                },
                 onSave = { raw ->
                     val list = rules.toMutableList()
                     // 手输的正则 / 模板一律去掉首尾空白：多带一个空格，正则会静默匹配不上，
@@ -584,77 +629,73 @@ fun DispatchScreen(
                         list.add(at, saved)
                     }
                     commit(list)
+                    // 编辑页保存后不关闭页面，界面上没有任何变化，必须给一句确认
+                    HintState.show(Str.t("已保存"))
                     // 新增保存后转为编辑态：用户可能还要继续改，不退回列表
                     if (index < 0) editing = placedAt ?: 0
-                    HintState.show("已保存")
                 },
             )
         } else {
 
-    if (deleteOpen) {
         val count = rules.count { ruleKey(it) in selected }
-        AppDialog({ deleteOpen = false }) {
-            AppText("删除规则", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    AppDialog(show = deleteOpen, onDismiss = { deleteOpen = false }) {
+            AppText(Str.t("删除规则"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(8.dp))
-            AppText("已选中的 $count 条规则会被删除。", fontSize = 14.sp)
+            AppText(Str.t("已选中的 %d 条规则会被删除。", count), fontSize = 14.sp)
             Spacer(Modifier.height(12.dp))
             DialogActions {
-                DialogAction("取消", onClick = { deleteOpen = false })
+                DialogAction(Str.t("取消"), onClick = { deleteOpen = false })
                 DialogAction(
-                    "删除",
+                    Str.t("删除"),
                     primary = true,
                     onClick = {
                         val rest = rules.filterNot { ruleKey(it) in selected }
-                        val removed = rules.size - rest.size
                         commit(rest.toMutableList())
                         deleteOpen = false
                         exitSelect()
-                        HintState.show("已删除 $removed 条")
                     },
                 )
             }
         }
-    }
 
-    if (sortOpen) {
-        AppDialog({ sortOpen = false }) {
-            AppText("整理规则", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    AppDialog(show = sortOpen, onDismiss = { sortOpen = false }) {
+            AppText(Str.t("整理规则"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(6.dp))
             AppText(
-                "勾选的维度会依次比较，规则顺序就是匹配优先级。锁定的规则不参与排序，停在原位。",
+                Str.t("勾选的维度会依次比较，规则顺序就是匹配优先级。锁定的规则不参与排序，停在原位。"),
                 fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(6.dp))
             SortOptionRow(
-                title = "按匹配精度",
-                summary = "具体子域排在主域名、正则之前",
+                title = Str.t("按匹配精度"),
+                summary = Str.t("具体子域排在主域名、正则之前"),
                 checked = sortPrefs.precision,
                 onCheckedChange = { sortPrefs = sortPrefs.copy(precision = it) },
             )
             GroupDivider()
             SortOptionRow(
-                title = "已启用在前",
-                summary = "开启的规则置顶，关闭的沉底",
+                title = Str.t("已启用在前"),
+                summary = Str.t("开启的规则置顶，关闭的沉底"),
                 checked = sortPrefs.enabled,
                 onCheckedChange = { sortPrefs = sortPrefs.copy(enabled = it) },
             )
             GroupDivider()
             SortOptionRow(
-                title = "按名称 (A-Z)",
-                summary = "按规则名称拼音或字母顺序",
+                title = Str.t("按名称 (A-Z)"),
+                summary = Str.t("按规则名称拼音或字母顺序"),
                 checked = sortPrefs.name,
                 onCheckedChange = { sortPrefs = sortPrefs.copy(name = it) },
             )
             Spacer(Modifier.height(12.dp))
             DialogActions {
-                DialogAction("取消", onClick = { sortOpen = false })
+                DialogAction(Str.t("取消"), onClick = { sortOpen = false })
                 DialogAction(
-                    "应用排序",
+                    Str.t("应用排序"),
                     primary = true,
                     onClick = {
                         if (!sortPrefs.precision && !sortPrefs.enabled && !sortPrefs.name) {
-                            HintState.show("先勾一个排序方式")
+                            HintState.show(Str.t("请选择排序方式"))
                         } else {
                             applySort()
                         }
@@ -662,7 +703,6 @@ fun DispatchScreen(
                 )
             }
         }
-    }
 
     if (testOpen) {
         TestDialog(
@@ -673,13 +713,12 @@ fun DispatchScreen(
         )
     }
 
-    if (menuOpen) {
-        AppDialog({ menuOpen = false }) {
-            AppText("规则管理", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    AppDialog(show = menuOpen, onDismiss = { menuOpen = false }) {
+            AppText(Str.t("规则管理"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(10.dp))
             BasicComponent(
-                title = "从云端仓库恢复",
-                summary = "打开即拉官方仓库，逐条勾选导入",
+                title = Str.t("从云端仓库恢复"),
+                summary = Str.t("打开即拉官方仓库，逐条勾选导入"),
                 onClick = {
                     menuOpen = false
                     cloudOpen = true
@@ -687,8 +726,8 @@ fun DispatchScreen(
             )
             GroupDivider()
             BasicComponent(
-                title = "文本粘贴导入",
-                summary = "粘贴一段文本，单条多条都行",
+                title = Str.t("文本粘贴导入"),
+                summary = Str.t("粘贴一段文本，单条多条都行"),
                 onClick = {
                     menuOpen = false
                     pasteOpen = true
@@ -696,8 +735,8 @@ fun DispatchScreen(
             )
             GroupDivider()
             BasicComponent(
-                title = "导出为文本",
-                summary = "勾选要导出的规则，预览后复制或存文件",
+                title = Str.t("导出为文本"),
+                summary = Str.t("勾选要导出的规则，预览后复制或存文件"),
                 onClick = {
                     menuOpen = false
                     exporting = true
@@ -705,10 +744,9 @@ fun DispatchScreen(
             )
             Spacer(Modifier.height(10.dp))
             DialogActions {
-                DialogAction("关闭", onClick = { menuOpen = false })
+                DialogAction(Str.t("关闭"), onClick = { menuOpen = false })
             }
         }
-    }
 
     if (cloudOpen) {
         CloudImportDialog(
@@ -720,9 +758,10 @@ fun DispatchScreen(
                 val result = RuleMerge.mergeDispatch(rules, adjusted, appendOnly = true)
                 commit(importOrdered(uniqueImportNames(rules, result.list, names)))
                 cloudOpen = false
+                markFresh(result.addedRules)
                 val off = adjusted.count { !it.enabled }
-                val tail = if (off > 0) "，$off 条目标应用未安装已关闭" else ""
-                HintState.show("新增 ${result.added} 条，跳过 ${result.skipped} 条已存在$tail，新增的按${sortLabel()}插入")
+                val tail = if (off > 0) Str.t("，%d 条目标应用未安装，已关闭", off) else ""
+                HintState.show(importHint(result.addedRules, result.skipped, tail))
             },
         )
     }
@@ -736,18 +775,96 @@ fun DispatchScreen(
             onApply = { list, added, skipped ->
                 commit(importOrdered(list))
                 pasteOpen = false
-                HintState.show("新增 $added 条，跳过 $skipped 条已存在，新增的按${sortLabel()}插入")
+                markFresh(added)
+                HintState.show(importHint(added, skipped))
             },
         )
     }
 
     val scrollBehavior = MiuixScrollBehavior(state = barState)
 
+    /**
+     * 定位用的平滑滚动：把列表滚 [delta] 像素（正数 = 列表向上滚、内容上移），
+     * 并把顶栏的折叠状态一起带上。
+     *
+     * LazyListState 的程序化滚动不走 nestedScroll，顶栏不会折叠：大标题会一直展开着
+     * 压在滚上来的规则上（截图里「链接直达应用」和规则行叠在一起）。拖到边缘自动滚动
+     * 那段同理手动给顶栏记账（contentOffset / heightOffset），这里照同一套做。
+     */
+    suspend fun scrollByWithBar(delta: Float) {
+        if (kotlin.math.abs(delta) < 1f) return
+        val anim = Animatable(0f)
+        var applied = 0f
+        anim.animateTo(delta, tween(320, easing = FastOutSlowInEasing)) {
+            val step = value - applied
+            if (step != 0f) {
+                applied = value
+                val want = step
+                val barConsumed = scrollBehavior.nestedScrollConnection
+                    .onPreScroll(Offset(0f, want), NestedScrollSource.Drag).y
+                val remain = want - barConsumed
+                val scrolled = if (remain != 0f) listState.dispatchRawDelta(remain) else 0f
+                if (scrolled != 0f) {
+                    val st = scrollBehavior.state
+                    st.contentOffset -= scrolled
+                    // 同拖拽自动滚动：往回滚不展开大标题（否则大标题压在还没回顶的列表上）
+                    if (scrolled > 0f) {
+                        st.heightOffset =
+                            (st.heightOffset - scrolled).coerceIn(st.heightOffsetLimit, 0f)
+                    }
+                }
+            }
+        }
+        // 真的滚回顶了，把顶栏恢复成展开态（大标题回来）
+        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 4) {
+            scrollBehavior.state.heightOffset = 0f
+        }
+    }
+
+    /**
+     * 定位到某条规则：平滑滚到那一行附近（视口上三分之一）、短暂高亮 2 秒。
+     *
+     * 规则卡片是 LazyColumn 里的**一个** item（里面几十行），所以不能
+     * `scrollToItem(规则下标)`：直接用行的窗口 y 算一次滚动量滑过去；
+     * 行还没量到坐标（首帧）才先 `scrollToItem(卡片)` 等一帧重排，再滑。
+     * 搜索着的时候先清空搜索，否则那一行可能被过滤掉。
+     */
+    fun locateRule(index: Int) {
+        val target = rules.getOrNull(index) ?: return
+        val k = ruleKey(target)
+        scope.launch {
+            if (search.isNotBlank()) {
+                search = ""
+                delay(120)
+            }
+            var y = rowWindowY[k]?.getOrNull(0)
+            if (y == null || y == 0f) {
+                // 还没量到坐标（行不在组合里 / 首帧）：先把规则卡片滚出来
+                var cardIdx = 4
+                if (search.isBlank() && rules.size > 1) cardIdx += 1
+                runCatching { listState.scrollToItem(cardIdx) }
+                withFrameNanos { }
+                withFrameNanos { }
+                y = rowWindowY[k]?.getOrNull(0)
+            }
+            if (y != null && y != 0f) {
+                val targetY = viewportHeightPx * 0.30f
+                scrollByWithBar(y - targetY)
+            }
+            highlightKey = k
+            highlightTick += 1
+            val tick = highlightTick
+            delay(2000)
+            if (highlightTick == tick) highlightKey = null
+        }
+    }
+
+
     /** 选择模式的关闭按钮：放左侧，和二级页的返回箭头同一位置。 */
     val selectClose: (@Composable () -> Unit)? = if (selecting) {
         {
             GlassIconButton(onClick = { exitSelect() }) {
-                Icon(Icons.Default.Close, contentDescription = "退出选择")
+                Icon(NxbIcons.close, contentDescription = Str.t("退出选择"))
             }
         }
     } else {
@@ -755,49 +872,30 @@ fun DispatchScreen(
     }
 
     NxbPageScaffold(
-        title = if (selecting) "已选 ${selected.size}" else "点击和复制应用直达",
-        largeTitle = if (selecting) "已选 ${selected.size}" else "点击和复制应用直达",
+        title = if (selecting) Str.t("已选 %d", selected.size) else Str.t("规则"),
+        largeTitle = if (selecting) Str.t("已选 %d", selected.size) else Str.t("链接直达应用"),
         scrollBehavior = scrollBehavior,
-        // 副标题只留一行：两行时折叠后小标题和两行说明会挤在一起，观感很乱
-        subtitle = if (selecting) {
-            "点按选择，拖右侧把手调整顺序"
+        // 副标题只在展开态显示：折叠态只留「规则」，不再和紧凑标题挤成两行
+        floatingSubtitle = if (selecting) {
+            Str.t("点按选择，拖右侧把手调整顺序")
         } else {
-            "点击：被接管应用内触发；复制：任意应用触发"
+            Str.t("点击：接管应用内触发；复制：任意应用触发")
         },
         navigationIcon = selectClose,
         // 新增规则的加号不在这里画：提到 AppRoot 层与应用页共用同一颗，
         // Tab 用 Crossfade 切换时两边同时存在，各画一颗会叠出"闪一下"。
         actions = {
             if (selecting) {
-                // 全选 / 全不选用文字：顶栏一颗 ✓ 太像「保存」，用户会以为点它才是提交。
-                // 只作用于当前搜索条件下看得见的那些。
-                val keys = visibleKeys()
-                val allSelected = keys.isNotEmpty() && selected.containsAll(keys)
-                Box(
-                    modifier = Modifier
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(MiuixTheme.colorScheme.surface)
-                        .clickable {
-                            selected = if (allSelected) selected - keys else selected + keys
-                        }
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AppText(
-                        text = if (allSelected) "全不选" else "全选",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                }
+                // 全选不放在顶栏：顶栏 4 个控件吃掉 197dp，紧凑标题只剩 78dp，
+                // 「已选 2」这种两三位数的标题直接被省略成「已…」。
+                // 全选挪到列表首行（见下面的 hint 位），语义上也更贴合「只作用于当前可见条目」。
                 // 锁定 / 解锁选中：锁住的规则占住当前这一格，整理、导入这类自动排序都不再挪它。
                 // 选了多条时，只要还有没锁的就先全部锁上，再点一次才是全解锁。
                 val anyUnlocked = selected.any { key -> rules.any { ruleKey(it) == key && !it.pinned } }
                 GlassIconButton(onClick = {
                     val ids = selected
                     if (ids.isEmpty()) {
-                        HintState.show("先选中要锁定的规则")
+                        HintState.show(Str.t("请先选择规则"))
                     } else {
                         val lock = anyUnlocked
                         commit(
@@ -805,31 +903,30 @@ fun DispatchScreen(
                                 if (ruleKey(it) in ids) it.copy(pinned = lock) else it
                             }.toMutableList(),
                         )
-                        HintState.show(if (lock) "已锁定 ${ids.size} 条的位置" else "已解锁 ${ids.size} 条")
                     }
                 }) {
-                    Icon(Icons.Default.Lock, contentDescription = "锁定位次")
+                    Icon(NxbIcons.lock, contentDescription = Str.t("锁定位次"))
                 }
                 // 整理与删除都收到顶栏：底部工具栏会压住列表，也不符合 Miuix 的观感
                 GlassIconButton(onClick = { sortOpen = true }) {
-                    Icon(Icons.Default.List, contentDescription = "整理规则")
+                    Icon(NxbIcons.sort, contentDescription = Str.t("整理规则"))
                 }
                 GlassIconButton(onClick = {
                     // 允许「已选 0」停在选择模式里，这时删除不该弹一个「0 条会被删除」的框
                     if (selected.isEmpty()) {
-                        HintState.show("还没有选中规则")
+                        HintState.show(Str.t("没有选中规则"))
                     } else {
                         deleteOpen = true
                     }
                 }) {
-                    Icon(Icons.Default.Delete, contentDescription = "删除选中")
+                    Icon(NxbIcons.delete, contentDescription = Str.t("删除选中"))
                 }
             } else {
                 GlassIconButton(onClick = { testOpen = true }) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = "测试规则")
+                    Icon(NxbIcons.play, contentDescription = Str.t("测试规则"))
                 }
                 GlassIconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "导入导出")
+                    Icon(NxbIcons.more, contentDescription = Str.t("导入导出"))
                 }
             }
         },
@@ -872,11 +969,11 @@ fun DispatchScreen(
                 item {
                     GroupCard {
                         BasicComponent(
-                            title = "规则总开关",
+                            title = Str.t("规则总开关"),
                             summary = if (rulesEnabled) {
-                                "关闭后直达规则全部暂停"
+                                Str.t("关闭后规则全部暂停")
                             } else {
-                                "已暂停，链接交给浏览器"
+                                Str.t("已暂停，链接交给浏览器")
                             },
                             endActions = {
                                 Switch(
@@ -890,7 +987,7 @@ fun DispatchScreen(
                                         scope.launch {
                                             val json = store.exportJson(store.load())
                                             withContext(Dispatchers.IO) {
-                                                ScopeManager.publishConfig(context, json)
+                                                ScopeManager.publishConfig(json)
                                             }
                                         }
 
@@ -901,15 +998,88 @@ fun DispatchScreen(
                     }
                 }
 
+                // 规则检查：只在真有问题时显示，说明哪条规则配了却永远不会生效。
+                // 只读分析、不自动改动（覆盖关系有时是有意的），改法交给用户自己。
+                //
+                // item 本身必须一直在（key = "audit"）：点了被检查出来的那条规则的开关后，
+                // 它不再算问题、卡片消失，若连 item 一起删掉 LazyColumn 就少一项，滚动位置按
+                // index 复原时整页会往上弹一截（实测关掉「京东 落地页→商详」就把列表带跑了）。
+                item(key = "audit") {
+                    if (auditIssues.isNotEmpty()) {
+                        GroupCard {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AppText(
+                                    Str.t("规则检查"),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = WarnColorStrong,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(WarnColorStrong.copy(alpha = 0.12f))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    AppText(
+                                        auditIssues.size.toString(),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = WarnColorStrong,
+                                    )
+                                }
+                            }
+                            auditIssues.forEach { issue ->
+                                GroupDivider()
+                                val rule = rules.getOrNull(issue.index)
+                                val k = rule?.let { ruleKey(it) }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            // 点一条 → 滚动到对应规则并短暂高亮
+                                            if (issue.index in rules.indices) locateRule(issue.index)
+                                        }
+                                        .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        AppText(
+                                            "#${issue.index + 1} " +
+                                                (rule?.let { DispatchAudit.labelOf(it) } ?: ""),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                        )
+                                        AppText(
+                                            auditReason(issue, rules),
+                                            fontSize = 12.sp,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(top = 2.dp),
+                                        )
+                                    }
+                                    NxbArrow()
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (rules.isEmpty()) {
                     item {
                         GroupCard {
                             // 空状态就是最好的引导位：把云仓库入口放在这里，
                             // 比让新用户去右上角 ⋮ 里翻「规则管理」可发现得多。
                             BasicComponent(
-                                title = "尚未配置直达规则",
-                                summary = "当前所有链接仍交由系统浏览器打开。\n" +
-                                    "点这里从官方仓库导入 40 条常用规则",
+                                title = Str.t("尚未配置规则"),
+                                summary = Str.t("当前所有链接仍交由系统浏览器打开。\n") +
+                                    Str.t("点这里从官方仓库导入常用规则"),
                                 endActions = { NxbArrow() },
                                 onClick = { cloudOpen = true },
                             )
@@ -918,7 +1088,49 @@ fun DispatchScreen(
                 } else {
                     // 列表小标题 + 搜索框：总开关已经单独一栏在顶部，
                     // 这两项只属于下面的规则列表，不参与「总开关」的语义
-                    item { SmallTitle("直达规则") }
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SmallTitle(Str.t("规则"))
+                            // 已启用/总数，只给数字：小标题旁边一眼能看出有多少条在生效。
+                            // SmallTitle 自带 28dp 横向内边距，左移把数字拉回「规则」两个字后面
+                            AppText(
+                                "(${rules.count { it.enabled }}/${rules.size})",
+                                modifier = Modifier.offset(x = (-24).dp),
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            // 全选贴着这个小标题放：不新增一行、不占高度，
+                            // 只在选择模式下出现，只作用于当前搜索条件下可见的条目。
+                            if (selecting) {
+                                val keys = visibleKeys()
+                                val allSelected = keys.isNotEmpty() && selected.containsAll(keys)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        // 极浅的胶囊底：小标题行底色和页面接近，纯蓝字像行内链接，
+                                        // 加一层 surface 才像一颗能按的按钮，又不会抢小标题。
+                                        .background(MiuixTheme.colorScheme.surface)
+                                        .clickable {
+                                            selected = if (allSelected) selected - keys else selected + keys
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                ) {
+                                    AppText(
+                                        text = if (allSelected) Str.t("取消全选") else Str.t("全选 %d", keys.size),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MiuixTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     item {
                         Column(Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) {
@@ -927,7 +1139,7 @@ fun DispatchScreen(
                             AppSearchBar(
                                 query = search,
                                 onQueryChange = { search = it },
-                                placeholder = "搜索名称或域名",
+                                placeholder = Str.t("名称或域名"),
                             )
                         }
                     }
@@ -939,7 +1151,7 @@ fun DispatchScreen(
                         item(key = "hint") {
                             if (!selecting) {
                                 AppText(
-                                    "长按规则可多选、整理或删除；越靠前越先命中",
+                                    Str.t("长按规则可多选、整理或删除；越靠前越先命中"),
                                     fontSize = 12.sp,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     modifier = Modifier.padding(start = 28.dp, top = 4.dp, bottom = 2.dp),
@@ -961,10 +1173,11 @@ fun DispatchScreen(
 
                     if (visible.isEmpty()) {
                         item {
-                            GroupCard {
+                            // 过滤到 0 条时这张空态卡片淡进来，而不是替换掉整个列表
+                            GroupCard(modifier = Modifier.animateItem()) {
                                 BasicComponent(
-                                    title = "没有匹配的规则",
-                                    summary = "换个名称、域名或应用名试试",
+                                    title = Str.t("没有匹配的规则"),
+                                    summary = Str.t("换个名称、域名或应用名试试"),
                                 )
                             }
                         }
@@ -975,7 +1188,9 @@ fun DispatchScreen(
                             val canDrag = selecting && search.isBlank() && visible.size > 1
                             val density = LocalDensity.current
                             val rowH = if (rowHeightPx > 0) rowHeightPx else with(density) { 58.dp.roundToPx() }
-                            GroupCard {
+                            // 搜索过滤时行数是跳变的，卡片自己补间高度，行收缩/卡片收高同时发生，
+                            // 不会出现「列表瞬间短一截、下面的东西往上蹦」
+                            GroupCard(modifier = Modifier.animateContentSize(Motion.expand())) {
                                 visible.forEachIndexed { i, entry ->
                                     if (i > 0) GroupDivider()
                                     val index = entry.index
@@ -985,14 +1200,24 @@ fun DispatchScreen(
                                         val dragging = dragKey == k
                                         // 这一行在窗口里的 y：拖动时换算成屏幕坐标，判断手指有没有到边缘。
                                         // 用数组而不是 state，避免每帧重组。
-                                        val rowTop = remember { floatArrayOf(0f) }
+                                        // [0]=窗口 y、[1]=行高：拖动定位 / 规则检查定位都读实测值，不靠推算
+                                        val rowTop = remember { floatArrayOf(0f, 0f) }
                                         // 行自己的坐标对象：拖动时把指针的本地坐标换算成屏幕坐标。
                                         // 不能直接用 position 的差值——行跟着手指做 graphicsLayer 位移后，
                                         // 本地坐标会同步反向变化，差值被抵消，表现就是「来回抖动」。
                                         val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+                                        // 规则检查「定位」用：记下这一行的窗口 y，定位后据此把行挪到视口上三分之一。
+                                        // 行离屏被回收时要把登记清掉，否则会拿旧坐标当「它还在可见区」。
+                                        rowWindowY[k] = rowTop
+                                        DisposableEffect(k) {
+                                            onDispose { if (rowWindowY[k] === rowTop) rowWindowY.remove(k) }
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .zIndex(if (dragging) 1f else 0f)
+                                                // 浏览态补一个按压回缩；选择模式本来就是长按 + 拖动，
+                                                // 再叠缩放会和拖动手势抢注意力
+                                                .then(if (selecting) Modifier else Modifier.pressScale())
                                                 // 只做绘制位移：不改变布局，所以指针的相对坐标不会被自己带偏，
                                                 // 也不会让 41 行跟着重组（上一版每帧重组就是「一直闪」的来源）。
                                                 .graphicsLayer { translationY = if (dragging) dragOffset else 0f }
@@ -1015,6 +1240,7 @@ fun DispatchScreen(
                                                 .onGloballyPositioned { co ->
                                                     coords[0] = co
                                                     rowTop[0] = co.localToWindow(Offset.Zero).y
+                                                    rowTop[1] = co.size.height.toFloat()
                                                     if (i == 0 && co.size.height > 0) rowHeightPx = co.size.height
                                                 },
                                         ) {
@@ -1023,12 +1249,16 @@ fun DispatchScreen(
                                                 title = rule.name.ifBlank { names[rule.target] ?: rule.target },
                                                 // 精度放在最前：整理按精度排序后，列表顺序才有解释力
                                                 summary = "${precisionLabel(rule)} " +
-                                                    "${matchSummary(rule.match)} · ${actionLabel(rule.action)}",
+                                                    matchSummary(rule.match),
+                                                // 触发来源只在「仅点击 / 仅复制」时出现在行尾
+                                                badge = sourceLabel(rule.source).ifBlank { null },
                                                 pkg = rule.target,
                                                 enabled = rule.enabled,
                                                 selecting = selecting,
                                                 selected = k in selected,
                                                 pinned = rule.pinned,
+                                                fresh = RuleMerge.dispatchKey(rule) in importMarks,
+                                                highlighted = highlightKey == k,
                                                 onToggle = { enabled ->
                                                     // 不能用组合期快照（shown/index）：手势块与行是复用的，
                                                     // 顺序一变旧索引就指向别的规则了。按 key 现查。
@@ -1036,6 +1266,9 @@ fun DispatchScreen(
                                                     val at = list.indexOfFirst { ruleKey(it) == k }
                                                     if (at >= 0) {
                                                         list[at] = list[at].copy(enabled = enabled)
+                                                        // 用户亲手改了这条，清掉「自动关闭」标记：
+                                                        // 应用装回来时不再替他自动打开。
+                                                        store.clearAutoDisabled(k)
                                                         commit(list)
                                                     }
                                                 },
@@ -1092,27 +1325,65 @@ fun DispatchScreen(
                                                                     ?: (rowTop[0] + p.y)
                                                             var lastY = screenY(down.position)
                                                             var fingerY = lastY
-                                                            // 交换判定抽出来单算：手指按住不动、靠边缘自动滚动时也要重算
-                                                            fun swapIfNeeded() {
-                                                                val from = dragIndex
-                                                                if (from < 0) return
-                                                                val list = (dragOrder ?: return).toMutableList()
-                                                                val h = rowH.toFloat()
-                                                                if (dragOffset > h / 2f && from < list.lastIndex) {
-                                                                    val tmp = list[from]
-                                                                    list[from] = list[from + 1]
-                                                                    list[from + 1] = tmp
-                                                                    dragOrder = list
-                                                                    dragIndex = from + 1
-                                                                    dragOffset -= h
-                                                                } else if (dragOffset < -h / 2f && from > 0) {
-                                                                    val tmp = list[from]
-                                                                    list[from] = list[from - 1]
-                                                                    list[from - 1] = tmp
-                                                                    dragOrder = list
-                                                                    dragIndex = from - 1
-                                                                    dragOffset += h
+                                                            // 拖动行的「槽位」窗口 y（不含 dragOffset 位移）。
+                                                            // 列表滚动、换位都会挪槽位，自己记账后就能把行夹在
+                                                            // 可视区里，不让它跟手跟出屏幕（被视口裁掉看不见）。
+                                                            val grabDy = fingerY - rowTop[0]
+                                                            // 可视区上下界：上面是顶栏下沿（不然行会滑到玻璃顶栏下面看不见），
+                                                            // 下面给底栏留位（底部的列表留白就是它）。
+                                                            val topLimit = with(density) { (barHeight + 8.dp).toPx() }
+                                                            val bottomPad = with(density) { 170.dp.toPx() }
+
+                                                            /**
+                                                             * 跟随手指（按行实测坐标算，不做任何累加/推算）：
+                                                             * - 目标行顶 = 手指 y - 抓取偏移，夹在可视区内；
+                                                             * - 换位：拿目标位置和**其它行实测槽位中心**比，一次算好该插到第几位
+                                                             *   （行高不一样、分隔线、快滑跨好几行都不怕）；
+                                                             * - 自己被画的位移 = 目标行顶 - 自己槽位的实测 y
+                                                             *   （下一行实测 y - 自己的高；没有下一行就用上一行底）。
+                                                             */
+                                                            fun followFinger() {
+                                                                val cur = dragOrder ?: return
+                                                                val myH = (coords[0]?.size?.height?.toFloat() ?: 0f)
+                                                                    .takeIf { it > 0f } ?: rowH.toFloat()
+                                                                val bottomTop = viewportHeightPx - bottomPad - myH
+                                                                val top = (fingerY - grabDy)
+                                                                    .coerceIn(topLimit, bottomTop.coerceAtLeast(topLimit))
+                                                                val others = cur.filter { ruleKey(it) != k }
+                                                                fun infoOf(r: DispatchRule): FloatArray? =
+                                                                    rowWindowY[ruleKey(r)]?.takeIf { it[0] != 0f }
+                                                                val myCenter = top + myH / 2f
+                                                                var insertAt = others.size
+                                                                for (idx in others.indices) {
+                                                                    val info = infoOf(others[idx]) ?: continue
+                                                                    val hh = info.getOrNull(1)?.takeIf { it > 0f }
+                                                                        ?: rowH.toFloat()
+                                                                    if (myCenter < info[0] + hh / 2f) {
+                                                                        insertAt = idx
+                                                                        break
+                                                                    }
                                                                 }
+                                                                val from = cur.indexOfFirst { ruleKey(it) == k }
+                                                                if (from < 0) return
+                                                                if (insertAt != from) {
+                                                                    val next = others.toMutableList()
+                                                                    next.add(insertAt, cur[from])
+                                                                    dragOrder = next
+                                                                    dragIndex = insertAt
+                                                                    dragHaptics.performHapticFeedback(
+                                                                        HapticFeedbackType.TextHandleMove,
+                                                                    )
+                                                                }
+                                                                val nextInfo = others.getOrNull(insertAt)?.let { infoOf(it) }
+                                                                val prevInfo = others.getOrNull(insertAt - 1)?.let { infoOf(it) }
+                                                                val slotY = when {
+                                                                    nextInfo != null -> nextInfo[0] - myH
+                                                                    prevInfo != null -> prevInfo[0] +
+                                                                        (prevInfo.getOrNull(1)?.takeIf { it > 0f }
+                                                                            ?: rowH.toFloat())
+                                                                    else -> top
+                                                                }
+                                                                dragOffset = top - slotY
                                                             }
                                                             while (true) {
                                                                 // 带超时：没有新事件时也走一轮，让边缘自动滚动能连续发生
@@ -1125,14 +1396,25 @@ fun DispatchScreen(
                                                                     // 用屏幕坐标算位移：行怎么跟手移动都不影响这个值
                                                                     val sy = screenY(c.position)
                                                                     fingerY = sy
-                                                                    dragOffset += sy - lastY
                                                                     lastY = sy
-                                                                    swapIfNeeded()
+                                                                    followFinger()
                                                                 }
-                                                                // 拖到上下边缘自动滚，列表 40 多条也不用手动翻
+                                                                // 拖到上下边缘自动滚：速度按「手指离边缘多近」线性放开
+                                                                // （进带 10px/帧，贴到屏幕边 90px/帧）。以前固定 18px/帧
+                                                                // （≈750px/s），手一快滚动跟不上，多出来的位移全堆进
+                                                                // dragOffset，行被拖出视口就看不见了。
                                                                 val scroll = when {
-                                                                    fingerY < viewportHeightPx * 0.18f -> -18f
-                                                                    fingerY > viewportHeightPx * 0.82f -> 18f
+                                                                    fingerY < viewportHeightPx * 0.18f -> {
+                                                                        val t = ((viewportHeightPx * 0.18f - fingerY) /
+                                                                            (viewportHeightPx * 0.18f)).coerceIn(0f, 1f)
+                                                                        -(10f + 80f * t)
+                                                                    }
+                                                                    fingerY > viewportHeightPx * 0.82f -> {
+                                                                        val span = viewportHeightPx * 0.18f
+                                                                        val t = ((fingerY - viewportHeightPx * 0.82f) / span)
+                                                                            .coerceIn(0f, 1f)
+                                                                        10f + 80f * t
+                                                                    }
                                                                     else -> 0f
                                                                 }
                                                                 if (scroll != 0f) {
@@ -1150,19 +1432,28 @@ fun DispatchScreen(
                                                                         0f
                                                                     }
                                                                     if (scrolled != 0f) {
-                                                                        // 容器整体上移了 scrolled，行要补回来才不脱手
-                                                                        dragOffset += scrolled
+                                                                        // 列表滚了，行的实测 y 会跟着变：不用手动补 dragOffset，
+                                                                        // 下面 followFinger() 用新坐标重算即可。
                                                                         // 顶栏的折叠/背景是由 contentOffset 驱动的（GlassTopAppBar 的 ramp），
                                                                         // dispatchRawDelta 绕过了嵌套滚动，不手动记账的话顶栏就一直是展开态，
                                                                         // 标题会压在滚上来的规则上。向下滚 contentOffset 记成负值。
                                                                         val st = scrollBehavior.state
                                                                         st.contentOffset -= scrolled
-                                                                        // 折叠位置也要跟着走：大标题的位移/淡出看的是 heightOffset，
-                                                                        // 只记 contentOffset 的话标题会原地不动、内容直接压上去。
-                                                                        st.heightOffset =
-                                                                            (st.heightOffset - scrolled)
-                                                                                .coerceIn(st.heightOffsetLimit, 0f)
-                                                                        swapIfNeeded()
+                                                                        // 折叠位置只跟着「向前滚」走：往回滚（往上拖到标题区）不展开大标题。
+                                                                        // 实际正常滚动往回滚时顶栏也不会展开（Miuix 只在到顶后再下拉才展开），
+                                                                        // 这里若展开，大标题会压在还没回顶的列表上（就是那个错乱）。
+                                                                        if (scrolled > 0f) {
+                                                                            st.heightOffset =
+                                                                                (st.heightOffset - scrolled)
+                                                                                    .coerceIn(st.heightOffsetLimit, 0f)
+                                                                        }
+                                                                        // 真的拖回顶了，顶栏恢复展开态（大标题回来）
+                                                                        if (listState.firstVisibleItemIndex == 0 &&
+                                                                            listState.firstVisibleItemScrollOffset < 4
+                                                                        ) {
+                                                                            st.heightOffset = 0f
+                                                                        }
+                                                                        followFinger()
                                                                     }
                                                                 }
                                                             }
@@ -1176,8 +1467,9 @@ fun DispatchScreen(
                                                             dragOffset = 0f
                                                             dragOrder = null
                                                             if (moved != null && changed) {
+                                                                // 不弹「顺序已更新」：拖完新顺序就在眼前，
+                                                                // 每次松手都来一条提示只会挡视线
                                                                 commit(moved.toMutableList())
-                                                                HintState.show("顺序已更新")
                                                             }
                                                         }
                                                     }
@@ -1220,20 +1512,24 @@ private fun uniqueName(
     return "$base（$n）"
 }
 
+/** 模板变量：点一下插到光标处，省得记拼写。 */
+private val TemplateVariables = listOf(
+    "{url}", "{url_enc}", "{scheme}", "{host}", "{path}", "{query}", "{1}", "{2}",
+)
+
 /** 单条规则的编辑页。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DispatchEditScreen(
     initial: DispatchRule,
     isNew: Boolean,
     installed: List<InstalledApps.Item>,
     onCancel: () -> Unit,
-    onDelete: () -> Unit,
     onSave: (DispatchRule) -> Unit,
 ) {
     var rule by remember { mutableStateOf(initial) }
     var pickerOpen by remember { mutableStateOf(false) }
     var entryOpen by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
     val context = LocalContext.current
     // 自检用的示例链接：留空由用户自己粘。
     // 以前默认拿剪贴板里那条，结果打开任何一个规则的编辑页都会「自动输入链接」，
@@ -1263,40 +1559,41 @@ private fun DispatchEditScreen(
         }
     }
 
-    val actionItems = listOf("直接启动", "分享方式", "自定义 Scheme", "复制后启动")
+    val actionItems = listOf(Str.t("直接启动"), Str.t("分享方式"), Str.t("自定义 Scheme"), Str.t("复制后启动"))
     val actionValues = listOf(
         DispatchRule.OPEN_VIEW,
         DispatchRule.OPEN_SEND,
         DispatchRule.OPEN_SCHEME,
         DispatchRule.OPEN_COPY,
     )
-    val matchItems = listOf("域名匹配", "精确匹配", "正则表达式", "文本匹配")
+    val matchItems = listOf(Str.t("域名匹配"), Str.t("精确匹配"), Str.t("正则表达式"), Str.t("文本匹配"), Str.t("包含关键词"))
     val matchValues = listOf(
         DispatchRule.MATCH_HOST,
         DispatchRule.MATCH_EXACT,
         DispatchRule.MATCH_REGEX,
         DispatchRule.MATCH_TEXT,
+        DispatchRule.MATCH_KEYWORD,
     )
 
     fun submit() {
         val check = matchCheck(rule.match, rule.matchMode)
         when {
-            rule.target.isBlank() -> HintState.show("请先选择目标应用")
-            rule.match.isBlank() -> HintState.show("请填写匹配内容")
+            rule.target.isBlank() -> HintState.show(Str.t("请选择目标应用"))
+            rule.match.isBlank() -> HintState.show(Str.t("请填写匹配内容"))
             !check.ok -> HintState.show(check.message)
             else -> onSave(rule)
         }
     }
 
     NxbPageScaffold(
-        title = if (isNew) "新增规则" else "编辑规则",
-        largeTitle = if (isNew) "新增规则" else "编辑规则",
+        title = if (isNew) Str.t("新增规则") else Str.t("编辑规则"),
+        largeTitle = if (isNew) Str.t("新增规则") else Str.t("编辑规则"),
         scrollBehavior = scrollBehavior,
         // 这一页全是输入框，键盘弹起时必须让出高度，否则最后一个框（保存前自检）会被盖住
         imeAware = true,
         navigationIcon = {
             GlassIconButton(onClick = onCancel) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                Icon(NxbIcons.back, contentDescription = Str.t("返回"))
             }
         },
         actions = {
@@ -1311,7 +1608,7 @@ private fun DispatchEditScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AppText(
-                    "保存",
+                    Str.t("保存"),
                     fontSize = 15.sp,
                     color = Color.White,
                     fontWeight = FontWeight.Medium,
@@ -1328,30 +1625,35 @@ private fun DispatchEditScreen(
                 .padding(top = 186.dp)
                 .padding(bottom = listBottomPadding(40.dp)),
         ) {
-            SmallTitle("规则名称")
+            // extract 一个字段两处用：scheme 模式是「提取用正则」，keyword 模式是「链接校验正则」。
+            // 状态提到这一层，两个位置共用一个输入值，切换模式不会互相覆盖。
+            var extractValue by remember {
+                mutableStateOf(TextFieldValue(rule.extract, TextRange(rule.extract.length)))
+            }
+            SmallTitle(Str.t("规则名称"))
             GroupCard {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     TextField(
                         value = rule.name,
                         onValueChange = { rule = rule.copy(name = it) },
-                        label = "留空则显示目标应用名",
+                        label = Str.t("留空显示应用名"),
                         useLabelAsPlaceholder = true,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(6.dp))
                     AppText(
-                        "规则列表里显示的名字，方便区分同一个应用的多条规则",
+                        Str.t("列表中的显示名，用于区分同一应用的多条规则"),
                         fontSize = 12.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
             }
 
-            SmallTitle("匹配条件")
+            SmallTitle(Str.t("匹配条件"))
             GroupCard {
                 GlassDropdownPreference(
-                    title = "匹配模式",
+                    title = Str.t("匹配模式"),
                     items = matchItems,
                     selectedIndex = matchValues.indexOf(rule.matchMode).coerceAtLeast(0),
                     backdrop = LocalGlassBackdrop.current,
@@ -1363,20 +1665,22 @@ private fun DispatchEditScreen(
                         value = rule.match,
                         onValueChange = { rule = rule.copy(match = it) },
                         label = when (rule.matchMode) {
-                            DispatchRule.MATCH_REGEX -> "输入正则表达式"
-                            DispatchRule.MATCH_TEXT -> "输入文本正则，例如 省|市|区|路|号"
-                            DispatchRule.MATCH_EXACT -> "输入完整链接，多个用空格分隔"
-                            else -> "输入域名或关键词，多个用空格分隔"
+                            DispatchRule.MATCH_REGEX -> Str.t("正则表达式")
+                            DispatchRule.MATCH_TEXT -> Str.t("文本正则，例如：省|市|区")
+                            DispatchRule.MATCH_KEYWORD -> Str.t("关键词，多个用换行分隔，例如：抖省省")
+                            DispatchRule.MATCH_EXACT -> Str.t("完整链接，多个用空格分隔")
+                            else -> Str.t("域名或关键词，多个用空格分隔")
                         },
                         useLabelAsPlaceholder = true,
                         singleLine = rule.matchMode != DispatchRule.MATCH_REGEX &&
-                            rule.matchMode != DispatchRule.MATCH_TEXT,
+                            rule.matchMode != DispatchRule.MATCH_TEXT &&
+                            rule.matchMode != DispatchRule.MATCH_KEYWORD,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(6.dp))
                     val check = matchCheck(rule.match, rule.matchMode)
                     AppText(
-                        if (check.ok) "✓ ${check.message}" else "✗ ${check.message}",
+                        if (check.ok) Str.t("✓ %s", Str.t(check.message)) else Str.t("✗ %s", Str.t(check.message)),
                         fontSize = 12.sp,
                         color = if (check.ok) {
                             MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -1388,7 +1692,7 @@ private fun DispatchEditScreen(
                     if (sug != null && sug != rule.match) {
                         Spacer(Modifier.height(4.dp))
                         AppText(
-                            "点这里换成 $sug",
+                            Str.t("点这里换成 %s", sug),
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.primary,
                             modifier = Modifier.clickable { rule = rule.copy(match = sug) },
@@ -1400,16 +1704,56 @@ private fun DispatchEditScreen(
                         fontSize = 11.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
+                    // 关键词模式下 extract 是匹配条件而不是跳转参数，所以校验栏跟着关键词走；
+                    // 下面「自定义 scheme」卡片里就不再重复渲染同一个框。
+                    if (rule.matchMode == DispatchRule.MATCH_KEYWORD) {
+                        // 不用 GroupDivider：它自带 16dp 起始缩进，放进这个已经 16dp padding 的
+                        // Column 会缩成一半长度。这里自绘一条与文字左右对齐的细线。
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 14.dp)
+                                .height(0.5.dp)
+                                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f)),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        AppText(
+                            Str.t("链接校验正则"),
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        TextField(
+                            value = extractValue,
+                            onValueChange = {
+                                extractValue = it
+                                rule = rule.copy(extract = it.text)
+                            },
+                            label = """
+                                可选，如 v\.douyin\.com/[A-Za-z0-9]{6,}
+                                链接匹配不上就不跳，留空则只看关键词
+                            """.trimIndent(),
+                            useLabelAsPlaceholder = true,
+                            singleLine = false,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        AppText(
+                            Str.t("只做校验，不改写最终地址；关键词模式下启动模板的 {1} 也不会由它填充"),
+                            fontSize = 11.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
                 }
             }
 
-            SmallTitle("目标应用")
+            SmallTitle(Str.t("目标应用"))
             GroupCard {
                 BasicComponent(
                     title = rule.target.takeIf { it.isNotBlank() }?.let { pkg ->
                         installed.firstOrNull { it.pkg == pkg }?.label ?: pkg
-                    } ?: "选择目标应用",
-                    summary = rule.target.ifBlank { "从已安装应用中选择" },
+                    } ?: Str.t("选择目标应用"),
+                    summary = rule.target.ifBlank { Str.t("从已安装应用中选择") },
                     startAction = if (rule.target.isNotBlank()) {
                         { AppIcon(rule.target, size = 36.dp) }
                     } else {
@@ -1421,8 +1765,8 @@ private fun DispatchEditScreen(
                 if (rule.action != DispatchRule.OPEN_COPY) {
                     GroupDivider()
                     BasicComponent(
-                        title = "指定入口页面",
-                        summary = rule.activity.ifBlank { "留空则由系统按链接类型解析" },
+                        title = Str.t("指定入口页面"),
+                        summary = rule.activity.ifBlank { Str.t("留空则由系统按链接类型解析") },
                         endActions = { NxbArrow() },
                         onClick = { entryOpen = true },
                     )
@@ -1430,8 +1774,8 @@ private fun DispatchEditScreen(
                 // 触发来源跟匹配模式一样是下拉：放在启动方式之前，改完来源再改动作
                 GroupDivider()
                 GlassDropdownPreference(
-                    title = "触发来源",
-                    items = listOf("点击与复制", "仅点击", "仅复制"),
+                    title = Str.t("触发来源"),
+                    items = listOf(Str.t("点击与复制"), Str.t("仅点击"), Str.t("仅复制")),
                     selectedIndex = when (rule.source) {
                         DispatchRule.FROM_CLICK -> 1
                         DispatchRule.FROM_COPY -> 2
@@ -1450,7 +1794,7 @@ private fun DispatchEditScreen(
                 )
                 GroupDivider()
                 GlassDropdownPreference(
-                    title = "启动方式",
+                    title = Str.t("启动方式"),
                     items = actionItems,
                     selectedIndex = actionValues.indexOf(rule.action).coerceAtLeast(0),
                     backdrop = LocalGlassBackdrop.current,
@@ -1467,48 +1811,117 @@ private fun DispatchEditScreen(
             }
 
             if (rule.action == DispatchRule.OPEN_SCHEME) {
+                // 两个框都用 TextFieldValue：变量要插到光标处，String 版拿不到 selection。
+                // 初始 selection 放在末尾——没聚焦就点变量时按「追加」处理，插到开头会很意外。
+                var schemeValue by remember {
+                    mutableStateOf(TextFieldValue(rule.scheme, TextRange(rule.scheme.length)))
+                }
+                // 变量插给谁：最近聚焦的那个框，默认模板
+                var editingField by remember { mutableStateOf(0) }
+
+                fun insertVariable(token: String) {
+                    val target = if (editingField == 1) extractValue else schemeValue
+                    val at = target.selection.start.coerceIn(0, target.text.length)
+                    val text = target.text.substring(0, at) + token + target.text.substring(at)
+                    val next = TextFieldValue(text, TextRange(at + token.length))
+                    if (editingField == 1) {
+                        extractValue = next
+                        rule = rule.copy(extract = text)
+                    } else {
+                        schemeValue = next
+                        rule = rule.copy(scheme = text)
+                    }
+                }
+
                 GroupCard(Modifier.padding(top = 10.dp)) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        TextField(
-                            value = rule.scheme,
-                            onValueChange = { rule = rule.copy(scheme = it) },
-                            label = "启动模板，如 xhsdiscover://item/{1}",
-                            useLabelAsPlaceholder = true,
-                            singleLine = false,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(6.dp))
                         AppText(
-                            "留空时直接把下方正则的捕获组当最终地址打开",
+                            Str.t("启动模板"),
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
-                        Spacer(Modifier.height(10.dp))
-                        // 提取正则紧跟模板：两者是配套的（一个抓捕获组、一个回填 {1}），
-                        // 分开放会让人以为「链接重写」是另一个独立功能。
+                        Spacer(Modifier.height(6.dp))
                         TextField(
-                            value = rule.extract,
-                            onValueChange = { rule = rule.copy(extract = it) },
-                            label = "提取用正则（留空取整条链接）",
+                            value = schemeValue,
+                            onValueChange = {
+                                schemeValue = it
+                                rule = rule.copy(scheme = it.text)
+                            },
+                            label = """
+                                如 xhsdiscover://item/{1}
+                                留空时直接把下方正则的捕获组当最终地址打开
+                            """.trimIndent(),
                             useLabelAsPlaceholder = true,
                             singleLine = false,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { if (it.isFocused) editingField = 0 },
                         )
-                        Spacer(Modifier.height(6.dp))
-                        AppText(
-                            "可用变量：{url} {scheme} {host} {path} {query} {1} {2}",
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
+                        Spacer(Modifier.height(8.dp))
+                        // 变量是模板语法，贴在模板下方；点一下插到光标处
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            TemplateVariables.forEach { token ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MiuixTheme.colorScheme.surface)
+                                        .border(
+                                            1.dp,
+                                            MiuixTheme.colorScheme.outline,
+                                            RoundedCornerShape(8.dp),
+                                        )
+                                        .clickable { insertVariable(token) }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                ) {
+                                    AppText(
+                                        token,
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                }
+                            }
+                        }
+                        // 关键词模式下这一栏已经搬到「匹配条件」卡片（那里它属于匹配条件），
+                        // 这里只在 scheme 模式下渲染，避免同一个字段出现两个输入框。
+                        if (rule.matchMode != DispatchRule.MATCH_KEYWORD) {
+                            Spacer(Modifier.height(14.dp))
+                            // 提取正则紧跟模板：两者是配套的（一个抓捕获组、一个回填 {1}），
+                            // 分开放会让人以为「链接重写」是另一个独立功能。
+                            AppText(
+                                Str.t("提取用正则"),
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            TextField(
+                                value = extractValue,
+                                onValueChange = {
+                                    extractValue = it
+                                    rule = rule.copy(extract = it.text)
+                                },
+                                label = """
+                                    如 [?&]id=(\d+)
+                                    留空取整条链接
+                                """.trimIndent(),
+                                useLabelAsPlaceholder = true,
+                                singleLine = false,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { if (it.isFocused) editingField = 1 },
+                            )
+                        }
                     }
                 }
             }
 
-            SmallTitle("高级选项")
+            SmallTitle(Str.t("高级选项"))
             GroupCard {
                 BasicComponent(
-                    title = "解析短链接",
-                    summary = "跟随 302 取得最终地址后再参与匹配",
+                    title = Str.t("解析短链接"),
+                    summary = Str.t("跟随 302 取得最终地址后再参与匹配"),
                     endActions = {
                         Switch(
                             checked = rule.resolve302,
@@ -1518,8 +1931,8 @@ private fun DispatchEditScreen(
                 )
                 GroupDivider()
                 BasicComponent(
-                    title = "解析后二次匹配",
-                    summary = "解析出的地址命中其他规则时，改用该规则",
+                    title = Str.t("解析后二次匹配"),
+                    summary = Str.t("解析出的地址命中其他规则时，改用该规则"),
                     endActions = {
                         Switch(
                             checked = rule.redistribute,
@@ -1527,15 +1940,26 @@ private fun DispatchEditScreen(
                         )
                     },
                 )
+                GroupDivider()
+                BasicComponent(
+                    title = Str.t("跳转前清空系统剪贴板"),
+                    summary = Str.t("仅复制直达命中此规则时生效，避免跳转后二次弹窗询问；清空失败则取消跳转"),
+                    endActions = {
+                        Switch(
+                            checked = rule.clearClipboardBeforeJump,
+                            onCheckedChange = { rule = rule.copy(clearClipboardBeforeJump = it) },
+                        )
+                    },
+                )
             }
 
-            SmallTitle("保存前自检")
+            SmallTitle(Str.t("保存前自检"))
             GroupCard {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     TextField(
                         value = sample,
                         onValueChange = { sample = it },
-                        label = "粘一条真实链接试试",
+                        label = Str.t("粘一条真实链接试试"),
                         useLabelAsPlaceholder = true,
                         singleLine = true,
                         interactionSource = sampleInteraction,
@@ -1543,7 +1967,7 @@ private fun DispatchEditScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     val targetLabel = if (rule.target.isBlank()) {
-                        "（还没选目标应用）"
+                        Str.t("（未选目标应用）")
                     } else {
                         remember(rule.target) {
                             runCatching {
@@ -1569,49 +1993,15 @@ private fun DispatchEditScreen(
                 }
             }
 
-            if (!isNew) {
-                GroupCard(Modifier.padding(top = 10.dp)) {
-                    BasicComponent(
-                        title = "删除这条规则",
-                        summary = "删除后立即生效，规则不可恢复",
-                        onClick = { confirmDelete = true },
-                    )
-                }
-            }
-
             Spacer(Modifier.height(32.dp))
         }
     }
 
-    if (confirmDelete) {
-        AppDialog({ confirmDelete = false }) {
-            AppText("删除规则", fontSize = 18.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(8.dp))
-            AppText(
-                "「" + (rule.name.ifBlank { rule.target }) + "」会被删除。",
-                fontSize = 14.sp,
-            )
-            Spacer(Modifier.height(12.dp))
-            DialogActions {
-                DialogAction("取消", onClick = { confirmDelete = false })
-                DialogAction(
-                    "删除",
-                    primary = true,
-                    onClick = {
-                        confirmDelete = false
-                        onDelete()
-                    },
-                )
-            }
-        }
-    }
-
-    if (entryOpen) {
-        AppDialog({ entryOpen = false }) {
-            AppText("指定入口页面", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    AppDialog(show = entryOpen, onDismiss = { entryOpen = false }) {
+            AppText(Str.t("指定入口页面"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(6.dp))
             AppText(
-                "「直接启动」「分享方式」有效，留空由系统按链接类型解析",
+                Str.t("「直接启动」「分享方式」有效，留空由系统按链接类型解析"),
                 fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -1619,8 +2009,8 @@ private fun DispatchEditScreen(
             LazyColumn(Modifier.heightIn(max = 380.dp)) {
                 item {
                     BasicComponent(
-                        title = "由系统解析",
-                        summary = if (rule.activity.isBlank()) "当前选择" else "清空指定入口",
+                        title = Str.t("由系统解析"),
+                        summary = if (rule.activity.isBlank()) Str.t("当前选择") else Str.t("清空指定入口"),
                         onClick = {
                             rule = rule.copy(activity = "")
                             entryOpen = false
@@ -1630,15 +2020,15 @@ private fun DispatchEditScreen(
                 if (entries.isEmpty()) {
                     item {
                         BasicComponent(
-                            title = "该应用没有可探测的入口",
-                            summary = "未声明 VIEW 或 SEND 时保持留空即可",
+                            title = Str.t("无可探测入口"),
+                            summary = Str.t("未声明 VIEW 或 SEND 时可留空"),
                         )
                     }
                 } else {
                     items(entries, key = { it.first }) { entry ->
                         BasicComponent(
                             title = entry.second,
-                            summary = if (entry.first == rule.activity) "当前选择" else entry.first,
+                            summary = if (entry.first == rule.activity) Str.t("当前选择") else entry.first,
                             onClick = {
                                 rule = rule.copy(activity = entry.first)
                                 entryOpen = false
@@ -1649,10 +2039,9 @@ private fun DispatchEditScreen(
             }
             Spacer(Modifier.height(10.dp))
             DialogActions {
-                DialogAction("关闭", onClick = { entryOpen = false })
+                DialogAction(Str.t("关闭"), onClick = { entryOpen = false })
             }
         }
-    }
 
     if (pickerOpen) {
         AppPickerDialog(
@@ -1700,30 +2089,14 @@ private fun AppPickerDialog(
         }
     }
 
-    AppDialog(onDismiss) {
-        AppText("选择目标应用", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    AppDialog(onDismiss = onDismiss) {
+        AppText(Str.t("选择目标应用"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("全部应用", "用户", "系统").forEachIndexed { index, label ->
-                val on = category == index
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            if (on) MiuixTheme.colorScheme.primary
-                            else MiuixTheme.colorScheme.surfaceContainer,
-                        )
-                        .clickable { category = index }
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    AppText(
-                        label,
-                        fontSize = 13.sp,
-                        color = if (on) Color.White else MiuixTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
+        NxbFilterChips(
+            labels = listOf(Str.t("全部应用"), Str.t("用户"), Str.t("系统")),
+            selected = category,
+            onSelect = { category = it },
+        )
         Spacer(Modifier.height(8.dp))
         // 统一搜索框：胶囊底 + 放大镜 + 输入后自带的清除钮
         AppSearchBar(
@@ -1734,7 +2107,7 @@ private fun AppPickerDialog(
         Spacer(Modifier.height(8.dp))
         if (filtered.isEmpty()) {
             AppText(
-                "没有匹配的应用",
+                Str.t("没有匹配的应用"),
                 fontSize = 14.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -1742,8 +2115,14 @@ private fun AppPickerDialog(
             LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
                 items(filtered, key = { it.pkg }) { item ->
                     BasicComponent(
+                        // 搜索 / 切分类时行是增删的：给每行自己做淡入淡出 + 位置补间，
+                        // 直接替换的话列表会「突然少一截」，视线要重新找位置
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = Motion.Fade,
+                            fadeOutSpec = Motion.Fade,
+                        ),
                         title = item.label,
-                        summary = if (item.pkg == selected) "当前选择" else item.pkg,
+                        summary = if (item.pkg == selected) Str.t("当前选择") else item.pkg,
                         startAction = { AppIcon(item.pkg, size = 32.dp) },
                         onClick = { onPick(item) },
                     )
@@ -1752,7 +2131,7 @@ private fun AppPickerDialog(
         }
         Spacer(Modifier.height(10.dp))
         DialogActions {
-            DialogAction("取消", onClick = onDismiss)
+            DialogAction(Str.t("取消"), onClick = onDismiss)
         }
     }
 }
@@ -1773,19 +2152,26 @@ private fun CloudImportDialog(
     var custom by remember { mutableStateOf("") }
     var editingAddress by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var loadingText by remember { mutableStateOf("正在获取官方仓库…") }
+    var loadingText by remember { mutableStateOf(Str.t("正在获取官方仓库…")) }
+    // 拉取中的进度文案是快照：切语言后它不会自己变，
+    // 反正 busy 结束后这行就不显示了，属于可接受的短窗口。
     var message by remember { mutableStateOf<String?>(null) }
     var source by remember { mutableStateOf("") }
+    /** 当前 [fetched] 对应的是哪个地址（空串 = 官方仓库）：改过地址但没重新获取时要能看出来。 */
+    var loadedUrl by remember { mutableStateOf("") }
     var fetched by remember { mutableStateOf<List<DispatchRule>>(emptyList()) }
     /** 与 [fetched] 一一对应、已按本机安装情况校正过的副本；勾选变化时据此重算数字。 */
     var adjusted by remember { mutableStateOf<List<DispatchRule>>(emptyList()) }
     var checked by remember { mutableStateOf<List<Boolean>>(emptyList()) }
+    /** 只看会新增的条目：几十条已存在里找一个新增，翻起来太费劲。 */
+    var onlyFresh by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun load() {
         if (busy) return
         busy = true
-        loadingText = "正在获取官方仓库…"
+        // 填了自定义地址还说「正在获取官方仓库」会把来源搞混
+        loadingText = if (custom.trim().isEmpty()) Str.t("正在获取官方仓库…") else Str.t("正在获取自定义地址…")
         message = null
         source = ""
         fetched = emptyList()
@@ -1801,7 +2187,7 @@ private fun CloudImportDialog(
                             scope.launch(Dispatchers.Main) { loadingText = progress }
                         }
                     } else {
-                        CloudRules.fetch(url) to "自定义地址"
+                        CloudRules.fetch(url) to Str.t("自定义地址")
                     }
                 }
             }
@@ -1810,13 +2196,15 @@ private fun CloudImportDialog(
                 val (list, from) = pair
                 // 校正只做一次：它要查包管理器，勾选每变一次都重查会把界面拖住
                 val normalized = RuleInstaller.adjust(context, list)
+                onlyFresh = false
+                loadedUrl = url
                 fetched = list
                 adjusted = normalized
-                checked = list.map { true }
+                checked = normalized.map { true }
                 source = from
-                message = if (list.isEmpty()) "远端 0 条：没有解析到有效规则" else null
+                message = if (list.isEmpty()) Str.t("远端 0 条：没有解析到有效规则") else null
             }.onFailure {
-                message = "获取失败：${it.message ?: it.javaClass.simpleName}"
+                message = Str.t("获取失败：%s", it.message ?: it.javaClass.simpleName)
             }
         }
     }
@@ -1834,21 +2222,27 @@ private fun CloudImportDialog(
             RuleMerge.mergeDispatch(current, pickedAdjusted, appendOnly = true)
         }
     }
+    /** 与 [adjusted] 一一对应：true 表示本机还没有、这次会真正新增。 */
+    val freshFlags = remember(adjusted, current) {
+        val localKeys = current.map { RuleMerge.dispatchKey(it) }.toSet()
+        adjusted.map { RuleMerge.dispatchKey(it) !in localKeys }
+    }
+    val freshCount = freshFlags.count { it }
     val allOn = checked.isNotEmpty() && checked.all { it }
 
     val summary = when {
         busy -> null
         fetched.isEmpty() -> message
-        picked.isEmpty() -> "$source · ${fetched.size} 条 · 已选 0，导入不会新增"
-        else -> "$source · ${fetched.size} 条 · 已选 ${picked.size}" +
-            " · 可新增 ${merged?.added ?: 0} · 已存在 ${merged?.skipped ?: 0}"
+        picked.isEmpty() -> Str.t("%s · %d 条 · 已选 0，导入不会新增", source, fetched.size)
+        else -> Str.t("%s · %d 条 · 已选 %d", source, fetched.size, picked.size) +
+            Str.t(" · 可新增 %d · 已存在 %d", merged?.added ?: 0, merged?.skipped ?: 0)
     }
 
-    AppDialog(onDismiss) {
-        AppText("从云端仓库恢复", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    AppDialog(onDismiss = onDismiss) {
+        AppText(Str.t("从云端仓库恢复"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(6.dp))
         AppText(
-            if (busy) loadingText else "逐条预览，勾选后合并导入",
+            if (busy) loadingText else Str.t("逐条预览，勾选后合并导入"),
             fontSize = 12.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
@@ -1864,25 +2258,46 @@ private fun CloudImportDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppText(
+                        if (allOn) Str.t("取消全选") else Str.t("全选"),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { checked = fetched.map { !allOn } }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                    if (freshCount > 0 && freshCount < fetched.size) {
+                        AppText(
+                            if (onlyFresh) Str.t("看全部") else Str.t("仅看新增 %d", freshCount),
+                            fontSize = 13.sp,
+                            color = MiuixTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onlyFresh = !onlyFresh }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                        )
+                    }
+                }
                 AppText(
-                    if (allOn) "全不选" else "全选",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { checked = fetched.map { !allOn } }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                )
-                AppText(
-                    "已选 ${picked.size}/${fetched.size}",
+                    Str.t("已选 %d/%d", picked.size, fetched.size),
                     fontSize = 13.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
+            // 只看新增时用原始下标列表，别把 checked 的下标也一起过滤掉
+            val shownIdx = if (onlyFresh) {
+                fetched.indices.filter { freshFlags.getOrElse(it) { false } }
+            } else {
+                fetched.indices.toList()
+            }
             LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                itemsIndexed(fetched) { i, rule ->
+                items(shownIdx, key = { it }) { i ->
+                    val rule = fetched[i]
                     val on = checked.getOrElse(i) { false }
+                    val isFresh = freshFlags.getOrElse(i) { false }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1910,10 +2325,20 @@ private fun CloudImportDialog(
                             AppText(
                                 "${matchLabel(rule.matchMode)} " +
                                     "${matchSummary(rule.match)} · ${actionLabel(rule.action)}" +
-                                    if (rule.enabled) "" else " · 默认关闭",
+                                    if (rule.enabled) "" else Str.t(" · 默认关闭"),
                                 fontSize = 11.sp,
                                 maxLines = 1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        if (isFresh) {
+                            Spacer(Modifier.width(8.dp))
+                            // 只标新增：已存在的不加任何字，也不压暗，和平时一样可选
+                            AppText(
+                                Str.t("新增"),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.primary,
                             )
                         }
                     }
@@ -1923,7 +2348,7 @@ private fun CloudImportDialog(
 
         Spacer(Modifier.height(6.dp))
         AppText(
-            if (editingAddress) "收起" else "填写其他地址",
+            if (editingAddress) Str.t("收起") else Str.t("填写其他地址"),
             fontSize = 12.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier
@@ -1936,28 +2361,66 @@ private fun CloudImportDialog(
             TextField(
                 value = custom,
                 onValueChange = { custom = it },
-                label = "https://…/rules.json（留空用官方仓库）",
+                label = Str.t("https://…/rules.json（留空用官方仓库）"),
                 useLabelAsPlaceholder = true,
                 singleLine = false,
                 modifier = Modifier.fillMaxWidth(),
             )
+            // 地址不会自己生效：给一个明确的「获取」，否则用户填完只觉得按钮没反应
+            val typed = custom.trim()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                // 失败时上面已经有错误行，这里再说「地址已改动」会让人以为只是没点获取
+                if (fetched.isEmpty()) {
+                    Spacer(Modifier.weight(1f))
+                } else {
+                    AppText(
+                        when {
+                            typed.isEmpty() && loadedUrl.isEmpty() -> Str.t("当前就是官方仓库")
+                            typed == loadedUrl -> Str.t("已按这个地址获取")
+                            typed.isEmpty() -> Str.t("留空会回到官方仓库，点右侧「获取」")
+                            else -> Str.t("地址已改动，点右侧「获取」")
+                        },
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                AppText(
+                    if (busy) Str.t("获取中…") else Str.t("获取"),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (busy) MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    else MiuixTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = !busy) { load() }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+            }
         }
 
         Spacer(Modifier.height(12.dp))
         DialogActions {
-            DialogAction("取消", onClick = onDismiss)
+            DialogAction(Str.t("取消"), onClick = onDismiss)
             DialogAction(
                 when {
-                    busy -> "获取中…"
-                    fetched.isEmpty() -> "重试"
-                    else -> "导入 ${picked.size} 条"
+                    busy -> Str.t("获取中…")
+                    fetched.isEmpty() -> Str.t("重试")
+                    custom.trim() != loadedUrl -> Str.t("获取该地址")
+                    else -> Str.t("导入 %d 条", picked.size)
                 },
                 primary = true,
                 onClick = {
                     when {
                         busy -> Unit
                         fetched.isEmpty() -> load()
-                        picked.isEmpty() -> HintState.show("先勾选要导入的规则")
+                        custom.trim() != loadedUrl -> load()
+                        picked.isEmpty() -> HintState.show(Str.t("请勾选要导入的规则"))
                         else -> onImport(picked)
                     }
                 },
@@ -1974,35 +2437,14 @@ internal fun PrimaryButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val tap = rememberTapHaptics()
-    Box(
-        modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (enabled) {
-                    MiuixTheme.colorScheme.primary
-                } else {
-                    MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                },
-            )
-            .clickable(enabled = enabled) {
-                tap()
-                onClick()
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        AppText(
-            text,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (enabled) {
-                Color.White
-            } else {
-                MiuixTheme.colorScheme.onSurfaceVariantSummary
-            },
-        )
-    }
+    NxbButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        variant = NxbButtonVariant.Primary,
+        size = NxbButtonSize.L,
+        enabled = enabled,
+    )
 }
 
 /** 紧凑规则行：图标 28dp + 两行文字 + 开关，一行约 56dp，规则多时也能一屏看十来条。 */
@@ -2011,6 +2453,8 @@ internal fun PrimaryButton(
 private fun CompactRuleRow(
     title: String,
     summary: String,
+    /** 行尾的小徽标（如「仅复制」）；null 表示不需要。 */
+    badge: String? = null,
     pkg: String,
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
@@ -2025,19 +2469,49 @@ private fun CompactRuleRow(
     selected: Boolean = false,
     /** 已锁定位置：整理、导入这类自动排序不会动它。 */
     pinned: Boolean = false,
+    /** 刚导入进来的新条目：名称后挂一个「新增」小标，30 分钟后自动消失。 */
+    fresh: Boolean = false,
+    /** 规则检查「定位」后的短暂高亮。 */
+    highlighted: Boolean = false,
 ) {
+    // 总开关一关整列压暗：补间一下，几十行不会同时「闪」成灰色
+    val rowAlpha by animateFloatAsState(
+        targetValue = if (dimmed && !selecting) 0.4f else 1f,
+        animationSpec = Motion.Fade,
+        label = "compactRuleRowAlpha",
+    )
+    val switchAlpha by animateFloatAsState(
+        targetValue = if (dimmed) 0.6f else 1f,
+        animationSpec = Motion.Fade,
+        label = "compactRuleSwitchAlpha",
+    )
+    // 选中底：从透明补到主色 10%，勾选时不会「啪」地冒出一块蓝
+    val selectedBg by animateColorAsState(
+        targetValue = if (selecting && selected) {
+            MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = Motion.color(),
+        label = "ruleSelectedBg",
+    )
+    // 规则检查定位后的高亮底：淡入、2 秒后淡出
+    val highlightBg by animateColorAsState(
+        targetValue = if (highlighted) {
+            MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = Motion.color(),
+        label = "ruleHighlightBg",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             // 选择模式下不压暗：否则勾选圈和图标一起变得看不清
-            .alpha(if (dimmed && !selecting) 0.4f else 1f)
-            .background(
-                if (selecting && selected) {
-                    MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
-                } else {
-                    Color.Transparent
-                },
-            )
+            .alpha(rowAlpha)
+            .background(selectedBg)
+            .background(highlightBg)
             .combinedClickable(
                 // 总开关关闭时也允许选择：暂停期间照样能清理不要的规则
                 onClick = { if (!dimmed || selecting) onClick() },
@@ -2067,7 +2541,7 @@ private fun CompactRuleRow(
             ) {
                 if (selected) {
                     Icon(
-                        Icons.Default.Check,
+                        NxbIcons.check,
                         contentDescription = null,
                         modifier = Modifier.size(13.dp),
                         tint = Color.White,
@@ -2085,11 +2559,26 @@ private fun CompactRuleRow(
                     Spacer(Modifier.width(6.dp))
                     // 小锁只表示状态，点行本身还是走选中/编辑，别把手势抢走
                     Icon(
-                        Icons.Default.Lock,
-                        contentDescription = "位置已锁定",
+                        NxbIcons.lock,
+                        contentDescription = Str.t("位置已锁定"),
                         modifier = Modifier.size(13.dp),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
+                }
+                if (fresh) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    ) {
+                        AppText(
+                            Str.t("新增"),
+                            fontSize = 9.sp,
+                            color = MiuixTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(2.dp))
@@ -2100,13 +2589,31 @@ private fun CompactRuleRow(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
+        val tag = badge
+        if (tag != null) {
+            // 只做状态描述：点行仍然是选中/编辑，别把点击手势抢走
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.12f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                AppText(
+                    tag,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+        }
         if (!selecting) {
             Switch(
                 checked = enabled,
                 onCheckedChange = if (dimmed) null else onToggle,
                 enabled = !dimmed,
                 // 总开关关闭时开关本身也再淡一档，否则那抹蓝色比灰掉的文字还抢眼
-                modifier = Modifier.alpha(if (dimmed) 0.6f else 1f),
+                modifier = Modifier.alpha(switchAlpha),
             )
         }
         if (handleModifier != null) {
@@ -2115,8 +2622,8 @@ private fun CompactRuleRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.Default.Menu,
-                    contentDescription = "拖动排序",
+                    NxbIcons.drag,
+                    contentDescription = Str.t("拖动排序"),
                     modifier = Modifier.size(18.dp),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -2141,6 +2648,9 @@ private fun SortOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            // 整行可点、但刻意去掉了水波（弹窗里那圈扩散很抢眼）；
+            // 用轻微按压回缩代替，否则点一下完全没有反馈
+            .pressScale(0.98f)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -2210,11 +2720,8 @@ private fun TestDialog(
                 )
             }
             if (webOk.isFailure) {
-                android.widget.Toast.makeText(
-                    context,
-                    "启动失败 " + it.javaClass.simpleName,
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
+                // 应用内提示统一走官方 Snackbar，不再混用系统 Toast
+                HintState.show(Str.t("启动失败：") + it.javaClass.simpleName)
             }
         }
     }
@@ -2223,16 +2730,16 @@ private fun TestDialog(
         val raw = input.trim()
         clearHit()
         result = when {
-            raw.isEmpty() -> "先输入链接或一段文本"
-            !rulesEnabled -> "规则总开关已关闭，实际不会命中任何规则"
-            rules.isEmpty() -> "当前没有启用中的规则，将交由系统浏览器打开"
+            raw.isEmpty() -> Str.t("先输入链接或一段文本")
+            !rulesEnabled -> Str.t("规则总开关已关闭，实际不会命中任何规则")
+            rules.isEmpty() -> Str.t("当前没有启用中的规则，将交由系统浏览器打开")
             else -> {
                 // 一次「测试」要把两条触发链路都走一遍：先按点击匹配，没中再按复制匹配。
                 // 只按点击试的话，source=copy 的规则（现在规则表里绝大多数都是）永远显示未命中。
                 val rule = UrlUtil.matchDispatch(raw, rules, DispatchRule.FROM_CLICK)
                     ?: UrlUtil.matchDispatch(raw, rules, DispatchRule.FROM_COPY)
                 if (rule == null) {
-                    "未命中：该链接将交由系统浏览器打开"
+                    Str.t("未命中：该链接将交由系统浏览器打开")
                 } else {
                     val label = names[rule.target] ?: rule.target
                     // 发送动作要的是原文，其它动作（view / scheme / copy）以模板展开结果为准
@@ -2248,26 +2755,28 @@ private fun TestDialog(
                     hitUrl = opened
                     hitInstalled = installed
                     val via = when (rule.source) {
-                        DispatchRule.FROM_CLICK -> "点击触发"
-                        DispatchRule.FROM_COPY -> "复制触发"
-                        else -> "点击或复制"
+                        DispatchRule.FROM_CLICK -> Str.t("点击触发")
+                        DispatchRule.FROM_COPY -> Str.t("复制触发")
+                        else -> Str.t("点击或复制")
                     }
                     buildString {
-                        append("命中（").append(via).append("）→ ")
-                        append(actionLabel(rule.action)).append("｜").append(label)
-                        append("\n最终链接：").append(opened)
-                        if (!installed) append("\n目标应用未安装，实际会改用浏览器打开")
+                        append(Str.t("命中（%s）", via))
+                        append(" → ").append(actionLabel(rule.action)).append("｜").append(label)
+                        append("\n").append(Str.t("最终链接：%s", opened))
+                        if (!installed) {
+                            append("\n").append(Str.t("目标应用未安装，实际会改用浏览器打开"))
+                        }
                     }
                 }
             }
         }
     }
 
-    AppDialog(onDismiss) {
-        AppText("测试规则", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    AppDialog(onDismiss = onDismiss) {
+        AppText(Str.t("测试规则"), fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(6.dp))
         AppText(
-            "按当前启用中的规则判断去向，命中后可跳转测试",
+            Str.t("按当前启用中的规则判断去向，命中后可跳转测试"),
             fontSize = 12.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
@@ -2278,14 +2787,14 @@ private fun TestDialog(
                 input = it
                 clearHit()
             },
-            label = "输入链接或复制内容",
+            label = Str.t("输入链接或复制内容"),
             useLabelAsPlaceholder = true,
             singleLine = false,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(8.dp))
         AppText(
-            result ?: "等待测试",
+            result ?: Str.t("等待测试"),
             fontSize = 13.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
@@ -2295,9 +2804,9 @@ private fun TestDialog(
             Spacer(Modifier.height(10.dp))
             DialogAction(
                 text = if (hitInstalled) {
-                    "打开 " + (names[hitRule.target] ?: hitRule.target)
+                    Str.t("打开 %s", names[hitRule.target] ?: hitRule.target)
                 } else {
-                    "用浏览器打开"
+                    Str.t("用浏览器打开")
                 },
                 primary = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -2306,8 +2815,8 @@ private fun TestDialog(
         }
         Spacer(Modifier.height(12.dp))
         DialogActions {
-            DialogAction("关闭", onClick = onDismiss)
-            DialogAction("执行测试", primary = hitRule == null, onClick = { runTest() })
+            DialogAction(Str.t("关闭"), onClick = onDismiss)
+            DialogAction(Str.t("执行测试"), primary = hitRule == null, onClick = { runTest() })
         }
     }
 }
@@ -2323,28 +2832,31 @@ private data class MatchCheck(
 private fun matchCheck(match: String, mode: String): MatchCheck {
     val v = match.trim()
     if (v.isEmpty()) {
-        return MatchCheck(false, "这一栏决定什么样的链接会被接住，先填一个试试")
+        return MatchCheck(false, Str.t("这一栏决定什么样的链接会被接住，先填一个试试"))
     }
     if (mode == DispatchRule.MATCH_REGEX || mode == DispatchRule.MATCH_TEXT) {
         val err = runCatching { Regex(v) }.exceptionOrNull()
         return if (err == null) {
-            MatchCheck(true, "正则语法正确，保存后立即生效")
+            MatchCheck(true, Str.t("正则语法正确，保存后立即生效"))
         } else {
-            MatchCheck(false, "正则语法错误：" + (err.message ?: "无法编译").take(80))
+            MatchCheck(false, Str.t("正则语法错误：") + (err.message ?: Str.t("无法编译")).take(80))
         }
+    }
+    if (mode == DispatchRule.MATCH_KEYWORD) {
+        return MatchCheck(true, Str.t("文案里出现其中任意一个词就命中"))
     }
     val first = v.substringBefore(' ').trim()
     val host = UrlUtil.hostOf(first)
     if (mode == DispatchRule.MATCH_HOST) {
         if (first.contains("://") && !host.isNullOrBlank()) {
-            return MatchCheck(true, "这是整条链接，域名是 $host", suggest = host)
+            return MatchCheck(true, Str.t("这是整条链接，域名是 %s", host), suggest = host)
         }
         if (host.isNullOrBlank() && v.contains('/')) {
-            return MatchCheck(false, "域名匹配只比域名，带 / 路径不会命中；只写主机名即可")
+            return MatchCheck(false, Str.t("域名匹配只比域名，带 / 路径不会命中；只写主机名即可"))
         }
-        return MatchCheck(true, "保存后立即生效")
+        return MatchCheck(true, Str.t("保存后立即生效"))
     }
-    return MatchCheck(true, "保存后立即生效")
+    return MatchCheck(true, Str.t("保存后立即生效"))
 }
 
 /** 保存前自检：用一条真实链接走完整匹配，把「会不会命中、最后交给谁」当场说清楚。 */
@@ -2353,36 +2865,38 @@ private data class SelfCheck(val ok: Boolean, val title: String, val detail: Str
 private fun selfCheck(sample: String, rule: DispatchRule, targetLabel: String): SelfCheck {
     val text = sample.trim()
     if (text.isEmpty()) {
-        return SelfCheck(false, "还没有示例链接", "复制一条准备测试的链接，粘到上面，这里会告诉你它会不会命中")
+        return SelfCheck(false, Str.t("未填示例链接"), Str.t("粘贴一条链接，检查是否命中"))
     }
     if (rule.target.isBlank()) {
-        return SelfCheck(false, "还没选目标应用", "先在上面选一个目标应用，自检才有意义")
+        return SelfCheck(false, Str.t("未选目标应用"), Str.t("请先选择目标应用"))
     }
     val from = if (rule.source == DispatchRule.FROM_CLICK) DispatchRule.FROM_CLICK else DispatchRule.FROM_COPY
     val hit = UrlUtil.matchDispatch(text, listOf(rule.copy(enabled = true)), from)
     if (hit == null) {
         return SelfCheck(
             false,
-            "这条规则接不住它",
+            Str.t("该规则不匹配此链接"),
             when (rule.matchMode) {
-                DispatchRule.MATCH_HOST -> "域名匹配只比主机名，链接里的路径和参数不参与"
-                DispatchRule.MATCH_EXACT -> "精确匹配要求整条链接完全一致"
-                DispatchRule.MATCH_REGEX, DispatchRule.MATCH_TEXT -> "正则没匹配上，先看匹配栏下面的语法提示"
-                else -> "检查匹配模式与内容是否对得上"
+                DispatchRule.MATCH_HOST -> Str.t("域名匹配只比主机名，链接里的路径和参数不参与")
+                DispatchRule.MATCH_EXACT -> Str.t("精确匹配要求整条链接完全一致")
+                DispatchRule.MATCH_REGEX, DispatchRule.MATCH_TEXT -> Str.t("正则没匹配上，先看匹配栏下面的语法提示")
+                DispatchRule.MATCH_KEYWORD -> Str.t("文案里没出现关键词，或链接没通过校验正则")
+                else -> Str.t("检查匹配模式与内容是否对得上")
             },
         )
     }
     val finalUrl = UrlUtil.expandDispatch(text, rule, sample).ifBlank { UrlUtil.findUri(text) ?: text }
     return SelfCheck(
         true,
-        "命中 → 交给 $targetLabel",
-        "最终地址：$finalUrl",
+        Str.t("命中 → 交给 %s", targetLabel),
+        Str.t("最终地址：%s", finalUrl),
     )
 }
 
 
 /** PullToRefresh 默认文案是英文，这里给出简体中文四态（与首页一致）。 */
-private val DispatchRefreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新…", "刷新完成")
+private val DispatchRefreshTexts: List<String>
+    get() = listOf(Str.t("下拉刷新"), Str.t("松开刷新"), Str.t("正在刷新…"), Str.t("刷新完成"))
 
 /**
  * 让气泡服务收掉当前气泡。
@@ -2400,3 +2914,15 @@ private fun hideBubble(context: android.content.Context) {
         )
     }
 }
+
+/** 规则检查里一条问题的简短原因（行内第二行用，不带规则名）。 */
+private fun auditReason(issue: DispatchAudit.Issue, rules: List<DispatchRule>): String =
+    when (issue) {
+        is DispatchAudit.Issue.Duplicate -> Str.t("与 #%d 重复", issue.earlier + 1)
+        is DispatchAudit.Issue.Shadowed -> {
+            val by = rules.getOrNull(issue.earlier)?.let { DispatchAudit.labelOf(it) }.orEmpty()
+            Str.t("被 #%d %s 覆盖", issue.earlier + 1, by)
+        }
+        is DispatchAudit.Issue.EmptyMatch -> Str.t("无匹配内容")
+        is DispatchAudit.Issue.EmptyTarget -> Str.t("无目标应用")
+    }

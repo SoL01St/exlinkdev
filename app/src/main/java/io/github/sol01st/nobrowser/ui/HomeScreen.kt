@@ -1,56 +1,56 @@
 package io.github.sol01st.nobrowser.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import android.content.Context
 import android.content.ContextWrapper
-import android.os.Handler
-import android.os.Looper
-import androidx.compose.foundation.Canvas
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.LifecycleEventObserver
-import io.github.sol01st.nobrowser.data.KeepAlive
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import io.github.sol01st.nobrowser.BuildConfig
+import io.github.sol01st.nobrowser.data.ModuleState
+import io.github.sol01st.nobrowser.core.LangState
+import io.github.sol01st.nobrowser.core.Str
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.PullToRefresh
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TopAppBarState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-/** PullToRefresh 默认文案是英文，这里给出简体中文四态。 */
-private val HomeRefreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新…", "刷新完成")
 
 /**
  * 三种状态各自的配色，数值直接取自 cardface-miuix 的「SukiSU 同款绿卡」：
@@ -81,206 +81,214 @@ private val ToneBad = StatusTone(
     accent = Color(0xFFF72727),
 )
 
-/**
- * 首页：状态大卡 + 系统权限开关，下拉刷新。
- *
- * 状态卡整块照 cardface-miuix 的 `HomeScreen` 绿卡搬过来：16dp 圆角、20/18 内边距、
- * 24sp 粗体标题、13sp 两行说明，右下角一颗 84dp 的对勾圆环（溢出卡片一角被裁掉）。
- */
+/** 首页：模块状态卡与使用说明；后台运行建议已移至设置二级页。 */
 @Composable
 fun HomeScreen(
     moduleEnabled: Boolean?,
     enabledApps: Int,
     rulesCount: Int,
+    rulesEnabled: Int,
     rulesOn: Boolean,
     frameworkLine: String?,
     listState: LazyListState,
     barState: TopAppBarState,
-    onRefresh: () -> Unit,
+    onOpenAboutApp: () -> Unit,
+    onOpenVersion: () -> Unit,
+    /** 有新版本时的顶部提示卡；null 表示没有可提示的新版本。 */
+    updateVersion: String?,
+    onUpdateClick: (String) -> Unit,
+    onUpdateDismiss: (String) -> Unit,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    var ignoringBattery by remember { mutableStateOf(KeepAlive.ignoringBatteryOptimizations(context)) }
-    var autoStart by remember { mutableStateOf(KeepAlive.autoStartEnabled(context)) }
-    var overlayAllowed by remember { mutableStateOf(KeepAlive.canDrawOverlays(context)) }
-    var refreshing by remember { mutableStateOf(false) }
-
-    /** 三项都是系统状态，只能重读，不能在这里写。 */
-    fun readPermissions() {
-        ignoringBattery = KeepAlive.ignoringBatteryOptimizations(context)
-        autoStart = KeepAlive.autoStartEnabled(context)
-        overlayAllowed = KeepAlive.canDrawOverlays(context)
-    }
-
-    fun refreshAll() {
-        if (refreshing) return
-        refreshing = true
-        onRefresh()
-        readPermissions()
-        // onRefresh 是「发射后不管」的异步刷新（要去 binder 问框架），这里按经验时长收动画。
-        // 下拉回弹会把顶栏带成折叠态，刷新完若列表还在顶部就顺手展开，否则页面会留下
-        // 「大标题没了、上面空一截」的样子。
-        scope.launch {
-            delay(900)
-            refreshing = false
-            if (listState.firstVisibleItemIndex == 0) {
-                barState.heightOffset = 0f
-                barState.contentOffset = 0f
-            }
-        }
-    }
-
-    // 从系统设置页返回时重读。HyperOS 写 doze 白名单是异步的，刚 resume 读到的往往还是旧值，
-    // 所以补一次 600ms 后的读取；分屏/多窗口只走 ON_START，两个事件都接。
-    val hostActivity = remember(context) { context.findHostActivity() }
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    DisposableEffect(hostActivity) {
-        val refresh = Runnable { readPermissions() }
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME ||
-                event == androidx.lifecycle.Lifecycle.Event.ON_START
-            ) {
-                refresh.run()
-                mainHandler.removeCallbacksAndMessages(null)
-                mainHandler.postDelayed(refresh, 600)
-            }
-        }
-        hostActivity?.lifecycle?.addObserver(observer)
-        onDispose {
-            hostActivity?.lifecycle?.removeObserver(observer)
-            mainHandler.removeCallbacksAndMessages(null)
-        }
-    }
-
     val scrollBehavior = MiuixScrollBehavior(state = barState)
+    val context = LocalContext.current
+    val deviceName = remember {
+        runCatching { Settings.Global.getString(context.contentResolver, "device_name") }
+            .getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: Build.MODEL
+    }
+    val androidLine = "Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")"
+    // 完整系统版本号（HyperOS 上是 OSx.x.x.x.xxx 那一串），标准 API 读 ro.build.version.incremental
+    val systemVersion = remember {
+        Build.VERSION.INCREMENTAL?.takeIf { it.isNotBlank() }
+            ?: Build.DISPLAY?.takeIf { it.isNotBlank() }
+            ?: Build.ID
+    }
+    // 框架信息要问 binder：binder 可能比界面晚到（moduleEnabled 从 null 变为 true/false），
+    // 那时 AppRoot 的 listener 会更新 moduleEnabled，这里跟着重查一次，避免一直停在「未连接」。
+    // LaunchedEffect 里写好的文案是快照：切语言不会自动重算，
+    // 所以把 LangState.lang 也列为 key，语言一变就重新查一次框架信息。
+    var deviceFrameworkLine by remember { mutableStateOf(Str.t("读取中…")) }
+    LaunchedEffect(moduleEnabled, LangState.lang) {
+        val info = withContext(Dispatchers.IO) { ModuleState.query() }
+        deviceFrameworkLine = if (!info.connected) {
+            Str.t("未连接")
+        } else {
+            val name = listOfNotNull(info.framework, info.version)
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+                .ifBlank { Str.t("框架") }
+            if (info.apiVersion > 0) Str.t("已连接 · %s · API %d", name, info.apiVersion) else Str.t("已连接 · %s", name)
+        }
+    }
     NxbPageScaffold(
-        title = "首页",
-        largeTitle = "不用内置浏览器打开",
-        subtitle = "点链接、复制链接，都按你的规则走",
+        title = Str.t("首页"),
+        largeTitle = Str.t("不用内置浏览器打开"),
+        subtitle = Str.t("点链接、复制链接，按规则分发"),
         fallbackBarHeight = 196.dp,
         scrollBehavior = scrollBehavior,
     ) { barHeight ->
-        // 顶栏折叠由 PullToRefresh 统一驱动，不要再给 LazyColumn 挂 nestedScroll。
-        // contentPadding.top 交给它：刷新指示器会从顶栏下沿开始出现，而不是贴着屏幕顶端
-        // 被顶栏盖住（大标题与第一张卡之间那块空档）。
-        PullToRefresh(
-            isRefreshing = refreshing,
-            onRefresh = { refreshAll() },
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = barHeight),
-            topAppBarScrollBehavior = scrollBehavior,
-            refreshTexts = HomeRefreshTexts,
+        // 顶栏折叠由 LazyColumn 自己驱动：去掉下拉刷新后不再有 PullToRefresh 帮忙转发，
+        // 必须显式挂 nestedScroll，否则上滑时大标题不会折叠。
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            contentPadding = PaddingValues(
+                start = 0.dp,
+                end = 0.dp,
+                top = barHeight + 10.dp,
+                bottom = listBottomPadding(110.dp),
+            ),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = 0.dp,
-                    end = 0.dp,
-                    top = barHeight + 10.dp,
-                    bottom = listBottomPadding(110.dp),
-                ),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                item {
-                    StatusHeroCard(
-                        state = moduleEnabled,
-                        enabledApps = enabledApps,
-                        rulesCount = rulesCount,
-                        rulesOn = rulesOn,
-                        frameworkLine = frameworkLine,
-                    )
-                }
-
-                item { SmallTitle("权限") }
-                item {
-                    GroupCard {
-                        BasicComponent(
-                            title = "忽略电池优化",
-                            summary = if (ignoringBattery) {
-                                "系统省电策略不会再限制本应用的复制气泡"
-                            } else {
-                                "点这一行去系统设置里选「无限制」"
-                            },
-                            onClick = {
-                                context.startActivity(KeepAlive.batteryOptimizationIntent(context))
-                            },
-                            endActions = {
-                                StatusPill(ignoringBattery)
-                                NxbArrow()
-                            },
-                        )
-                        GroupDivider()
-                        BasicComponent(
-                            title = "允许自启动",
-                            summary = if (autoStart) {
-                                "主进程被清理后能自动拉回，气泡与位置记忆不会中断"
-                            } else {
-                                "主进程被清理后复制气泡不再弹出，胶囊位置也会各记各的"
-                            },
-                            onClick = {
-                                context.startActivity(KeepAlive.appDetailsIntent(context))
-                            },
-                            endActions = {
-                                StatusPill(autoStart)
-                                NxbArrow()
-                            },
-                        )
-                        GroupDivider()
-                        BasicComponent(
-                            title = "显示在其他应用上层",
-                            summary = if (overlayAllowed) {
-                                "复制后的气泡能浮在其他应用上"
-                            } else {
-                                "点这一行去授权，否则复制后不弹气泡"
-                            },
-                            onClick = {
-                                context.startActivity(KeepAlive.overlayPermissionIntent(context))
-                            },
-                            endActions = {
-                                StatusPill(overlayAllowed)
-                                NxbArrow()
-                            },
-                        )
-                    }
-                }
-
-            item { SmallTitle("说明") }
-            item {
-                GroupCard {
-                    BasicComponent(
-                        title = "未命中的链接不受影响",
-                        summary = "规则没命中的链接，还按原来的方式打开（一般是系统浏览器）",
-                    )
-                    GroupDivider()
-                    BasicComponent(
-                        title = "直达规则与拦截规则相互独立",
-                        summary = "「应用」页决定哪些跳转被拦截，「规则」页决定拦截后的去向",
-                    )
-                    GroupDivider()
-                    BasicComponent(
-                        title = "两条链路各管各的",
-                        summary = "接管应用决定点链接时弹不弹胶囊，复制直达黑名单决定复制后弹不弹气泡，相互独立。",
-                    )
-                    GroupDivider()
-                    BasicComponent(
-                        title = "点击胶囊的动作",
-                        summary = "开启「询问」时，点击链接唤起胶囊：左侧图标单击用内置浏览器，长按拖动；右侧图标单击跳转规则目标应用，长按使用系统浏览器。",
+            // 新版本提示卡：放在状态卡上方，用户打开 App 一定看得到。
+            // 系统通知可能被用户在系统里关掉，这里是兜底 —— 通知只是补充手段。
+            if (updateVersion != null) {
+                item(key = "updateBanner") {
+                    UpdateBannerCard(
+                        version = updateVersion,
+                        onClick = { onUpdateClick(updateVersion) },
+                        onDismiss = { onUpdateDismiss(updateVersion) },
                     )
                 }
             }
+
+            item {
+                StatusHeroCard(
+                    state = moduleEnabled,
+                    enabledApps = enabledApps,
+                    rulesCount = rulesCount,
+                    rulesEnabled = rulesEnabled,
+                    rulesOn = rulesOn,
+                    frameworkLine = frameworkLine,
+                )
+            }
+
+            item {
+                GroupCard {
+                    BasicComponent(title = Str.t("设备名称"), summary = deviceName)
+                    GroupDivider()
+                    BasicComponent(title = Str.t("系统版本"), summary = systemVersion)
+                    GroupDivider()
+                    BasicComponent(title = Str.t("Android 版本"), summary = androidLine)
+                    GroupDivider()
+                    BasicComponent(title = Str.t("框架服务"), summary = deviceFrameworkLine)
+                }
+            }
+
+            item {
+                GroupCard {
+                    BasicComponent(
+                        title = Str.t("版本信息"),
+                        endActions = { NxbArrow() },
+                        onClick = onOpenVersion,
+                    )
+                }
+            }
+
+            item {
+                GroupCard {
+                    BasicComponent(
+                        title = Str.t("关于应用"),
+                        endActions = { NxbArrow() },
+                        onClick = onOpenAboutApp,
+                    )
+                }
             }
         }
     }
 }
 
-/** 绿卡：底色、字号、圆环尺寸与偏移全部照抄 cardface-miuix 的 SukiSU 风格状态卡。 */
+/**
+ * 新版本提示卡：首页顶部的一条醒目卡片。
+ *
+ * 为什么不用系统通知当主要手段：很多 ROM 的「通知管理」默认把这个 App 关掉，
+ * 通知发了也看不见。用户主动打开模块 App 是最可靠的时机，这里常驻一张卡，
+ * 通知只是多发一条的补充。
+ *
+ * 右上角 × 记住「已忽略这个版本」，以后出更新版本还会再出现。
+ */
+@Composable
+private fun UpdateBannerCard(
+    version: String,
+    onClick: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val dark = LocalDarkTheme.current
+    // 橙色系（状态卡里的「未生效」档同源），一眼看出这是要处理的提示而不是普通信息
+    val accent = Color(0xFFF59E0B)
+    val cardBg = if (dark) Color(0xFF2A2113) else Color(0xFFFFF6E5)
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    val summaryColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+
+    NxbCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp),
+        cornerRadius = 16.dp,
+        insideMargin = PaddingValues(0.dp),
+        containerColor = cardBg,
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 76.dp)
+                .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusTag(Str.t("新版本"), accent, true)
+                    Spacer(Modifier.width(6.dp))
+                    AppText(
+                        Str.t("发现新版本 %s", version),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = onSurface,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                AppText(
+                    Str.t("点击前往下载，当前版本 %s", BuildConfig.VERSION_NAME),
+                    fontSize = 13.sp,
+                    color = summaryColor,
+                )
+            }
+            // 关闭：只忽略这一个版本，出下一个版本还会重新提示
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    NxbIcons.close,
+                    contentDescription = Str.t("忽略该版本"),
+                    modifier = Modifier.size(18.dp),
+                    tint = summaryColor,
+                )
+            }
+            NxbArrow()
+        }
+    }
+}
+
+/**
+ * 状态大卡：KSU 风格（大勾溢出右下角 + 标题后彩色小徽章），三档配色沿用 cardface 的绿/橙/红。
+ */
 @Composable
 private fun StatusHeroCard(
     state: Boolean?,
     enabledApps: Int,
     rulesCount: Int,
+    rulesEnabled: Int,
     rulesOn: Boolean,
     frameworkLine: String?,
 ) {
@@ -290,17 +298,22 @@ private fun StatusHeroCard(
         else -> ToneBad
     }
     // 用卡片底色的亮度判断深浅，而不是跟随系统深色开关：cardface 也是这么判的
-    val cardColor = if (LocalDarkTheme.current) tone.bgDark else tone.bgLight
+    // 模块状态切换（激活 / 未生效 / 未激活）时卡片底色渐变过去，别整张卡「跳」一下换色
+    val cardColor by animateColorAsState(
+        targetValue = if (LocalDarkTheme.current) tone.bgDark else tone.bgLight,
+        animationSpec = Motion.color(),
+        label = "homeCardColor",
+    )
     val title = when (state) {
-        true -> "模块已激活"
-        false -> "已连接 · 未生效"
-        else -> "模块未激活"
+        true -> Str.t("已激活")
+        false -> Str.t("未生效")
+        else -> Str.t("未激活")
     }
-    val clickLine = if (enabledApps > 0) "$enabledApps 个应用点击接管中" else "还没有应用点击接管"
+    val clickLine = if (enabledApps > 0) Str.t("%d 个应用接管中", enabledApps) else Str.t("还没有应用接管")
     val copyLine = when {
-        rulesCount == 0 -> "暂无规则"
-        rulesOn -> "$rulesCount 条规则启用中 · 复制对所有应用生效"
-        else -> "$rulesCount 条规则已暂停"
+        rulesCount == 0 -> Str.t("暂无规则")
+        rulesOn -> Str.t("%d 条规则启用中", rulesEnabled)
+        else -> Str.t("%d 条规则已暂停", rulesCount)
     }
     val onSurface = MiuixTheme.colorScheme.onSurface
     val summaryColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -314,14 +327,14 @@ private fun StatusHeroCard(
         containerColor = cardColor,
     ) {
         Box(Modifier.fillMaxWidth()) {
-            // cardface 原版让圆环溢出右下角被卡片裁掉一角；这里内缩 8dp，保证圆环和勾完整可见
+            // KSU 状态卡：110dp 大勾，右下角溢出被卡片裁掉一角（不再是内缩的完整小勾）。
             StatusCircle(
                 ok = state == true,
                 color = tone.accent,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .offset(x = (-4).dp, y = (-8).dp)
-                    .size(84.dp),
+                    .offset(x = 27.dp, y = 31.dp)
+                    .size(110.dp),
             )
             Column(
                 modifier = Modifier
@@ -330,17 +343,42 @@ private fun StatusHeroCard(
                     .padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.Top,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    AppText(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = onSurface)
-                    // 点击接管和复制直达的作用范围完全不同：前者只在这几个应用里生效，
-                    // 后者对所有应用都生效。合成一行用户会误以为只有这 7 个应用能用。
-                    AppText(clickLine, fontSize = 13.sp, color = summaryColor)
-                    AppText(copyLine, fontSize = 13.sp, color = summaryColor)
-                    AppText(
-                        frameworkLine ?: "等待框架信息",
-                        fontSize = 13.sp,
-                        color = summaryColor,
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AppText(title, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = onSurface)
+                    // 两条通道各占一行：徽章在前、数据在后，一眼看清各自覆盖范围。
+                    // 应用数 / 规则数变化时文案淡换，而不是瞬间改写：数字一动视线会跟着跳。
+                    // 大勾溢出到右下角，右侧文字留出空间，避免被圆环盖住。
+                    Column(modifier = Modifier.padding(end = 96.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            StatusTag(Str.t("点击接管"), tone.accent, enabledApps > 0)
+                            Spacer(Modifier.width(6.dp))
+                            Crossfade(
+                                targetState = clickLine,
+                                animationSpec = Motion.Fade,
+                                label = "clickLine",
+                            ) { line ->
+                                AppText(line, fontSize = 13.sp, color = summaryColor)
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            StatusTag(Str.t("复制直达"), tone.accent, rulesOn && rulesEnabled > 0)
+                            Spacer(Modifier.width(6.dp))
+                            Crossfade(
+                                targetState = copyLine,
+                                animationSpec = Motion.Fade,
+                                label = "copyLine",
+                            ) { line ->
+                                AppText(line, fontSize = 13.sp, color = summaryColor)
+                            }
+                        }
+                        AppText(
+                            frameworkLine ?: Str.t("等待版本信息"),
+                            modifier = Modifier.padding(top = 8.dp),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = summaryColor,
+                        )
+                    }
                 }
             }
         }
@@ -348,35 +386,44 @@ private fun StatusHeroCard(
 }
 
 /**
- * 描边圆环 + 勾/叉，照抄 cardface 的 `BigCheckCircle`：
- * 线宽取边长的 6.5%，勾是 0.305/0.52 → 0.45/0.665 → 0.72/0.385 的三段折线。
+ * 状态卡大图标：Material Icons 矢量（check_circle_outline / error_outline），
+ * 24px 官方坐标缩到 110dp，右下角溢出被卡片裁掉一角。不再 Canvas 自绘粗圆环。
+ *
+ * 这两个刻意不跟 NxbIcons 走：Symbol 体系里没有「圆圈套对勾」这一件
+ * （Ok 是裸勾、Error1 是裸感叹号），硬套进来就丢了外圈，110dp 下变成一坨
+ * 悬在卡片外的粗勾。而且它是装饰性徽章、不是操作图标，本来也不参与
+ * 「所有图标同一套」的统一。
  */
 @Composable
 private fun StatusCircle(ok: Boolean, color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val sw = size.minDimension * 0.065f
-        val radius = size.minDimension / 2f - sw / 2f
-        drawCircle(color = color, radius = radius, style = Stroke(width = sw))
+    top.yukonga.miuix.kmp.basic.Icon(
+        imageVector = if (ok) CheckCircleOutlineIcon else ErrorOutlineIcon,
+        contentDescription = null,
+        tint = color,
+        modifier = modifier,
+    )
+}
 
-        val w = size.width
-        val h = size.height
-        val path = Path().apply {
-            if (ok) {
-                moveTo(w * 0.305f, h * 0.52f)
-                lineTo(w * 0.45f, h * 0.665f)
-                lineTo(w * 0.72f, h * 0.385f)
-            } else {
-                moveTo(w * 0.34f, h * 0.34f)
-                lineTo(w * 0.66f, h * 0.66f)
-                moveTo(w * 0.66f, h * 0.34f)
-                lineTo(w * 0.34f, h * 0.66f)
-            }
-        }
-        drawPath(
-            path = path,
-            color = color,
-            style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
+/**
+ * KSU 风格状态小徽章：低透明实底 + 加粗小字。
+ * enabled=false（通道未开启）时退化成中性灰，不抢主标题。
+ */
+@Composable
+private fun StatusTag(label: String, color: Color, enabled: Boolean) {
+    val dark = LocalDarkTheme.current
+    val bg = if (enabled) {
+        color.copy(alpha = if (dark) 0.24f else 0.13f)
+    } else {
+        MiuixTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.10f else 0.06f)
+    }
+    val fg = if (enabled) color else MiuixTheme.colorScheme.onSurfaceVariantSummary
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        AppText(label, fontSize = 10.sp, color = fg, fontWeight = FontWeight(700), maxLines = 1)
     }
 }
 
@@ -387,17 +434,18 @@ private fun StatusCircle(ok: Boolean, color: Color, modifier: Modifier = Modifie
  * 所以改成「状态文字 + 箭头」，整行点击即入口。
  */
 @Composable
-private fun StatusPill(ok: Boolean, okText: String = "已允许", badText: String = "未开启") {
+internal fun StatusPill(ok: Boolean, okText: String = Str.t("已允许"), badText: String = Str.t("未开启")) {
     val dark = LocalDarkTheme.current
+    // 对齐状态卡的绿：字色用同一颗 #36D167，底用状态卡浅绿压淡（深色下加透明避免过艳）。
+    val accent = ToneOk.accent
     val fg = when {
-        ok && dark -> Color(0xFF4ADE80)
-        ok -> Color(0xFF1E9B4B)
+        ok -> accent
         dark -> Color(0xFFFBBF24)
         else -> Color(0xFFB26A00)
     }
     val bg = when {
-        ok && dark -> Color(0xFF17381F)
-        ok -> Color(0xFFE9F8EE)
+        ok && dark -> accent.copy(alpha = 0.20f)
+        ok -> accent.copy(alpha = 0.13f)
         dark -> Color(0xFF3A2A10)
         else -> Color(0xFFFFF2DA)
     }
@@ -412,7 +460,7 @@ private fun StatusPill(ok: Boolean, okText: String = "已允许", badText: Strin
 }
 
 /** 沿 ContextWrapper 逐层解包到 Activity：主题会包一层，`as? Activity` 拿不到。 */
-private fun Context.findHostActivity(): androidx.activity.ComponentActivity? {
+internal fun Context.findHostActivity(): androidx.activity.ComponentActivity? {
     var ctx: Context = this
     while (ctx is ContextWrapper) {
         if (ctx is androidx.activity.ComponentActivity) return ctx

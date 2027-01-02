@@ -1,5 +1,7 @@
 package io.github.sol01st.nobrowser.core
 
+import io.github.sol01st.nobrowser.core.Str
+
 /**
  * 导入时的合并：重复的覆盖，不重复的新增。
  *
@@ -14,15 +16,41 @@ object RuleMerge {
         val updated: Int,
         /** 只追加模式下被判成「已经有了」而跳过的条数；覆盖模式恒为 0。 */
         val skipped: Int = 0,
+        /**
+         * 本次真正新增进去的条目（顺序同传入顺序）。
+         *
+         * 导入后的提示要点名「新增的是哪几条」，列表也要据此打「新增」徽标，
+         * 所以光有数字不够，必须把对象本身带出来。
+         */
+        val addedRules: List<T> = emptyList(),
     ) {
         val total: Int get() = added + updated
     }
 
-    /** 直达规则的业务键：同一个应用 + 同一种匹配方式 + 同一段匹配内容 = 同一条规则。 */
-    fun dispatchKey(rule: DispatchRule): String =
+    /**
+     * 导入判重键：同一个应用 + 匹配内容 + 目标动作 = 同一条规则。
+     *
+     * 必须含 action/scheme/template/activity，否则「喜马拉雅」（track_id 深链）与
+     * 「喜马拉雅·专辑」（album_id 深链）这种同域名同匹配、不同目标的规则会被判成
+     * 一条，导入时丢掉其中一条（云表 65 条实际只进 63 条）。
+     *
+     * 不能含 name：导入重名会补圈号（喜马拉雅①），name 一变 key 就变，
+     * 下次导入同一份规则又会被当成新规则，反复累积重复项。
+     */
+    fun mergeKey(rule: DispatchRule): String =
         rule.target.trim().lowercase() + "|" +
             rule.matchMode + "|" +
-            normalizeMatch(rule.match)
+            normalizeMatch(rule.match) + "|" +
+            rule.action + "|" +
+            rule.scheme + "|" +
+            rule.template + "|" +
+            rule.activity
+
+    /**
+     * 显示用业务键（新增徽标、恢复提示等）：与 [mergeKey] 同一套字段，
+     * 既不含 name（补圈号不算新规则），也不会把同域名不同目标的规则算成一条。
+     */
+    fun dispatchKey(rule: DispatchRule): String = mergeKey(rule)
 
     private fun normalizeMatch(match: String): String =
         match.replace(Regex("[\\r\\n]+"), " ").trim().replace(Regex("\\s+"), " ").lowercase()
@@ -45,6 +73,7 @@ object RuleMerge {
         var added = 0
         var updated = 0
         var skipped = 0
+        val fresh = ArrayList<DispatchRule>(incoming.size)
         for (rule in incoming) {
             if (rule.target.isBlank()) continue
             val key = dispatchKey(rule)
@@ -59,11 +88,52 @@ object RuleMerge {
                 updated++
             } else {
                 index[key] = out.size
-                out.add(if (appendOnly) rule.copy(name = uniqueName(rule.name, out.map { it.name })) else rule)
+                val item = if (appendOnly) {
+                    rule.copy(name = uniqueName(rule.name, out.map { it.name }))
+                } else {
+                    rule
+                }
+                out.add(item)
+                fresh.add(item)
                 added++
             }
         }
-        return Result(out, added, updated, skipped)
+        return Result(out, added, updated, skipped, fresh)
+    }
+
+    /**
+     * 恢复前后对比出「这次新增了哪些」。
+     *
+     * 备份、快照这类整包恢复不在合并处逐条出结果，但用户同样想知道新增的是哪几条：
+     * 拿恢复前的 key 集合和恢复后的列表比一下就够了。业务键不含名字，
+     * 自动补的 ①②③ 不会把它算成新规则。
+     */
+    fun addedBetween(before: List<DispatchRule>, after: List<DispatchRule>): List<DispatchRule> {
+        if (after.isEmpty()) return emptyList()
+        val old = before.mapTo(HashSet()) { dispatchKey(it) }
+        return after.filter { dispatchKey(it) !in old }
+    }
+
+    /**
+     * 导入完成后的提示文案。
+     *
+     * 只说「新增 N 条」的话，回到列表根本认不出是哪条：三条以内直接点名，
+     * 再多只点前两条，剩下的交给列表里的「新增」徽标。
+     */
+    fun hintOf(
+        added: List<DispatchRule>,
+        skipped: Int = 0,
+        tail: String = "",
+        label: (DispatchRule) -> String = { it.name.ifBlank { it.target } },
+    ): String {
+        val fresh = added.map(label)
+        val head = when {
+            fresh.isEmpty() -> Str.t("没有新增")
+            fresh.size <= 3 -> Str.t("新增 %d 条：%s", fresh.size, fresh.joinToString("、"))
+            else -> Str.t("新增 %d 条：%s 等", fresh.size, fresh.take(2).joinToString("、"))
+        }
+        val skip = if (skipped > 0) Str.t("，跳过 %d 条已存在", skipped) else ""
+        return head + skip + tail
     }
 
     /** 名称重名时补的圈号，最多到 ⑩；再撞就退化成「名字(11)」「名字(12)」。 */

@@ -17,7 +17,7 @@ object UrlUtil {
         "(?i)(?:https?://[\\w\\-._~:/?#\\[\\]@!$&'()*+,;=%]+" +
             "|magnet:\\?[^\\s\\u4e00-\\u9fa5]+" +
             "|thunder://[^\\s\\u4e00-\\u9fa5]+" +
-            "|ed2k://[^\\s\\u4e00-\\u9fa5]+" +
+            "|ed2k://\\|file\\|[^|\\r\\n]*\\|[^|\\r\\n]*\\|[^|\\r\\n]*\\|(?:h=[^|\\r\\n]*\\|)?/" +
             "|(?:androidamap|amapuri|iosamap)://[^\\s\\u4e00-\\u9fa5]+)",
     )
 
@@ -101,7 +101,19 @@ object UrlUtil {
         return findUrl(s)
     }
 
-    fun hostOf(url: String): String? = runCatching { Uri.parse(url).host }.getOrNull()?.lowercase()
+    /**
+     * 只认「真的像主机名」的 authority。
+     *
+     * `ed2k://|file|名字|大小|HASH|/` 的整段会被 Uri 当成 authority，取出来的 host 是
+     * `|file|名字|大小|hash|` 这种垃圾；不校验就会一直认为「有 host」，永远走不到
+     * matchesOne 里 schemeAsHost 的回退分支，于是「匹配写 ed2k」永远命不中。
+     */
+    private val HOST_RE = Regex("[a-z0-9.\\-_]+")
+
+    fun hostOf(url: String): String? {
+        val h = runCatching { Uri.parse(url).host }.getOrNull()?.lowercase() ?: return null
+        return h.takeIf { HOST_RE.matches(it) }
+    }
 
     /**
      * 白名单匹配。
@@ -113,7 +125,8 @@ object UrlUtil {
      * （如 `wx.mail.qq.com/xmspamcheck/xmsafejump?url=…`），用后缀匹配的白名单等于给所有外链放行。
      */
     fun matchWhite(url: String, whiteList: Collection<String>): Boolean {
-        val host = hostOf(url) ?: return false
+        // 磁力、ed2k 这类没有 host 的协议，退化成用 scheme 当主机名，白名单里写 `magnet` 才有效
+        val host = hostOf(url) ?: schemeAsHost(url) ?: return false
         for (w in whiteList) {
             val rule = w.trim().lowercase()
             if (rule.isEmpty()) continue
@@ -154,9 +167,24 @@ object UrlUtil {
      */
     fun unwrapRedirect(url: String): String {
         return unwrapIdlefishRedirect(url).takeIf { it != url }
+            ?: unwrapTiebaRedirect(url)?.takeIf { it != url }
             ?: unwrapQqMailRedirect(url)?.takeIf { it != url }
             ?: unwrapDingTalkRedirect(url)?.takeIf { it != url }
+            ?: unwrapCoolapkRedirect(url)?.takeIf { it != url }
             ?: url
+    }
+
+    /**
+     * 酷安的外链中转：https://www.coolapk.com/link?url=<真实链接>
+     * coolapk.com 本身就在酷安白名单里，不解包的话站外链接会被整条放行。
+     */
+    private fun unwrapCoolapkRedirect(url: String): String? {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        if (host != "coolapk.com" && !host.endsWith(".coolapk.com")) return null
+        val path = (uri.path ?: "").lowercase()
+        if (path != "/link" && !path.startsWith("/link/")) return null
+        return decodeHttp(queryParam(uri, "url"))
     }
 
     /**
@@ -216,6 +244,38 @@ object UrlUtil {
     }
 
     /**
+     * QQ 邮箱的「邮件详情」页，形如：
+     *   https://wx.mail.qq.com/list/readtemplate?name=qq_login_jump.html&mailid=...
+     *
+     * 名字像中转页，其实它就是邮件正文本身——真正的外链在邮件 HTML 里，由 WebView 渲染，
+     * 不在 Intent 里。把它当空壳去 extras 里嗅探，只会把 ARK 卡片摘要里的文本链接
+     * （GitHub 通知正文里的 github.com/settings/...）捞出来当成点击目标，误弹胶囊。
+     * 所以这种地址一律按站内页处理，不嗅探、不拦。
+     */
+    fun isMailDetailRelay(url: String): Boolean {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        if (host != "wx.mail.qq.com" && !host.endsWith(".mail.qq.com")) return false
+        val path = (uri.path ?: "").lowercase()
+        return path.contains("readtemplate")
+    }
+
+    /**
+     * 贴吧的外链校验页：
+     *   https://tieba.baidu.com/mo/q/checkurl?url=<真实链接>
+     * 就是「您即将离开贴吧…继续访问」那一页。它的域名就在贴吧白名单里，不解包的话
+     * 白名单会整条放行，用户点完只会进百度的提示页。
+     */
+    private fun unwrapTiebaRedirect(url: String): String? {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        if (host != "tieba.baidu.com" && !host.endsWith(".tieba.baidu.com")) return null
+        val path = (uri.path ?: "").lowercase()
+        if (!path.contains("checkurl")) return null
+        return decodeHttp(queryParam(uri, "url"))
+    }
+
+    /**
      * 闲鱼的外链中转页：
      *   https://h5.m.goofish.com/wow/moyu/.../url-firewall/pages/reminder?reminderUrl=<真实链接>
      * 直接把外层地址交给浏览器，用户只会看到闲鱼的风险提示页，还得自己长按复制。
@@ -253,13 +313,39 @@ object UrlUtil {
         val raw = text.trim()
         if (raw.isEmpty()) return null
         val uri = findUri(raw) ?: raw
+        // 两轮：先挑「模板里的 {n} 在这条链接上真能填出来」的规则，再看兜底。
+        // 否则同域名下的多条规则（喜马拉雅声音分享 / 专辑分享就是这样）永远是列表第一条说了算，
+        // 命中另一类链接时捕获组取不到，展开成空串，用户看到的就是「识别到了却跳浏览器」。
+        var fallback: DispatchRule? = null
         for (rule in rules) {
             if (!rule.enabled) continue
             val source = rule.source
             if (source != DispatchRule.FROM_BOTH && source != from) continue
-            if (matchesDispatch(raw, uri, rule)) return rule
+            if (!matchesDispatch(raw, uri, rule)) continue
+            if (groupsFillable(rule, raw, uri)) return rule
+            // 关键词规则的兜底没有意义：它不展开短链，校验不过就是真不该跳；
+            // 其余规则留着当兜底，是因为它们多半标了 resolve302，展开后还能重新匹配。
+            if (fallback == null && rule.matchMode != DispatchRule.MATCH_KEYWORD) fallback = rule
         }
-        return null
+        // 全都填不出来时仍返回第一条命中的：它多半标了 resolve302，
+        // 调用方会先把短链展开、拿真实地址再匹配一次，到那时才知道该归谁。
+        return fallback
+    }
+
+    /**
+     * 规则的模板里写了 {n}，而这条链接上 extract 又匹配不上 —— 这条规则注定拼出空地址，
+     * 交给它只会退回浏览器。先跳过，让列表后面「能填」的规则接手。
+     *
+     * 关键词规则额外多一道校验：只要填了 extract，就要求链接本身也能匹配上。
+     * 文案里提一嘴品牌词、链接却是别的站（或者短链被截断）都不算数——
+     * 这正是「关键词兜底」最容易误伤的两类情况。
+     */
+    private fun groupsFillable(rule: DispatchRule, text: String, url: String): Boolean {
+        if (rule.matchMode == DispatchRule.MATCH_KEYWORD && rule.extract.isNotBlank()) {
+            val ok = findExtract(rule.extract, text) != null || findExtract(rule.extract, url) != null
+            if (!ok) return false
+        }
+        return groupsAvailable(rule.template.ifBlank { rule.scheme }, rule.extract, text, url)
     }
 
     /**
@@ -272,7 +358,10 @@ object UrlUtil {
         val patterns = rule.match
             .split('\n')
             .flatMap { line ->
-                if (rule.matchMode == DispatchRule.MATCH_REGEX || rule.matchMode == DispatchRule.MATCH_TEXT) {
+                if (rule.matchMode == DispatchRule.MATCH_REGEX ||
+                    rule.matchMode == DispatchRule.MATCH_TEXT ||
+                    rule.matchMode == DispatchRule.MATCH_KEYWORD
+                ) {
                     listOf(line)
                 } else {
                     line.split(',', '，', ' ', '\t', '、')
@@ -281,12 +370,24 @@ object UrlUtil {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
         if (patterns.isEmpty()) return false
-        // 文本规则只在「这段内容里认不出链接」时生效。
+        // 文本规则只在「这段内容里认不出网页链接」时生效。
         // 否则「标题 + 短链」的口令里随便一个「号」字都会把地址规则顶到前面，
         // 明明是得物口令却跑去高德搜了一圈。
-        if (rule.matchMode == DispatchRule.MATCH_TEXT && findUri(text) != null) return false
+        // 只对 http(s) 短路：ed2k / magnet 串没有「标题 + 短链」那种误判风险，
+        // 一律短路会让「匹配内容」写 ed2k 的文本规则永远失效。
+        // 关键词规则（MATCH_KEYWORD）不在这条短路里：它本来就是给「带链接的文案」用的，
+        // 靠品牌词分流同域名的不同 App，具体域名规则排在它前面优先。
+        if (rule.matchMode == DispatchRule.MATCH_TEXT && findUri(text)?.let { isHttpUrl(it) } == true) {
+            return false
+        }
         // 文本匹配看原文（地址、口令），其余模式看抽出来的链接
-        val subject = if (rule.matchMode == DispatchRule.MATCH_TEXT) text else uri
+        val subject = if (rule.matchMode == DispatchRule.MATCH_TEXT ||
+            rule.matchMode == DispatchRule.MATCH_KEYWORD
+        ) {
+            text
+        } else {
+            uri
+        }
         return patterns.any { matchesOne(subject, rule.matchMode, it) }
     }
 
@@ -319,6 +420,9 @@ object UrlUtil {
 
             DispatchRule.MATCH_REGEX, DispatchRule.MATCH_TEXT ->
                 regexOf(pattern, ignoreCase = true)?.containsMatchIn(value) ?: false
+
+            DispatchRule.MATCH_KEYWORD ->
+                value.contains(pattern, ignoreCase = true)
 
             else -> {
                 // 磁力这类 opaque URI 没有 host，退化成用 scheme 当主机名，
@@ -369,13 +473,39 @@ object UrlUtil {
             // B站打开后自然落在首页。
             return fillTemplate(tpl, url, rule.extract, text).ifBlank { url }
         }
+        // 关键词规则的 extract 只当「链接校验」用（见 groupsFillable），不参与地址改写：
+        // 否则会把完整链接换成匹配到的那一小段，目标应用收到个没 scheme 的残串。
+        if (rule.matchMode == DispatchRule.MATCH_KEYWORD) return findUri(url) ?: url
         if (rule.extract.isNotBlank()) {
             val match = findExtract(rule.extract, text) ?: findExtract(rule.extract, url)
             if (match != null) {
                 return if (match.groupValues.size > 1) match.groupValues[1] else match.value
             }
         }
-        return url
+        // 没有任何改写规则时，交给目标应用的应该是「干净的链接」，不是整段原文。
+        // 从聊天里复制来的常常是「收藏一下 ed2k://…|/ 回头再下」这种混合文本，
+        // 原样抛出去目标应用根本解析不了；url 本身已是链接时 findUri 原样返回，不受影响。
+        return findUri(url) ?: url
+    }
+
+    /**
+     * 按 [rule] 拼深链；这条链接给不出模板需要的捕获组时返回 null。
+     *
+     * 与 [expandDispatch] 的差别只在「失败」怎么表达：那边用空串/原链接兜底，
+     * 调用方通常又把原 http 地址塞给目标应用，而目标应用并不认这个地址
+     * （小黑盒收到 `https://api.xiaoheihe.cn/v3/bbs/app/api/web/share` 这种只有
+     * 接口基地址、没有 link_id 的残片，会自己转浏览器或干脆什么都不做，
+     * 表现就是「点了没反应」）。这里显式返回 null，让调用方改走浏览器。
+     *
+     * 模板里根本没写 `{1}`..`{9}` 时不存在「缺参数」的问题，行为与
+     * [expandDispatch] 完全一致（只做地址清洗）。
+     */
+    fun expandOrNull(url: String, rule: DispatchRule, text: String = url): String? {
+        val tpl = if (rule.template.isNotBlank()) rule.template else rule.scheme
+        if (tpl.isBlank()) return expandDispatch(url, rule, text)
+        if (alreadyExpanded(url, tpl)) return url
+        if (!groupsAvailable(tpl, rule.extract, text, url)) return null
+        return fillTemplate(tpl, url, rule.extract, text).ifBlank { url }
     }
 
     private val GROUP_RE = Regex("\\{[1-9]\\}")
@@ -441,7 +571,7 @@ object UrlUtil {
      *
      * 这是**阻塞网络调用**，只能放在后台线程；失败或超时就返回原链接，绝不抛异常。
      */
-    fun followRedirects(url: String, maxHops: Int = 5, timeoutMs: Int = 3000): String {
+    fun followRedirects(url: String, maxHops: Int = 3, timeoutMs: Int = 1200): String {
         if (!url.startsWith("http", ignoreCase = true)) return url
         var current = url
         var hops = 0
@@ -474,18 +604,27 @@ object UrlUtil {
                     // 必须循环读到 EOF 或读满缓冲：BufferedReader.read(char[]) 一次只返回
                     // 底层 read 解出来的那点字符（淘宝 m.tb.cn 实测只有 655 个），
                     // 而 `var url = '…goofish…'` 出现在 1300 字符之后，只读一次永远抓不到。
-                    val body = runCatching {
+                    // 边读边解析：正文里那句 `var url = '…'`（或 meta refresh）一出现就停，
+                    // 剩下的正文不用再下载。m.tb.cn 的标记在 1300 字符之后，正常读到那里只要
+                    // 几十毫秒；以前非读满 8KB 才解析，等于白等一大截网络。上限仍是 8KB。
+                    var body = ""
+                    runCatching {
                         conn.inputStream.bufferedReader().use { r ->
-                            val buf = CharArray(8192)
-                            var total = 0
-                            while (total < buf.size) {
-                                val n = r.read(buf, total, buf.size - total)
+                            val buf = CharArray(1024)
+                            val sb = StringBuilder(8192)
+                            var scanned = 0
+                            while (sb.length < 8192) {
+                                val n = r.read(buf)
                                 if (n <= 0) break
-                                total += n
+                                sb.append(buf, 0, n)
+                                if (sb.length - scanned >= 512) {
+                                    scanned = sb.length
+                                    if (parseHtmlRedirect(sb.toString()) != null) break
+                                }
                             }
-                            if (total > 0) String(buf, 0, total) else ""
+                            body = sb.toString()
                         }
-                    }.getOrDefault("")
+                    }
                     next = parseHtmlRedirect(body)
                 }
                 if (next == null || !next.startsWith("http", ignoreCase = true) || next == current) {
@@ -525,13 +664,47 @@ object UrlUtil {
         "(?i)(?:var|let|const)\\s+url\\s*=\\s*[\"'](https?://[^\"']+)[\"']",
     )
 
-    /** 从 HTML 里找 meta refresh / location 跳转目标。 */
+    /**
+     * 有些短链页不写 JS 跳转，而是塞一个「唤醒 App」的 iframe，例如 1688：
+     * <iframe src="wireless1688://ma.m.1688.com/plugin?url=https%3A%2F%2Fm.1688.com%2Foffer%2F722753693392.html">
+     * src 不是 http，直接交出去调用方会当成「没跳转」，把里面的 url 参数解出来才是真实页面。
+     */
+    private val IFRAME_SRC_RE = Regex("""(?i)<iframe[^>]*src\s*=\s*["']([^"']+)["']""")
+
+    /** 唤醒链接里的 `url=` 参数（已编码的跳转目标）。 */
+    private val EMBED_URL_RE = Regex("""(?i)[?&]url=([^&"'\s]+)""")
+
+    /** 从 HTML 里找 meta refresh / location / iframe 唤醒跳转目标。 */
     private fun parseHtmlRedirect(html: String): String? {
         if (html.isEmpty()) return null
         META_REFRESH_RE.find(html)?.groupValues?.getOrNull(1)?.let { return it }
         JS_LOCATION_RE.find(html)?.groupValues?.getOrNull(1)?.let { return it }
         JS_REPLACE_LITERAL_RE.find(html)?.groupValues?.getOrNull(1)?.let { return it }
         JS_URL_VAR_RE.find(html)?.groupValues?.getOrNull(1)?.let { return it }
+        IFRAME_SRC_RE.find(html)?.groupValues?.getOrNull(1)?.let { src ->
+            embeddedTarget(src)?.let { return it }
+        }
         return null
+    }
+
+    /**
+     * 把 App 唤醒链接里的真实页面解出来：`wireless1688://…/plugin?url=<编码地址>` → `https://m.1688.com/…`。
+     * 只认「src 本身不是 http」的那种，避免把普通网页 iframe（广告位、支付弹层）当成跳转。
+     */
+    private fun embeddedTarget(src: String): String? {
+        if (src.startsWith("http://", ignoreCase = true) ||
+            src.startsWith("https://", ignoreCase = true)
+        ) {
+            return null
+        }
+        val raw = EMBED_URL_RE.find(src)?.groupValues?.getOrNull(1) ?: return null
+        val decoded = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrNull() ?: return null
+        return if (decoded.startsWith("http://", ignoreCase = true) ||
+            decoded.startsWith("https://", ignoreCase = true)
+        ) {
+            decoded
+        } else {
+            null
+        }
     }
 }
