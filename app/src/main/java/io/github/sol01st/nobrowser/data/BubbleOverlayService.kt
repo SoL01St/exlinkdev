@@ -30,6 +30,7 @@ import io.github.sol01st.nobrowser.core.LangState
 import io.github.sol01st.nobrowser.core.Str
 import io.github.sol01st.nobrowser.core.BrowserResolver
 import io.github.sol01st.nobrowser.core.Constants
+import io.github.sol01st.nobrowser.core.CustomTabs
 import io.github.sol01st.nobrowser.core.DispatchRule
 import io.github.sol01st.nobrowser.core.SmallWindow
 import io.github.sol01st.nobrowser.core.UrlUtil
@@ -972,6 +973,10 @@ class BubbleOverlayService : Service() {
         // 包名给系统算几何（MiuiMultiWindowUtils 按目标 App 定方向/尺寸/缩放）；没规则时取浏览器。
         val smallPkg = rule?.target ?: runCatching { resolveBrowserPkg(openUrl) }.getOrNull()
         val small = SmallWindow.bundle(this, store.loadSmallWindowMode().forCopy, smallPkg)
+        // Custom Tabs 只在没走小窗时用（小窗优先，理由同 HookEngine.openExternal）。
+        // 气泡是服务、没有宿主 Activity，启动必然带 NEW_TASK，
+        // Custom Tabs 在这里只剩界面形态，返回落点和普通打开一致。
+        val customTabs = small == null && store.loadCustomTabs()
         val actionName = rule?.action ?: "browser"
         // 每个出口都留一条直达记录，日志页的「复制」那一栏才有内容
         fun record(result: String, via: String? = null, targetPkg: String? = rule?.target) {
@@ -984,7 +989,7 @@ class BubbleOverlayService : Service() {
         ) {
             record("fallback", "browser", targetPkg = null)
             dbg("target not installed -> browser")
-            openBrowser(openUrl, small)
+            openBrowser(openUrl, small, customTabs)
             return
         }
         // 规则要用捕获组拼深链，但这段文本给不出参数（微信常把分享链接截成
@@ -996,7 +1001,7 @@ class BubbleOverlayService : Service() {
         ) {
             record("expand-fail", "browser")
             dbg("expand-fail pkg=${rule.target} rule=${rule.name} -> browser")
-            openBrowser(openUrl, small)
+            openBrowser(openUrl, small, customTabs)
             return
         }
         val intent = if (rule != null) {
@@ -1015,7 +1020,7 @@ class BubbleOverlayService : Service() {
                     val launch = packageManager.getLaunchIntentForPackage(rule.target)
                     if (launch == null) {
                         record("fallback", "browser")
-                        openBrowser(openUrl, small)
+                        openBrowser(openUrl, small, customTabs)
                         return
                     }
                     launch
@@ -1058,9 +1063,12 @@ class BubbleOverlayService : Service() {
             // 不能拿气泡传进来的 pkg —— 那是 Xposed 侧的旧缓存目标（可能是迅雷/夸克），
             // 规则已经关掉时它会被当成浏览器直接用，表现就是「规则关了还跳迅雷」。
             val browser = resolveBrowserPkg(openUrl)
-            Intent(Intent.ACTION_VIEW, android.net.Uri.parse(openUrl)).apply {
-                if (browser.isNotBlank()) setPackage(browser)
-            }
+            // 没命中规则落到浏览器：开了 Custom Tabs 且这个浏览器支持就换形态，
+            // 不支持（intent 返回 null）照旧普通打开，浏览器还是同一个。
+            (if (customTabs) CustomTabs.intent(this, openUrl, browser) else null)
+                ?: Intent(Intent.ACTION_VIEW, android.net.Uri.parse(openUrl)).apply {
+                    if (browser.isNotBlank()) setPackage(browser)
+                }
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         // 给 system_server 侧认领：同包已有小窗就复用（adopt），新建的做几何看护。
@@ -1114,7 +1122,7 @@ class BubbleOverlayService : Service() {
             record("fallback", "browser", targetPkg = null)
             dbg("unresolved -> browser ${intent.dataString}")
             toast(Str.t("目标应用不接受此链接，改用浏览器"))
-            openBrowser(openUrl, small)
+            openBrowser(openUrl, small, customTabs)
             return
         }
         runCatching {
@@ -1125,7 +1133,7 @@ class BubbleOverlayService : Service() {
             record("failed", "start")
             dbg("startActivity failed ${it.javaClass.simpleName}")
             toast(Str.t("启动失败：%s", it.javaClass.simpleName))
-            openBrowser(openUrl, small)
+            openBrowser(openUrl, small, customTabs)
         }
     }
 
@@ -1168,8 +1176,13 @@ class BubbleOverlayService : Service() {
     }
 
     /** 兜底：规则目标起不来时至少让用户看到浏览器打开了网页。 */
-    private fun openBrowser(url: String, small: android.os.Bundle? = null) {
-        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+    private fun openBrowser(
+        url: String,
+        small: android.os.Bundle? = null,
+        customTabs: Boolean = false,
+    ) {
+        val intent = ((if (customTabs) CustomTabs.intent(this, url) else null)
+            ?: Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (small != null) intent.putExtra(Constants.EXTRA_FREEFORM, true)
         // 小窗：root 的 am start 带不了 launchBounds，会退回系统默认的窄小窗（内容放大）；

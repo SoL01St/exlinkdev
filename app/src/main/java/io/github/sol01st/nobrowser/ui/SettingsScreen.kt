@@ -88,6 +88,7 @@ fun SettingsScreen(
     val clickAllowCount = remember { store.loadClickAllowlist().size }
     val coroutineScope = rememberCoroutineScope()
     var smallWindowMode by remember { mutableStateOf(store.loadSmallWindowMode()) }
+    var customTabs by remember { mutableStateOf(store.loadCustomTabs()) }
 
     /**
      * 悬浮窗权限状态。
@@ -110,6 +111,17 @@ fun SettingsScreen(
         }
         hostActivity?.lifecycle?.addObserver(observer)
         onDispose { hostActivity?.lifecycle?.removeObserver(observer) }
+    }
+
+    /** Custom Tabs 开关：落盘 + 下发，理由同小窗（宿主读的是远程配置）。 */
+    fun commitCustomTabs(enabled: Boolean) {
+        customTabs = enabled
+        store.saveCustomTabs(enabled)
+        coroutineScope.launch {
+            val json = store.exportJson(store.load())
+            val ok = withContext(Dispatchers.IO) { ScopeManager.publishConfig(json) }
+            if (!ok) HintState.show(Str.t("未下发：LSPosed 未连接"))
+        }
     }
 
     /** 小窗范围：落盘 + 下发。宿主进程读的是远程配置，只写 prefs 不会生效。 */
@@ -275,6 +287,21 @@ fun SettingsScreen(
                         backdrop = LocalGlassBackdrop.current,
                         onSelectedIndexChange = { index ->
                             commitSmallWindowMode(SmallWindowMode.entries[index])
+                        },
+                    )
+                    GroupDivider()
+                    BasicComponent(
+                        title = Str.t("用 Custom Tabs 打开"),
+                        summary = if (customTabs) {
+                            Str.t("交给浏览器的链接以 Custom Tabs 呈现；小窗打开时优先小窗")
+                        } else {
+                            Str.t("开启后交给浏览器的链接以 Custom Tabs 呈现，不支持时自动普通打开")
+                        },
+                        endActions = {
+                            Switch(
+                                checked = customTabs,
+                                onCheckedChange = { commitCustomTabs(it) },
+                            )
                         },
                     )
                     GroupDivider()

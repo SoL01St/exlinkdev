@@ -43,6 +43,7 @@ import io.github.sol01st.nobrowser.core.BrowserResolver
 import io.github.sol01st.nobrowser.core.CapsuleStyle
 import io.github.sol01st.nobrowser.core.ClickAllowEntry
 import io.github.sol01st.nobrowser.core.Constants
+import io.github.sol01st.nobrowser.core.CustomTabs
 import io.github.sol01st.nobrowser.core.DefaultRules
 import io.github.sol01st.nobrowser.core.DispatchRule
 import io.github.sol01st.nobrowser.core.EmbedPage
@@ -170,6 +171,10 @@ internal object HookEngine {
     @Volatile
     private var smallWindowMode: SmallWindowMode = SmallWindowMode.OFF
 
+    /** 交给浏览器的链接是否用 Custom Tabs 打开（设置页开关，默认关）。 */
+    @Volatile
+    private var customTabs: Boolean = false
+
     /** 胶囊四个手势的动作（设置页「点击接管 › 胶囊手势」），缺省就是老手势。 */
     @Volatile
     private var gestures: GestureConfig = GestureConfig()
@@ -226,6 +231,7 @@ internal object HookEngine {
         dispatchRules = RulesCodec.decodeDispatch(raw)
         rulesEnabled = RulesCodec.rulesEnabledOf(raw)
         smallWindowMode = RulesCodec.smallWindowModeOf(raw)
+        customTabs = RulesCodec.customTabsOf(raw)
         gestures = RulesCodec.gesturesOf(raw)
         clickAllowlist = RulesCodec.clickAllowlistOf(raw)
         applyLang(raw)
@@ -253,6 +259,7 @@ internal object HookEngine {
         dispatchRules = RulesCodec.decodeDispatch(raw)
         rulesEnabled = RulesCodec.rulesEnabledOf(raw)
         smallWindowMode = RulesCodec.smallWindowModeOf(raw)
+        customTabs = RulesCodec.customTabsOf(raw)
         gestures = RulesCodec.gesturesOf(raw)
         clickAllowlist = RulesCodec.clickAllowlistOf(raw)
         applyLang(raw)
@@ -1473,6 +1480,7 @@ internal object HookEngine {
         dispatchRules = RulesCodec.decodeDispatch(raw)
         rulesEnabled = RulesCodec.rulesEnabledOf(raw)
         smallWindowMode = RulesCodec.smallWindowModeOf(raw)
+        customTabs = RulesCodec.customTabsOf(raw)
         gestures = RulesCodec.gesturesOf(raw)
         clickAllowlist = RulesCodec.clickAllowlistOf(raw)
         loggingEnabled = RulesCodec.loggingOf(raw)
@@ -2026,6 +2034,39 @@ internal object HookEngine {
      */
     private fun openExternal(context: Context, url: String, pkg: String? = null) {
         runCatching {
+            val small = SmallWindow.bundle(context, smallWindowMode.forClick, pkg)
+            // Custom Tabs 只在没走小窗时用：小窗是用户选的呈现方式，
+            // 再叠 Custom Tabs 的顶栏/任务语义只会互相打架，小窗优先。
+            // 浏览器不支持时 CustomTabs.intent 返回 null，下面照旧普通打开。
+            val tab = if (customTabs && small == null) {
+                CustomTabs.intent(context, url, pkg)
+            } else {
+                null
+            }
+            if (tab != null) {
+                val host = (context as? Activity)
+                    ?.takeIf { !it.isFinishing && !it.isDestroyed }
+                i("open external customTabs pkg=${tab.`package`} host=${host != null} url=$url")
+                // 官方要求 Custom Tab 不要设 NEW_TASK / NEW_DOCUMENT：
+                // 设了会另起任务，返回就回不到宿主。宿主 Activity 还在时不设，
+                // 先走 ATM 直调绕开 QQ 的「即将离开」确认，失败再用宿主 Activity
+                // 自己启动（不能用 applicationContext，那个必须带 NEW_TASK）。
+                // 宿主已经没了才补 NEW_TASK，此时 Custom Tabs 只剩界面形态。
+                val started = runCatching {
+                    if (startExternalDirect(context, tab)) {
+                        true
+                    } else if (host != null) {
+                        host.startActivity(tab)
+                        true
+                    } else {
+                        tab.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        (context.applicationContext ?: context).startActivity(tab)
+                        true
+                    }
+                }.getOrDefault(false)
+                if (started) return@runCatching
+                XLog.w("open external customTabs failed, fallback plain url=$url")
+            }
             val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 putExtra(Constants.EXTRA_GUARD, true)
@@ -2034,7 +2075,6 @@ internal object HookEngine {
             }
             // Application context 不够：QQ 换过 Instrumentation，execStartActivity 里还会弹
             // 「即将离开QQ 打开其他应用」的确认框。这里直接走 Binder 调 ActivityTaskManager。
-            val small = SmallWindow.bundle(context, smallWindowMode.forClick, pkg)
             if (small != null) view.putExtra(Constants.EXTRA_FREEFORM, true)
             if (!startExternalDirect(context, view, small)) {
                 val ctx: Context = context.applicationContext ?: context
@@ -2658,12 +2698,15 @@ internal object HookEngine {
      */
     private fun openExternalDetached(context: Context, url: String) {
         runCatching {
-            val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            // 宿主 Activity 已经没了，NEW_TASK 躲不掉：Custom Tabs 在这里
+            // 只剩界面形态（无地址栏），返回落点和普通打开一致。
+            val tab = if (customTabs) CustomTabs.intent(context, url) else null
+            val view = (tab ?: Intent(Intent.ACTION_VIEW, Uri.parse(url))).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 putExtra(Constants.EXTRA_GUARD, true)
             }
             context.applicationContext.startActivity(view)
-            i("open detached (activity gone) url=$url")
+            i("open detached (activity gone) customTabs=${tab != null} url=$url")
         }.onFailure { XLog.w("open external (detached) failed", it) }
     }
 

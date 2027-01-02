@@ -637,6 +637,14 @@ object RulesCodec {
      */
     const val CONFIG_CLICK_ALLOW = "clickAllow"
 
+    /**
+     * 用 Custom Tabs 打开交给浏览器的链接，默认关闭。
+     *
+     * 老配置没有这个字段，读出来就是 false，行为与加功能之前完全一致；
+     * 浏览器不支持 Custom Tabs 时各出口自动回退普通打开。
+     */
+    const val CONFIG_CUSTOM_TABS = "customTabs"
+
     fun encode(
         apps: List<TargetApp>,
         logging: Boolean = true,
@@ -656,6 +664,11 @@ object RulesCodec {
          * 白名单丢了等于用户刚记住的规则悄悄失效，比编译失败难查得多。
          */
         clickAllowlist: List<ClickAllowEntry>,
+        /**
+         * 用 Custom Tabs 打开。**同样故意不给默认值**，理由同 [clickAllowlist]：
+         * 漏传一个调用点，这个开关就会被改别的设置时静默重置，编译器拦下来最便宜。
+         */
+        customTabs: Boolean,
     ): String = JSONObject()
         .put("schemaVersion", SCHEMA_VERSION)
         .put("exportedAt", System.currentTimeMillis())
@@ -672,6 +685,7 @@ object RulesCodec {
         .put(CONFIG_GESTURES, gestures.toJson())
         .put(CONFIG_LANG, lang)
         .put(CONFIG_CLICK_ALLOW, JSONArray().apply { clickAllowlist.forEach { put(it.toJson()) } })
+        .put(CONFIG_CUSTOM_TABS, customTabs)
         .toString()
 
     /** 界面语言，缺省 zh（老配置没有这个字段时按中文处理）。 */
@@ -757,6 +771,14 @@ object RulesCodec {
         return runCatching {
             JSONObject(json).optString(CONFIG_BROWSER_PKG, "")
         }.getOrDefault("").trim()
+    }
+
+    /** 用 Custom Tabs 打开，缺省 false（老配置没有这个字段时普通打开）。 */
+    fun customTabsOf(json: String?): Boolean {
+        if (json.isNullOrBlank()) return false
+        return runCatching {
+            JSONObject(json).optBoolean(CONFIG_CUSTOM_TABS, false)
+        }.getOrDefault(false)
     }
 
     /** 日志总开关：缺省 true，老配置没有这个字段时继续记录。 */
